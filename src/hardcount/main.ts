@@ -5,7 +5,7 @@ import { Controls } from './input.ts';
 import { base, gz } from './load.ts';
 import { clamp } from './m.ts';
 import { Match, type Input } from './match.ts';
-import { Anim, Motion } from './motion.ts';
+import { Anim } from './motion.ts'; import { moves } from './moves.ts';
 import { CALLS, PLAYS, type Call, type Play } from './plays.ts';
 import { COND, type Sky } from './scene.ts';
 import { Sim, type Ath } from './sim.ts';
@@ -18,7 +18,7 @@ const HARD = [['Rookie', 0.22], ['Starter', 0.5], ['Pro', 0.75], ['All-League', 
 const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches; if (touch) document.body.classList.add('touch');
 const auto: Grade = chromebook() || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : touch ? 'medium' : 'high', grade: Grade = (Q.get('grade') as Grade) || (S.grade === 'auto' ? auto : S.grade);
 const lb = document.getElementById('lbar')!, ls = document.getElementById('lstep')!; let got = 0; const load = (s: string) => { ls.textContent = s; got += 0.16; lb.style.transform = `scaleX(${Math.min(0.96, got)})`; };
-load('Studying film'); await RAPIER.init(); const mo = new Motion(await gz(base + 'motion.binz', (n) => (lb.style.transform = `scaleX(${Math.min(0.5, (got += n / 5e6))})`)), grade === 'low'); await document.fonts.load('800 40px "Barlow Condensed"').catch(() => {});
+load('Studying film'); await RAPIER.init(); const mo = moves(await gz(base + 'motion.binz', (n) => (lb.style.transform = `scaleX(${Math.min(0.5, (got += n / 5e6))})`)), grade === 'low'); await document.fonts.load('800 40px "Barlow Condensed"').catch(() => {});
 if (grade === 'low') Anim.every = 0.2; const view = new View(document.getElementById('gl') as HTMLCanvasElement, grade, mo); const hud = new Hud(); await document.fonts.ready; await view.load(load); const snd = new Sound(); snd.vol = S.vol; const ctl = new Controls(), inp: Input = { mx: 0, mz: 0, burst: false, act: [] };
 let m!: Match, state: 'title' | 'game' | 'paused' | 'final' = 'title', acc = 0, last = performance.now(), joy = 0.12, steps = 0, big: { at: number; v: number; x: number; z: number; why: string } | null = null, replayed = false, called: Play | Call | null = null, demo = true, homeT = 0, flips = 1, boardT = 0, busy = false; const fresh = (a: number, b: number, user: number, q: number, sk: number) => { const seed = +(Q.get('seed') ?? Math.floor(Math.random() * 1e6)); return new Match(new Sim(RAPIER, mo), [CLUBS[a], CLUBS[b]], { user, qlen: q, skill: sk, seed }); };
 async function begin(user: number) { busy = true; hud.shut(); view.rp = null; hud.rep.className = ''; const [a, b] = [S.a, S.b]; m = fresh(a, b, user, user < 0 ? 600 : S.q, user < 0 ? 0.7 : HARD[S.hard][1]); homeT = user < 0 || S.home ? 0 : 1; const w = COND[S.sky], r = Math.random() * 6.28, sp = w.rain || w.snow ? 4 : 2 * Math.random(); m.sim.ball.wind = [Math.sin(r) * sp, Math.cos(r) * sp]; await view.start(m, S.sky, homeT); snd.weather(w.rain); demo = user < 0; steps = 0; big = null; called = null; hud.bug.hidden = demo; hud.pz.classList.toggle('go', !demo); hud.tc.classList.toggle('go', touch && !demo); board(); busy = false; }
@@ -73,13 +73,13 @@ function tick(dt: number) {
   if (busy) return; const run = (state === 'game' && !view.rp) || state === 'title' || state === 'final'; if (state === 'game') { const carrying = !!m.me && m.me === m.by && (m.handed || m.past); if (m.phase === 'dead' || view.rp) { dead(); inp.act.length = 0; ctl.acts.length = 0; } else ctl.read(view.yaw, inp, m.user === m.poss, carrying); m.inp.mx = inp.mx; m.inp.mz = inp.mz; m.inp.burst = inp.burst; for (const a of inp.act) m.inp.act.push(a); inp.act.length = 0; } else { ctl.acts.length = 0; if (m.phase === 'dead') dead(); }
   if (run) { acc = Math.min(acc + dt, 0.07); while (acc >= 1 / 60) { acc -= 1 / 60; if (m.phase === 'huddle') huddle(); m.step(1 / 60); view.crew?.step(m, 1 / 60); if (state !== 'title') scuff(); steps++; if (m.phase === 'live' || m.phase === 'dead') view.record(m); if (state === 'title') { if (m.ev.some((e) => e.k === 'final')) void begin(-1); for (const e of m.ev) if (e.k === 'ready') view.drawRoutes(m); } else hear(); if ((state as string) === 'final') break; } }
   const third = m.phase !== 'dead' && m.down >= 3 && m.kind === 'scrimmage'; const base_ = (third ? 0.42 : 0.16) + (m.by && m.phase === 'live' && nice(m.by.team) ? clamp((m.by.speed - 6) * 0.12, 0, 0.4) : 0); joy += (base_ - joy) * Math.min(1, dt * (m.phase === 'dead' ? 0.22 : 0.7)); snd.crowd(state === 'title' ? 0.1 : clamp(joy, 0, 1)); view.place.flash = m.phase === 'live' && m.play?.kind === 'kickoff' ? 1 : 0.15; if (boardT > 0 && (boardT -= dt) <= 0) board();
-  view.frame(m, state === 'paused' ? 0 : dt, joy); if (state === 'game') overlay();
-  // hold the frame rate: fewer pixels first
+  // hold the frame rate: fewer pixels first. Before drawing, never after: a new size wipes the picture, which showed as a black flash
   if (dt < 0.09) ema += (dt - ema) * 0.02; const floor = grade === 'low' ? 0.5 : 0.66;
   if (view.t - tuned > 2.2 && ema > 0.0186 && view.ratio > floor) { if (view.t - raised < 9) patience = Math.min(120, patience * 2); view.ratio = Math.max(floor, view.ratio * (ema > 0.024 ? 0.82 : 0.91)); view.size(); tuned = view.t; ema = 0.0172; }
   // and sharper again once the machine has caught its breath; if that turns out too much, wait longer before the next try
   else if (view.t - tuned > patience && ema < 0.0176 && view.ratio < 1) { view.ratio = Math.min(1, view.ratio * 1.1); view.size(); tuned = raised = view.t; ema = 0.0167; }
+  view.frame(m, state === 'paused' ? 0 : dt, joy); if (state === 'game') overlay();
 }
-let hold = false; addEventListener('resize', () => view.size()); document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); last = performance.now(); });
+let hold = false; addEventListener('resize', () => { view.size(); if (!busy) view.frame(m, 0, joy); }); document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); last = performance.now(); });
 await begin(-1); await title(); document.getElementById('loading')!.classList.add('done'); lb.style.transform = 'scaleX(1)'; requestAnimationFrame((t) => { last = t; frame(t); });
 (window as unknown as Record<string, unknown>).__hc = { P: (id: string) => PLAYS.find((p) => p.id === id), C: (id: string) => CALLS.find((p) => p.id === id), get m() { return m; }, view, hud, ctl, snd, S, begin, play, title, tick, hold: (v: boolean) => (hold = v), get state() { return state; }, endReplay, set state(s) { state = s as typeof state; } };

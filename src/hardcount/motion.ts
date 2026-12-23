@@ -21,7 +21,7 @@ export class Motion {
   hip!: Float32Array; q!: Float32Array; vel!: Float32Array; feet!: Uint8Array;
   // the search table
   n = 0; feat!: Float32Array; eFrame!: Int32Array; eMir!: Uint8Array; eRate!: Float32Array; eStep!: Float32Array; mean = new Float32Array(NF); sd = new Float32Array(NF); endOf!: Int32Array;
-  constructor(buf: ArrayBuffer, lite = false) {
+  constructor(buf: ArrayBuffer, lite = false, more?: (mo: Motion) => void) {
     const jl = new DataView(buf).getUint32(0, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, jl))), D = new Int16Array(buf.slice(4 + jl)), W = J.w;
     this.frames = J.frames; this.clips = J.clips; for (const c of this.clips) if (c.t === 'act') this.act[c.n] = c;
     J.bones.forEach((b: [string, number, number[]], i: number) => b[2].forEach((v, k) => (this.off[i * 3 + k] = v)));
@@ -31,7 +31,7 @@ export class Motion {
       for (let b = 0; b < NB; b++) { const c = COL[b], o = (f * NB + b) * 4; if (c < 0) this.q[o + 3] = 1; else { const i = s + 3 + c * 4; this.q[o] = D[i + 1] / 32767; this.q[o + 1] = D[i + 2] / 32767; this.q[o + 2] = D[i + 3] / 32767; this.q[o + 3] = D[i] / 32767; qnorm(this.q, o); } }
     }
     for (const c of this.clips) for (let f = c.a; f < c.a + c.l; f++) this.endOf[f] = c.a + c.l - 1;
-    this.table(lite ? 3 : 2);
+    more?.(this); this.table(lite ? 3 : 2);
   }
   /** the pose at a moment (fractional frame), local turns; hip: x y z against the ground root */
   sample(f: number, mir: number, q: A, hip: A) {
@@ -39,12 +39,14 @@ export class Motion {
     for (let i = 0; i < NB; i++) { const s = mir ? MIR[i] : i, o = i * 4; qmix(q, o, Q, (a * NB + s) * 4, Q, (b * NB + s) * 4, t); if (mir) { q[o + 1] = -q[o + 1]; q[o + 2] = -q[o + 2]; } }
     for (let k = 0; k < 3; k++) hip[k] = this.hip[a * 3 + k] * (1 - t) + this.hip[b * 3 + k] * t; if (mir) hip[0] = -hip[0];
   }
+  /** above this speed, straight on, only the sprints made here are used (0: the captures do everything) */
+  own = 0;
   private table(step: number) {
     const F = this.frames, P = new Float32Array(NB * 3), G = new Float32Array(NB * 4), lq = new Float32Array(NB * 4), h = new Float32Array(3), toe = new Float32Array(F * 6), fv = new Float32Array(F * 6);
     for (let f = 0; f < F; f++) { this.sample(f, 0, lq, h); fk(this.off, lq, 0, 0, 0, h, 1, P, G); for (let k = 0; k < 3; k++) { toe[f * 6 + k] = P[B.toeL * 3 + k]; toe[f * 6 + 3 + k] = P[B.toeR * 3 + k]; } }
     for (const c of this.clips) for (let f = c.a; f < c.a + c.l; f++) { const a = Math.max(c.a, f - 1), b = Math.min(c.a + c.l - 1, f + 1); for (let k = 0; k < 6; k++) fv[f * 6 + k] = ((toe[b * 6 + k] - toe[a * 6 + k]) * 30) / Math.max(1, b - a); }
     const rates = [[1, 1], [1.2, 1.06]], ent: number[] = [];
-    this.clips.forEach((c) => { if (c.t !== 'loco') return; for (let f = c.a; f < c.a + c.l - 5; f += step) { const v = Math.hypot(this.vel[f * 3], this.vel[f * 3 + 1]); for (let r = 0; r < 2; r++) { if (r && v < 2.6) continue; ent.push(f, 0, r, f, 1, r); } } });
+    this.clips.forEach((c) => { if (c.t !== 'loco') return; for (let f = c.a; f < c.a + c.l - 5; f += step) { const v = Math.hypot(this.vel[f * 3], this.vel[f * 3 + 1]); for (let r = 0; r < 2; r++) { if (r && v < 2.6) continue; if (this.own && !c.n.startsWith('sprint') && v * (r ? 1.2 : 1) > this.own && Math.abs(this.vel[f * 3 + 2]) < 1.2) continue; ent.push(f, 0, r, f, 1, r); } } });
     const n = (this.n = ent.length / 3), X = (this.feat = new Float32Array(n * NF)); this.eFrame = new Int32Array(n); this.eMir = new Uint8Array(n); this.eRate = new Float32Array(n); this.eStep = new Float32Array(n);
     for (let e = 0; e < n; e++) {
       const f = ent[e * 3], m = ent[e * 3 + 1], [rate, st] = rates[ent[e * 3 + 2]], o = e * NF; this.eFrame[e] = f; this.eMir[e] = m; this.eRate[e] = rate; this.eStep[e] = st;

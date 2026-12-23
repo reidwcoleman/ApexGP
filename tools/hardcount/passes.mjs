@@ -1,8 +1,8 @@
 // Where passes go: node tools/hardcount/passes.mjs [plays]
 import fs from 'node:fs'; import zlib from 'node:zlib'; import { createRequire } from 'node:module';
 const D = new URL('../../', import.meta.url).pathname, R = createRequire(D + 'package.json')('@dimforge/rapier3d-compat'); await R.init();
-const { Motion } = await import(D + 'src/hardcount/motion.ts'), { Sim } = await import(D + 'src/hardcount/sim.ts'), { Match } = await import(D + 'src/hardcount/match.ts'), { CLUBS } = await import(D + 'src/hardcount/teams.ts'), { PLAYS, CALLS } = await import(D + 'src/hardcount/plays.ts');
-const b = zlib.gunzipSync(fs.readFileSync(D + 'public/hardcount/motion.binz')), mo = new Motion(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), true), N = +(process.argv[2] ?? 60), only = process.argv[3];
+const { Motion } = await import(D + 'src/hardcount/motion.ts'), { moves } = await import(D + 'src/hardcount/moves.ts'), { Sim } = await import(D + 'src/hardcount/sim.ts'), { Match } = await import(D + 'src/hardcount/match.ts'), { CLUBS } = await import(D + 'src/hardcount/teams.ts'), { PLAYS, CALLS } = await import(D + 'src/hardcount/plays.ts');
+const b = zlib.gunzipSync(fs.readFileSync(D + 'public/hardcount/motion.binz')), mo = moves(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), true), N = +(process.argv[2] ?? 60), only = process.argv[3];
 const m = new Match(new Sim(R, mo), [CLUBS[0], CLUBS[1]], { user: -1, qlen: 9999, skill: 0.6, seed: 5 }), P = PLAYS.filter((p) => p.kind === 'pass' && (!only || p.id === only)); const out = {}; let c = 0, tot = 0;
 for (let i = 0; i < N; i++) {
   m.kind = 'scrimmage'; m.poss = 0; m.los = -20 * 0.9144; m.bx = 0; m.down = 1; m.line = m.los + 9.144; m.phase = 'huddle'; m.ready(P[i % P.length], CALLS[(i * 5) % CALLS.length], 1); let ps = null, min = 9, at = '', hits = 0, sep = 0;

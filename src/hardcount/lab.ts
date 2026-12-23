@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { gz, base } from './load.ts';
-import { Motion, NB, PAR } from './motion.ts';
+import { NB, PAR } from './motion.ts'; import { moves } from './moves.ts';
 import { CAPS, NP, PB } from './ragdoll.ts';
 import { Sim, type Ath } from './sim.ts';
 /** A bench for looking at the bodies: window.lab(name, from, to, shots) draws moments of a scene side by side. */
-await RAPIER.init(); const mo = new Motion(await gz(base + 'motion.binz'));
+await RAPIER.init(); const mo = moves(await gz(base + 'motion.binz'));
 const cv = document.getElementById('gl') as HTMLCanvasElement, W = 1600, H = 1000; cv.width = W; cv.height = H; const gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true }); gl.setSize(W, H, false); gl.shadowMap.enabled = true; gl.setScissorTest(true);
 const sc = new THREE.Scene(); sc.background = new THREE.Color(0xbfc8cc); const sun = new THREE.DirectionalLight(0xfff1dc, 3.4); sun.position.set(3, 8, 4); sun.castShadow = true; sun.shadow.camera.left = sun.shadow.camera.bottom = -12; sun.shadow.camera.right = sun.shadow.camera.top = 12; sun.shadow.mapSize.set(2048, 2048); sc.add(sun, sun.target, new THREE.HemisphereLight(0xffffff, 0x557755, .5)); const gr = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x5c8a4a })); gr.rotation.x = -Math.PI / 2; gr.receiveShadow = true; sc.add(gr); const grid = new THREE.GridHelper(120, 131, 0xffffff, 0x7aa36a); grid.position.y = 0.005; sc.add(grid);
 import { Folk, restOf } from './folk.ts'; import { faceMaps, peopleBase, persona } from '../people/people.ts'; import { CLUBS, roster } from './teams.ts';
@@ -29,7 +29,7 @@ const SC: Record<string, Scene> = {
   tackle: (s) => tackle(s, 0.35), head: (s) => tackle(s, 0), side: (s) => tackle(s, 0.9), behind: (s) => tackle(s, 2.6),
   line: (s) => { const o: Ath[] = [], d: Ath[] = []; for (let i = 0; i < 5; i++) { const a = s.add(OL, 0); a.put((i - 2) * 1.1, 0, 0); o.push(a); } for (let i = 0; i < 4; i++) { const a = s.add({ ...OL, m: 132, spd: 7.8, acc: 7.8 }, 1); a.put((i - 1.5) * 1.4, 1.1, Math.PI); d.push(a); } return (i) => { for (const a of o) a.an.hold(i < 20 ? s.st.two : null); for (const a of d) a.an.hold(i < 20 ? s.st.three : null); if (i >= 20) { d.forEach((a) => { const dx = -a.x, dz = -6 - a.z, l = Math.hypot(dx, dz); a.wx = dx / l * 7; a.wz = dz / l * 7; if (a.free > 0) a.wx += Math.sign(a.x) * 4; }); o.forEach((a) => { let t: Ath | null = null, b = 9; for (const e of d) if (!e.blk || e.blk.a === a) { const l = Math.hypot(e.x - a.x, e.z - a.z); if (l < b) { b = l; t = e; } } if (t) { a.wx = (t.x - a.x) * 4; a.wz = (t.z - 0.75 - a.z) * 3; a.face = Math.atan2(t.x - a.x, t.z - a.z); if (b < 0.95) s.engage(a, t); } }); } return [0, 0.5]; }; },
   st: (s) => { const N = ['three', 'two', 'center', 'gun', 'split', 'back', 'holder']; const as = N.map((n, i) => { const a = s.add(LB, i % 2); a.put((i - 3) * 1.25, 0, 0.6); a.an.hold(s.st[n]); return a; }); void as; return () => [0, 0]; },
-  throw: (s) => { const a = s.add(RB, 0); a.put(0, 0, 0); return (i) => { if (i === 10) a.an.play('throw', 1.25); return [0, 0]; }; },
+  throw: (s) => { const a = s.add(RB, 0); a.put(0, 0, 0); return (i) => { if (i === 10) a.an.play('pass', 1); return [0, 0]; }; },
   kick: (s) => { const a = s.add(RB, 0); a.put(0, 0, 0); return (i) => { if (i === 5) a.an.play('kick', 1); return [0, 0]; }; },
 };
 function tackle(s: Sim, an: number) { const c = s.add(RB, 0), d = s.add(LB, 1); c.put(0, 0, 0); c.vz = 7; c.carry = 1; d.put(Math.sin(an) * 5, 5.4 + Math.cos(an) * 5, Math.PI); if (an > 2) { d.put(1.2, -1.8, 0); d.vz = 8.6; } let hit = 0; return (i: number): [number, number] => { c.wz = 9; if (d.mode === 'up' && c.mode !== 'rise') { const T = 0.2, dx = c.x + c.vx * T - d.x, dz = c.z + c.vz * T - d.z, l = Math.hypot(dx, dz) || 1; d.wx = dx / l * 8.5; d.wz = dz / l * 8.5; if (l < 1.4) d.spine = 0.45; if (!hit && Math.hypot(c.x - d.x, c.z - d.z) < 0.95) { s.clash(d, c); hit = i; } } if (c.rag.low > 2) { s.dead = true; c.wz = 0; } return [c.x, c.z]; }; }

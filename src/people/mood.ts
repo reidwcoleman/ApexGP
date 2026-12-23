@@ -16,7 +16,8 @@ export class Face {
     this.gt -= dt; if (this.gt <= 0) { this.gt = 0.35 + this.r() * 1.3; const k = f.focus > 0.6 ? 0.025 : 0.07; this.gx = (this.r() - 0.5) * k * 2; this.gy = (this.r() - 0.5) * k; }
     const up = Math.max(0, f.joy), dn = Math.max(0, -f.joy), br = 0.5 + 0.5 * Math.sin(this.t * (2.2 + 4.2 * f.tired)), sx = clamp(ex, -0.5, 0.5) * 0.85 + this.gx, sy = clamp(ey, -0.38, 0.24) * 0.85 + this.gy;
     const shut = this.b > 0 ? Math.sin(Math.PI * Math.min(1, this.b / 0.17)) * 1.25 : 0, T = [0.17 + 0.16 * f.focus + 0.30 * f.effort + 0.2 * up + 0.1 * dn - 0.5 * clamp(sy, -0.4, 0.2), clamp(0.03 + f.tired * (0.10 + 0.30 * br) + f.shout * 0.95 + 0.12 * f.effort, 0, 1), up * 0.95 - dn * 0.25, 0.10 + 0.35 * f.focus + 0.75 * f.effort + 0.5 * dn + 0.35 * f.shout * (1 - up), clamp(0.55 * up * (1 - f.shout) + 0.35 * dn + 0.5 * Math.max(0, sy) - f.effort, 0, 1), clamp(0.85 * f.effort * (1 - f.shout) + 0.35 * up * (1 - f.shout), 0, 1), sx, sy];
-    for (let i = 0; i < 8; i++) { const k = i > 5 ? 55 : 20, a = (T[i] - this.w[i]) * k * k * 0.6 - this.v[i] * k * 1.5; this.v[i] += a * Math.min(dt, 0.03); this.w[i] += this.v[i] * Math.min(dt, 0.03); }
+    // the eyes' springs are stiff: in long steps (below 41 frames a second) they ran away and left empty sockets, so the step is cut up
+    const n = Math.ceil(Math.min(dt, 0.1) / 0.009), h = Math.min(dt, 0.1) / n; for (let j = 0; j < n; j++) for (let i = 0; i < 8; i++) { const k = i > 5 ? 55 : 20, a = (T[i] - this.w[i]) * k * k * 0.6 - this.v[i] * k * 1.5; this.v[i] += a * h; this.w[i] += this.v[i] * h; }
     const o = this.out; o.set(this.w); o[0] = clamp(Math.max(this.w[0], shut), 0, 1.02); return o;
   }
   out = new Float32Array(8);

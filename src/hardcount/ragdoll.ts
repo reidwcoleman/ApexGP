@@ -44,11 +44,14 @@ export class Rag {
   foot = new Float64Array(6); over = 0; /** where each planted foot is, and whether it is */ pin = new Float64Array(6); limp = false; J = new Float64Array(NP * 3); K = new Float64Array(NP * 3); /** each part's middle */ com = new Float64Array(NP * 3);
   /** a new pose to be moved to during the next step */
   go = false;
+  /** the most speed his own legs can give him */
+  top = 9;
   /** heights of knees, elbows, hips, chest and head off the grass, least of them */
   ground = 9; part = -1; caps: { p: number; c: Cap }[] = []; pos = new Float64Array(NP * 3); rot = new Float64Array(NP * 4); lin = new Float64Array(NP * 3); ang = new Float64Array(NP * 3);
   constructor(id: number, mass: number, sc: number, str: number) { this.id = id; this.mass = mass; this.sc = sc; this.str = str; CAPS.forEach((cs, p) => cs.forEach((c) => this.caps.push({ p, c: c.map((v) => v * sc) as Cap }))); }
 }
-const DYN = 14;
+/** how hard one arm can pull somebody in, N */
+const SQUEEZE = +((globalThis as { SQUEEZE?: number }).SQUEEZE ?? 620), DYN = 14;
 export class Bodies {
   R: R; w: RAPIER_T.World; rags: Rag[] = []; grips: Grip[] = []; off: Float32Array; slots: (Rag | null)[] = new Array(DYN).fill(null); mu = 0.9; ev: RAPIER_T.EventQueue; by = new Map<number, [Rag, number]>(); max = DYN;
   /** knocks this step: who, whom, how hard (m/s), where */
@@ -140,7 +143,8 @@ export class Bodies {
     if (r.upright > 0.01) for (let p = 0; p < 2; p++) { const k = PB[p]; q1[0] = -rot[p * 4]; q1[1] = -rot[p * 4 + 1]; q1[2] = -rot[p * 4 + 2]; q1[3] = rot[p * 4 + 3]; const e = q3; qmul(e, 0, tG, k * 4, q1, 0); qlog(v1, 0, e, 0); const I = 2.2 * k100, T = 260 * k100 * r.upright * h, o = p * 3; let x = I * (v1[0] * 9 - ang[o]) * 0.4, y = I * (v1[1] * 9 - ang[o + 1]) * 0.4, z = I * (v1[2] * 9 - ang[o + 2]) * 0.4; const l = Math.hypot(x, y, z); if (l > T) { x *= T / l; y *= T / l; z *= T / l; } turn(p, x, y, z); tx += x / h; ty += y / h; tz += z / h; }
     let mx = 0, my = 0, mz = 0;
     if (can > 0.01) {
-      const vy = r.lin[1] * 0.5 + r.lin[4] * 0.5, fy = clamp(m * (9.81 + (r.hipT + 0.02 - pos[1]) * 200 - vy * 14), 0, m * 34 * Math.min(1, 0.7 + 0.3 * (c0 + c1))) * can; let fx = (r.vx - r.cv[0]) * 7 * m, fz = (r.vz - r.cv[2]) * 7 * m; const am = Math.hypot(fx, fz), lim = Math.min(8.8 * r.drive * r.str * m * can, fy * 1.12 * this.mu); if (am > lim) { fx *= lim / am; fz *= lim / am; }
+      const vy = r.lin[1] * 0.5 + r.lin[4] * 0.5, fy = clamp(m * (9.81 + (r.hipT + 0.02 - pos[1]) * 200 - vy * 14), 0, m * 34 * Math.min(1, 0.7 + 0.3 * (c0 + c1))) * can; let fx = (r.vx - r.cv[0]) * 7 * m, fz = (r.vz - r.cv[2]) * 7 * m; { /* the faster he's going the less his legs can add: pushing on is weak at a sprint, holding back isn't */ const s = Math.hypot(r.cv[0], r.cv[2]); if (s > 0.5) { const ux = r.cv[0] / s, uz = r.cv[2] / s, f = fx * ux + fz * uz, /* (at a sprint a foot is down less than half the time, so each push has to be that much harder) */ most = m * 9.6 * r.str * Math.max(0.12, 1 - s / r.top) * (1 + 1.3 * clamp((s - 4) / 3, 0, 1)); if (f > most) { fx -= ux * (f - most); fz -= uz * (f - most); } } }
+      const am = Math.hypot(fx, fz), lim = Math.min(8.8 * r.drive * r.str * m * can, fy * 1.12 * this.mu); if (am > lim) { fx *= lim / am; fz *= lim / am; }
       // where under his feet that push has to come from to turn him the way he wants, and where it can
       const f = r.foot, want = Math.min(1, r.upright * 1.4), w0 = c0 / (c0 + c1), H = cm[1]; let px = cm[0] + (tz * want - H * fx) / Math.max(fy, m * 2), pz = cm[2] + (-H * fz - tx * want) / Math.max(fy, m * 2);
       const ax = f[0], az = f[1], bx = f[3], bz = f[4]; let u = c0 < 0.05 ? 1 : c1 < 0.05 ? 0 : clamp(((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2 + 1e-4), 0, 1); u = clamp(u, 1 - w0 - 0.5, 1 - w0 + 0.5); const qx = ax + (bx - ax) * u, qz = az + (bz - az) * u; qrot(v1, 0, rot, 0, 0, 0, 1); const fl = Math.hypot(v1[0], v1[2]) || 1, sx = v1[0] / fl, sz = v1[2] / fl; const dx = px - qx, dz = pz - qz, al = dx * sx + dz * sz, la = dx * sz - dz * sx, a2 = clamp(al, -0.1 * r.sc, 0.17 * r.sc), l2 = clamp(la, -0.055 * r.sc, 0.055 * r.sc); px = qx + sx * a2 + sz * l2; pz = qz + sz * a2 - sx * l2; r.over = Math.hypot(al - a2, la - l2);
@@ -172,6 +176,8 @@ export class Bodies {
       if (d > 0.3 * a.sc) { this.grips.splice(i, 1); continue; }
       // the pull goes through the arm into the body behind it, so a hand can't be thrown about by it
       const J = { x: fx * h, y: fy * h, z: fz * h }; a.b[g.hand].applyImpulseAtPoint({ x: J.x * 0.45, y: J.y * 0.45, z: J.z * 0.45 }, { x: px, y: py, z: pz }, true); a.b[1].applyImpulse({ x: J.x * 0.55, y: J.y * 0.55, z: J.z * 0.55 }, true); c.b[g.part].applyImpulseAtPoint({ x: -J.x, y: -J.y, z: -J.z }, { x: qx, y: qy, z: qz }, true); c.held++;
+      // the arm shortens: chest and what it holds are pulled together (the same pull on both) until his shoulder is against it
+      { const ex = c.com[co] - a.com[3], ey = c.com[co + 1] - a.com[4], ez = c.com[co + 2] - a.com[5], e = Math.hypot(ex, ey, ez) || 1, vr = ((c.lin[co] - a.lin[3]) * ex + (c.lin[co + 1] - a.lin[4]) * ey + (c.lin[co + 2] - a.lin[5]) * ez) / e, S = clamp((e - 0.3 * a.sc) * 5200 + vr * 160, 0, SQUEEZE * a.str * a.tone * clamp(g.t / 0.08, 0, 1)) * h / e; a.b[1].applyImpulse({ x: ex * S, y: ey * S, z: ez * S }, true); c.b[g.part].applyImpulse({ x: -ex * S, y: -ey * S, z: -ez * S }, true); }
     }
   }
   /** what's on the grass: anything but hands and feet */
