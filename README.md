@@ -1548,6 +1548,18 @@ A first-person downhill mountain bike race through the real streets of Venice, a
 - **Looks** (`city.ts` is one shader for the whole city, `ride.ts` the bike, `post.ts` the camera). Low is chosen when the page loads (`?q=low|high`, Chromebooks get Low): half-size pictures, no small details, no blur, shadows or water mirror); blur follows the light like a real camera's shutter, short in the sun and long in the alleys.
 - `gpu.mjs` measures what a frame costs without the screen's 60 a second hiding it. `play.mjs keys|run|pace` plays it in a real browser; `shot.mjs out.jpg "q=high" '["D.at(100,9)"]'` takes pictures.
 
+## Trailbrake (`trailbrake.html`, `src/trailbrake/`)
+
+A racing simulator at Lime Rock Park, written from scratch on 2026-12-23 in Three.js. `car.ts` is the physics (400 steps a second: brush tyres, unsprung corners, clutch,
+gearbox, limited-slip differentials), `specs.ts` the cars' figures, `track.ts` the surface the wheels feel, `ai.ts` the rivals (same physics), `input.ts` the key steering.
+`gfx.ts`, `world.ts`, `props.ts`, `carview.ts` draw it.
+
+The circuit is measured, not modelled: `tools/trailbrake/geo.py` fetches the surveys, `unroll.py` finds the painted edges in the photograph, `trace.py` holds the hand-traced
+rails and kerbs, `track.py` and `world.py` write `public/trailbrake/track`. `cars.py` makes the car files, `blender/grow.py` the trees, `blender/props.py` the paddock,
+`sky.py` the skies and surfaces. Sources live in `assets-src/` (not in git). Checks, all in node: `physics.mjs` (against the real cars' figures), `laps.mjs`, `race.mjs` (eight
+rivals), `keys.mjs` (a player with only arrow keys), `calib.mjs` (how hard each rival may push). `?bot=1` lets the computer drive, `?tier=0..3` sets the graphics.
+Credits in `public/trailbrake-credits.html` must stay.
+
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic driving game in nine places (`places.ts`, the Places menu, `?at=<id>`): six real circuits (Spa, Monza, Zandvoort, Silverstone,

@@ -54,7 +54,9 @@ export class Track {
     const p = this.pave(x, z); h.kind = p ? PAVED : GRASS; return y - (p ? 0 : .025 * Math.min(1, o / .3)) + (p ? this.bump(x, z) : 6 * this.bump(x * .8, z * .8) * Math.min(1, o))
   }
   probe(x: number, z: number, h: Hit) {
-    const e = .12, i = h.i, y = this.height(x, z, h), k = h.kind, s = h.s, t = h.t, j = h.i; const hx = this.height(x + e, z, h), hz = this.height(x, z + e, h); h.i = j < 0 ? i : j; h.kind = k; h.s = s; h.t = t; h.y = y
+    const e = .12, i = h.i, y = this.height(x, z, h), k = h.kind, s = h.s, t = h.t, j = h.i; if (k === ROAD) { // on the tarmac the slope comes straight from the survey grid
+      const r = this.roadH(s, t), a = (this.roadH(s + .5, t) - r) * 2, b = (this.roadH(s, t + .5) - r) * 2, tx = this.tx[j], tz = this.tz[j], gx = a * tx - b * tz, gz = a * tz + b * tx, l = 1 / Math.sqrt(gx * gx + gz * gz + 1); h.y = y; h.nx = -gx * l; h.ny = l; h.nz = -gz * l; h.grip = 1; return }
+    const hx = this.height(x + e, z, h), hz = this.height(x, z + e, h); h.i = j < 0 ? i : j; h.kind = k; h.s = s; h.t = t; h.y = y
     let nx = -(hx - y) / e, nz = -(hz - y) / e; if (k === KERB) { nx *= .35; nz *= .35 } const l = 1 / Math.sqrt(nx * nx + nz * nz + 1); h.nx = nx * l; h.ny = l; h.nz = nz * l
     h.grip = k === ROAD ? 1 : k === KERB ? .93 : k === PAVED ? .95 : .52
   }

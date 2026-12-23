@@ -4,7 +4,7 @@ export interface Spec {
   id: string; name: string; cls: string; year: number; mass: number; hp: number; cg: number; front: number; wb: number; tf: number; tr: number; rf: number; rr: number; wf: number; wr: number; len: number; wid: number; hgt: number
   torque: [number, number][]; idle: number; limit: number; shift: number; Ie: number; brakeT: number; turbo?: [number, number]; gears: number[]; final: number; rev: number; shiftT: number; drive: 'R' | 'A'; split?: number; lsd: [number, number, number]
   tyre: Tyre; tyreR?: Partial<Tyre>; kf: number; kr: number; cf: [number, number]; cr: [number, number]; arbf: number; arbr: number; rcf: number; rcr: number; anti: number; travel: number; unf: number; unr: number; camf: number; camr: number; toer: number
-  brake: number; bias: number; abs: number; tc: number; cda: number; clf: number; clr: number; drs?: [number, number]; lock: number; ratio: number; inertia: [number, number, number]; paints: [string, string, string?, string?][]; sound: { cyl: number; tone: number; rough: number; turbo?: number }
+  brake: number; bias: number; abs: number; tc: number; esc?: number; cda: number; clf: number; clr: number; drs?: [number, number]; lock: number; ratio: number; inertia: [number, number, number]; paints: [string, string, string?, string?][]; sound: { cyl: number; tone: number; rough: number; turbo?: number }
 }
 const T = (o: Partial<Tyre>): Tyre => ({ dx: 1.28, dy: 1.25, fz0: 3600, ls: 0.87, peak: 8.2, kpeak: 0.105, fall: 0.87, fallv: 1.1, relax: 0.13, camber: 0.09, hot: 85, range: 38, kz: 290e3, ...o })
 export const SPECS: Spec[] = [
