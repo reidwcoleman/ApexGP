@@ -554,8 +554,8 @@ export class Sim {
   private gunship(S: Ship, dt: number) {
     const p = this.p; S.t += dt;
     if (S.dead >= 0) {
-      S.dead += dt; const out = Math.hypot(S.x, S.z) || 1; S.yaw += dt * (2 + S.dead * 2.4); S.roll += dt * 0.35; S.x += (S.x / out) * dt * 7; S.z += (S.z / out) * dt * 7; S.y -= dt * S.dead * 6.5;
-      if (S.dead > 3.4) { this.e({ e: 'crash', at: { x: S.x, y: S.y, z: S.z } }); this.ship = null; }
+      S.dead += dt; const out = Math.hypot(S.x, S.z) || 1; S.yaw += dt * (2 + S.dead * 2.4); S.roll += dt * 0.35; S.x += (S.x / out) * dt * 7; S.z += (S.z / out) * dt * 7; S.y -= dt * (S.dead * 3.4 - 1.2);
+      if (S.dead > 4.4) { this.e({ e: 'crash', at: { x: S.x, y: S.y, z: S.z } }); this.ship = null; }
       return;
     }
     const mad = S.hp < S.max * 0.45 ? 1.45 : 1; S.ang += S.dir * dt * (S.mode === 'gun' ? 0.17 : 0.3) * mad;

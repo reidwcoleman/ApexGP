@@ -76,7 +76,7 @@ export class Hud {
     this.wide('rage', p.rage / 100);
     this.put('dash', `${p.dashes}/${p.dashMax}`, (e) => (e.innerHTML = Array.from({ length: p.dashMax }, (_, i) => `<s class="${i < p.dashes ? 'on' : ''}"></s>`).join('')));
     this.put('nades', p.nades, (e) => (e.innerHTML = Array.from({ length: Math.max(2, p.nades) }, (_, i) => `<s class="${i < p.nades ? 'on' : ''}"></s>`).join('')));
-    const boss = s.ship ?? s.foes.find((f) => f.kind === 'broker'); this.put('boss', String(!!boss), (e) => (e.hidden = !boss)); if (boss) { this.text('bossn', s.ship ? 'The gunship' : 'The Broker'); this.wide('bossk', boss.hp / boss.max); }
+    const boss = (s.ship && s.ship.dead < 0 ? s.ship : null) ?? s.foes.find((f) => f.kind === 'broker'); this.put('boss', String(!!boss), (e) => (e.hidden = !boss)); if (boss) { this.text('bossn', boss === s.ship ? 'The gunship' : 'The Broker'); this.wide('bossk', boss.hp / boss.max); }
     // power-ups, for as long as they last; and what the hook would take hold of
     const ups = ([['overdose', p.over], ['livewire', p.wire]] as const).filter(([, t]) => t > 0); this.put('ups', ups.map(([k, t]) => k + Math.ceil(t * 10)).join(), (e) => (e.innerHTML = ups.map(([k, t]) => `<div>${BOOSTS[k].name}<div class="bar"><i style="transform:scaleX(${t / BOOSTS[k].secs})"></i></div></div>`).join('')));
     if ((this.look_ = (this.look_ + 1) % 5) === 0) this.put('grab', s.hookable, (e) => (e.className = 'grab g' + s.hookable));

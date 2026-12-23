@@ -63,7 +63,7 @@ export const TWISTS: Record<TwistId, { name: string; line: string }> = {
   gold: { name: 'Golden handshake', line: 'Catch the gold ones. They pay' },
   crowd: { name: 'Happy hour', line: 'Twice the people, half as tough' },
   glass: { name: 'House of glass', line: 'One hit kills them. Yours cost double' },
-  dark: { name: 'Lights out', line: 'Look for the red' },
+  dark: { name: 'Lights out', line: 'There is a torch on your gun' },
 };
 /** things that fall out of people when your pulse is up */
 export type BoostId = 'overdose' | 'livewire' | 'clear' | 'bigbeat';

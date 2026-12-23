@@ -103,6 +103,7 @@ const UP = new THREE.Vector3(0, 0, 1);
 
 export class Fx {
   readonly group = new THREE.Group();
+  private readonly pools: THREE.Mesh[] = []; private poolM: THREE.Material[] = [];
   private readonly rings: { m: THREE.Mesh; t: number; life: number; r: number }[] = []; private readonly spots: THREE.Group[] = []; private readonly cable: THREE.Mesh; private readonly claw = new THREE.Group(); private hookT = 0; private readonly shells: THREE.Group[] = [];
   private readonly smoke = new Puffs(LOW.on ? 130 : 280, false);
   private readonly fire = new Puffs(LOW.on ? 220 : 520, true);
@@ -137,6 +138,9 @@ export class Fx {
     this.cable = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 2.6, 3) })); this.cable.visible = this.claw.visible = false; this.cable.frustumCulled = false;
     const piece = (name: string) => { const g = new THREE.Group(); for (const [k, p] of parts) { const [n, m] = k.split('/'); if (n === name) g.add(new THREE.Mesh(p.geo, stuff(m, true))); } return g; };
     this.claw.add(piece('hook')); this.claw.scale.setScalar(1.7); for (let i = 0; i < 4; i++) { const g = piece('shell'); g.scale.setScalar(1.25); g.visible = false; this.shells.push(g); this.group.add(g); }
+    // the floor under a fire, glowing to its very edge
+    const pool = (c: string) => new THREE.ShaderMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, uniforms: { time: U.time }, vertexShader: 'varying vec2 q; void main() { q = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: `varying vec2 q; uniform float time; void main() { float l = length( q ), a = atan( q.y, q.x ), e = 0.9 + 0.05 * sin( a * 5.0 + time * 3.0 ) + 0.04 * sin( a * 9.0 - time * 5.0 ); float k = smoothstep( e, e - 0.1, l ) * ( 0.35 + 0.65 * smoothstep( 0.4, 0.95, l ) ); gl_FragColor = vec4( ${c} * k, 1.0 ); }` });
+    const hot = pool('vec3( 0.95, 0.12, 0.01 )'), cool = pool('vec3( 0.08, 0.25, 0.95 )'); for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(disc, hot); m.visible = false; m.renderOrder = 3; this.pools.push(m); this.group.add(m); } this.poolM = [hot, cool];
     this.group.add(this.cable, this.claw);
     // ash on the wind
     const n = LOW.on ? 90 : 300, a = new Float32Array(n * 3); for (let i = 0; i < a.length; i++) a[i] = Math.random();
@@ -206,13 +210,16 @@ export class Fx {
     }
     this.spark(b, 7, [1.2, 4.5, 8]); this.light(b, 7 * k, 0.16, [0.3, 0.75, 1]);
   }
-  flame(f: { x: number; y: number; z: number; r: number; t: number; mine: boolean }, dt: number) { if (Math.random() > dt * (LOW.on ? 26 : 70)) return; const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * f.r, k = Math.min(1, f.t); this.fire.add({ x: f.x + Math.cos(a) * d, y: f.y + 0.08, z: f.z + Math.sin(a) * d }, { x: r(0.4), y: 1.3 + Math.random() * 1.4, z: r(0.4) }, 0.34 * k, 0.15, 0.4 + Math.random() * 0.35, f.mine ? [1.2, 2.2, 5] : [5, 1.6, 0.3], 0.55, -1, 1.2); if (Math.random() < 0.12) this.smoke.add({ x: f.x, y: f.y + 1, z: f.z }, { x: r(0.5), y: 1.6, z: r(0.5) }, 0.4, 1.2, 1.1, [0.05, 0.04, 0.04], 0.3, -0.5, 0.8); }
+  flame(f: { x: number; y: number; z: number; r: number; t: number; mine: boolean }, dt: number) { let n = dt * (LOW.on ? 40 : 95); n = Math.min(8, Math.floor(n) + +(Math.random() < n % 1)); for (; n > 0; n--) this.tongue(f); }
+  private tongue(f: { x: number; y: number; z: number; r: number; t: number; mine: boolean }) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * f.r, k = Math.min(1, f.t); this.fire.add({ x: f.x + Math.cos(a) * d, y: f.y + 0.08, z: f.z + Math.sin(a) * d }, { x: r(0.4), y: 1.3 + Math.random() * 1.4, z: r(0.4) }, 0.55 * k, -0.6, 0.35 + Math.random() * 0.35, f.mine ? [0.8, 1.6, 4] : [3, 0.75, 0.1], 0.42, -1.4, 1.2); if (Math.random() < 0.12) this.smoke.add({ x: f.x, y: f.y + 1, z: f.z }, { x: r(0.5), y: 1.6, z: r(0.5) }, 0.4, 1.2, 1.1, [0.05, 0.04, 0.04], 0.3, -0.5, 0.8); }
   trail(p: V3, hot: boolean) { this.smoke.add(p, { x: r(0.5), y: 0.5 + r(0.3), z: r(0.5) }, 0.16, 0.8, 0.8, hot ? [0.09, 0.07, 0.07] : [0.4, 0.35, 0.33], 0.4, -0.3, 1); if (hot) this.fire.add(p, { x: r(1), y: r(1), z: r(1) }, 0.5, -0.1, 0.35, [6, 2, 0.4], 0.7); }
+  /** off the gunship: smoke, then fire with it. how: 0 hurt, 1 badly, 2 going down */
+  plume(p: V3, how: number) { for (let i = 0; i < (how > 1 ? 3 : 1); i++) { this.smoke.add({ x: p.x + r(0.6), y: p.y + r(0.5), z: p.z + r(0.6) }, { x: r(1), y: 1.2 + r(0.6), z: r(1) }, 0.7, 2.6, 1.9, [0.045, 0.035, 0.035], 0.6, -0.4, 0.7); if (how) this.fire.add({ x: p.x + r(0.5), y: p.y + r(0.4), z: p.z + r(0.5) }, { x: r(1.5), y: 1 + r(), z: r(1.5) }, 1.1, -0.3, 0.45, [7, 2.4, 0.5], 0.8); } }
   /** the hook's line, from the player's left hand */
   line_(from: V3 | null, to: V3 | null, dt: number) {
     const on = !!from && !!to; this.cable.visible = this.claw.visible = on; if (!on) { this.hookT = 0; return; }
     this.hookT = Math.min(1, this.hookT + dt * 11); const d = this.s3.set(to!.x - from!.x, to!.y - from!.y, to!.z - from!.z), len = d.length() * this.hookT; d.normalize();
-    this.cable.position.set(from!.x, from!.y, from!.z); this.cable.quaternion.setFromUnitVectors(UP, d); this.cable.scale.set(0.014, 0.014, len); this.claw.position.set(from!.x + d.x * len, from!.y + d.y * len, from!.z + d.z * len); this.claw.quaternion.copy(this.cable.quaternion);
+    this.cable.position.set(from!.x, from!.y, from!.z); this.cable.quaternion.setFromUnitVectors(UP, d); this.cable.scale.set(0.01, 0.01, len); this.claw.position.set(from!.x + d.x * len, from!.y + d.y * len, from!.z + d.z * len); this.claw.quaternion.copy(this.cable.quaternion);
   }
   splash(p: V3, v: number) { for (let i = 0; i < 10 + v * 2; i++) this.smoke.add({ x: p.x + r(0.4), y: p.y + 0.05, z: p.z + r(0.4) }, { x: r(1.8), y: 1.5 + Math.random() * (1 + v * 0.35), z: r(1.8) }, 0.07, 0.2, 0.6, [0.4, 0.62, 0.62], 0.5, 9, 0.6); }
   vent(p: V3) { for (let i = 0; i < 26; i++) this.smoke.add({ x: p.x + r(0.7), y: p.y + 0.1, z: p.z + r(0.7) }, { x: r(0.8), y: 7 + Math.random() * 9, z: r(0.8) }, 0.35, 1.3, 0.7 + Math.random() * 0.4, [0.55, 0.62, 0.64], 0.28, -1, 1.7); }
@@ -224,6 +231,7 @@ export class Fx {
     for (const q of this.rings) { q.t += dt; const f = q.t / q.life; q.m.visible = f < 1; if (f < 1) { const k = q.r * (1 - (1 - f) ** 3); q.m.scale.set(k, 1, k); (q.m.material as THREE.MeshBasicMaterial).opacity = (1 - f) * 0.9; } }
     this.spots.forEach((g, i) => { const m = marks[i]; g.visible = !!m; if (m) { g.position.set(m.x, m.y + 0.03, m.z); g.children[0].scale.set(m.r, 1, m.r); const k = m.r * Math.max(0.02, 1 - m.t / 1.25); g.children[1].scale.set(k, 1, k); } });
     if (dt) for (const f of fires) this.flame(f, dt);
+    this.pools.forEach((m, i) => { const f = fires[i]; m.visible = !!f; if (f) { const k = f.r * Math.min(1, f.t * 1.5); m.position.set(f.x, f.y + 0.025, f.z); m.scale.set(k, 1, k); m.material = this.poolM[f.mine ? 1 : 0]; } });
     let sh = 0; for (const q of shots) if (q.rocket && sh < this.shells.length) { const g = this.shells[sh++]; g.visible = true; g.position.set(q.x, q.y, q.z); g.quaternion.setFromUnitVectors(UP, this.p.set(q.vx, q.vy, q.vz).normalize()); g.rotateZ(q.t * 9); if (dt) { this.trail(q, false); this.fire.add({ x: q.x - q.vx * 0.006, y: q.y - q.vy * 0.006, z: q.z - q.vz * 0.006 }, { x: r(), y: r(), z: r() }, 0.3, -0.1, 0.12, [9, 4, 1], 0.9); } } for (; sh < this.shells.length; sh++) this.shells[sh].visible = false;
     this.smoke.update(dt); this.fire.update(dt); this.glass.update(dt); this.brass.update(dt);
     if ((this.ventT -= dt) < 0) { this.ventT = LOW.on ? 0.3 : 0.12; for (const v of VENTS) this.smoke.add({ x: v.x + r(0.6), y: v.y + 0.1, z: v.z + r(0.6) }, { x: r(0.2), y: 1.6 + Math.random(), z: r(0.2) }, 0.2, 0.9, 1.1, [0.42, 0.5, 0.52], 0.1, -0.4, 0.6); }

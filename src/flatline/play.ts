@@ -214,9 +214,9 @@ export class Play {
     const lasers = s.foes.filter((f) => f.kind === 'sniper' && f.wind > 0).map((f) => ({ a: { x: f.x - Math.sin(f.yaw) * 0.7, y: f.y + 1.44, z: f.z - Math.cos(f.yaw) * 0.7 }, b: f.aimAt, hot: f.wind < 0.3 }));
     if (s.ship && s.ship.mode === 'wind') { const S = s.ship; lasers.unshift({ a: { x: S.x + Math.sin(S.yaw) * 2.6, y: S.y + 0.5, z: S.z + Math.cos(S.yaw) * 2.6 }, b: S.aim, hot: S.wait < 0.35 }); }
     this.fx.update(wdt || (this.state === 'menu' ? dt : 0), s.shots, lasers, this.stage.cam.position, s.marks, s.fires);
-    if (s.ship && wdt) { const S = s.ship, q = S.hp / S.max; if (S.dead >= 0 ? true : q < 0.5 && Math.random() < 0.35) this.fx.trail({ x: S.x + (Math.random() - 0.5), y: S.y + 2.2, z: S.z + (Math.random() - 0.5) }, S.dead >= 0 || q < 0.25); }
+    if (s.ship && wdt) { const S = s.ship, q = S.hp / S.max; if (S.dead >= 0 ? true : q < 0.5 && Math.random() < 0.35) this.fx.plume({ x: S.x + (Math.random() - 0.5), y: S.y + 2.2, z: S.z + (Math.random() - 0.5) }, S.dead >= 0 ? 2 : q < 0.25 ? 1 : 0); }
     // the hook's line, out of the left hand
-    { const h = s.p.hook, c = this.stage.cam, m = c.matrixWorld.elements; this.fx.line_(h && on ? { x: c.position.x - m[0] * 0.24 - m[4] * 0.26 - m[8] * 0.5, y: c.position.y - m[1] * 0.24 - m[5] * 0.26 - m[9] * 0.5, z: c.position.z - m[2] * 0.24 - m[6] * 0.26 - m[10] * 0.5 } : null, h, dt); }
+    { const h = s.p.hook, c = this.stage.cam, m = c.matrixWorld.elements; this.fx.line_(h && on ? { x: c.position.x - m[0] * 0.42 - m[4] * 0.5 - m[8] * 0.4, y: c.position.y - m[1] * 0.42 - m[5] * 0.5 - m[9] * 0.4, z: c.position.z - m[2] * 0.42 - m[6] * 0.5 - m[10] * 0.4 } : null, h, dt); }
     // the lights cut: the torch on the gun comes on
     this.darkK += ((s.twist === 'dark' && s.phase === 'fight' && on ? 1 : 0) - this.darkK) * (1 - Math.exp(-dt * 3)); { const x = U.night.value * (LOW.on ? 0.8 : 0.35); U.dark.value = this.darkK * (1 + x) - x; } U.torchK.value = this.darkK;
     { const c = this.stage.cam; U.torchP.value.copy(c.position); c.getWorldDirection(U.torchD.value); }
