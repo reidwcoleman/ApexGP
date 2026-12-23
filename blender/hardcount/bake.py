@@ -3,13 +3,14 @@ blender -b ~/ApexGP/assets-src/hardcount/player.blend --python blender/hardcount
 import bpy,bmesh,os,sys,json,struct,gzip,numpy as np
 from mathutils import Vector; from mathutils.bvhtree import BVHTree
 OUT=os.path.dirname(os.path.abspath(__file__)).rsplit('/blender',1)[0]+'/public/hardcount/'; TMP=os.path.expanduser('~/ApexGP/assets-src/hardcount/'); C=bpy.context; S=C.scene; col=S.collection
-body=bpy.data.objects['SuperHero_Male']; hi=[o for o in bpy.data.objects if 'part' in o.keys()]; TRI=dict(jersey=3600,pants=2300,sock=520,shoe=900,skin=2300,glove=1700,helmet=2700,mask=1500,strap=260,visor=64,sole=420,under=180)
+body=bpy.data.objects['SuperHero_Male']; hi=[o for o in bpy.data.objects if 'part' in o.keys()]; TRI=dict(jersey=4200,pants=2300,sock=520,shoe=900,skin=2300,glove=1700,helmet=2700,mask=1500,strap=260,visor=64,sole=420,under=180,belt=300,cap=420,skull=420,eyes=200)
+PART=dict(jersey=0,pants=1,sock=2,shoe=3,skin=4,glove=5,helmet=6,mask=7,strap=8,visor=9,sole=10,under=11,belt=12,cap=13,skull=14,eyes=15); NAMES=[PART[n] for n in TRI]
 for o in list(bpy.data.objects):
     if o.type in('LIGHT','CAMERA'): bpy.data.objects.remove(o)
 def act(o): bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); C.view_layer.objects.active=o
 low=[]
 for o in hi:
-    l=o.copy(); l.data=o.data.copy(); l.name='low_'+o.name; col.objects.link(l); act(l); t=l.modifiers.new('t','TRIANGULATE'); bpy.ops.object.modifier_apply(modifier='t'); n=len(l.data.polygons); k=TRI[o.name.split('.')[0]]
+    l=o.copy(); l.data=o.data.copy(); l.name='low_'+o.name; col.objects.link(l); act(l); t=l.modifiers.new('t','TRIANGULATE'); bpy.ops.object.modifier_apply(modifier='t'); n=len(l.data.polygons); k=list(TRI.values())[NAMES.index(int(o['part']))]
     if n>k: d=l.modifiers.new('d','DECIMATE'); d.ratio=k/n; bpy.ops.object.modifier_apply(modifier='d')
     low.append(l)
 bpy.ops.object.select_all(action='DESELECT'); [l.select_set(True) for l in low]; C.view_layer.objects.active=low[0]; bpy.ops.object.join(); L=C.object; L.name='low'
@@ -26,6 +27,8 @@ def bake(name,typ,size,samples,**k):
     im=bpy.data.images.new(name,size,size,float_buffer=True,is_data=typ!='DIFFUSE'); tx.image=im; S.cycles.samples=samples; bpy.ops.object.select_all(action='DESELECT'); [o.select_set(True) for o in hi]; L.select_set(True); C.view_layer.objects.active=L
     bpy.ops.object.bake(type=typ,use_selected_to_active=True,cage_extrusion=.01,max_ray_distance=.03,margin=8,**k); a=np.empty(size*size*4,np.float32); im.pixels.foreach_get(a); return a.reshape(size,size,4)[::-1]
 S.world=S.world or bpy.data.worlds.new('w'); body.hide_render=True
+for o in hi:
+    if o['part'] in(13,14): o.hide_render=False
 nm=bake('n','NORMAL',2048,4); ao=bake('ao','AO',2048,24); cc=bake('c','DIFFUSE',1024,2,pass_filter={'COLOR'}); np.savez_compressed(TMP+'bake.npz',n=nm[...,:3].astype(np.float16),ao=ao[...,0].astype(np.float16),c=cc[...,:3].astype(np.float16))
 # weights from the body under it
 G={g.index:g.name for g in body.vertex_groups}; MAP={'pelvis':0,'root':0,'spine_01':1,'spine_02':2,'spine_03':3,'neck_01':4,'Head':5}
@@ -39,7 +42,7 @@ W/=W.sum(1,keepdims=True)+1e-9; bv=[v.co.copy() for v in body.data.vertices]; bo
 def weights(o):
     me=o.data; pa=np.array([d.value for d in me.attributes['part'].data]).round().astype(int); w=np.zeros((len(me.vertices),24))
     for v in me.vertices:
-        if pa[v.index] in(6,7,8,9): w[v.index,5]=1; continue
+        if pa[v.index] in(6,7,8,9,13,14,15): w[v.index,5]=1; continue
         p,n,i,d=T.find_nearest(v.co); a,b,c=(bv[k] for k in tr[i]); v0,v1,v2=b-a,c-a,p-a; d00,d01,d11,d20,d21=v0.dot(v0),v0.dot(v1),v1.dot(v1),v2.dot(v0),v2.dot(v1); q=d00*d11-d01*d01 or 1e-12; y=(d11*d20-d01*d21)/q; z=(d00*d21-d01*d20)/q; w[v.index]=W[tr[i][0]]*(1-y-z)+W[tr[i][1]]*y+W[tr[i][2]]*z
         if pa[v.index]==4 and v.co.z>1.6: w[v.index]=0; w[v.index,5]=1
     e=np.array([x.vertices[:] for x in me.edges]); e=e[(pa[e[:,0]]==0)&(pa[e[:,1]]==0)]

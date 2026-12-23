@@ -64,6 +64,8 @@ export class Body {
   churn = 0;
   /** a captured action for the upper body only (a throw on the move), and its own turning */
   over: { a: number; f: number; end: number; rate: number; w: number; go: number; done: boolean; yaw: number } | null = null; spin = 0; spinD = 1; root = false;
+  /** knocked: the trunk rocks and comes back like something with weight on a spring */
+  jx = 0; jz = 0; jvx = 0; jvz = 0; jolt(x: number, z: number) { this.jvx = clamp(this.jvx + x, -3.2, 3.2); this.jvz = clamp(this.jvz + z, -3.2, 3.2); }
   private pa = { x: [0, 0, 0], z: [0, 0, 0], a: [0, 0, 0], vx: 0, vz: 0 };
   constructor(id: number, b: Build, mo: Motion) { this.id = id; this.b = b; this.sc = b.h / 1.86; this.mo = mo; this.an = new Anim(mo); this.an.until = (id % 7) * 0.016; }
   get speed() { return Math.hypot(this.vx, this.vz); }
@@ -101,6 +103,7 @@ export class Body {
     let ly = 0, lp = 0; if (this.look && this.P[1]) { const hx = this.look[0] - this.P[15], hy = this.look[1] - this.P[16], hz = this.look[2] - this.P[17]; ly = clamp(wrap(Math.atan2(hx, hz) - this.yaw), -1.25, 1.25); lp = clamp(-Math.atan2(hy, Math.hypot(hx, hz)), -0.8, 0.5); } this.lookY += (ly - this.lookY) * Math.min(1, dt * 8); this.lookP += (lp - this.lookP) * Math.min(1, dt * 8);
     if (this.hop > 0 || this.hopV > 0) { this.hop += this.hopV * dt; this.hopV -= 9.81 * dt; if (this.hop <= 0) { this.hop = 0; this.hopV = 0; } }
     this.hipDrop += ((an.clip || an.stance ? 0 : 0) - this.hipDrop) * dt; const hip = an.hip; fk(this.mo.off, lq, rx, rz, this.yaw, hip, sc, this.P, this.G);
+    if (Math.abs(this.jx) + Math.abs(this.jz) + Math.abs(this.jvx) + Math.abs(this.jvz) > 0.01) { this.jvx += (-this.jx * 95 - this.jvx * 11) * dt; this.jvz += (-this.jz * 95 - this.jvz * 11) * dt; this.jx = clamp(this.jx + this.jvx * dt, -0.4, 0.4); this.jz = clamp(this.jz + this.jvz * dt, -0.4, 0.4); if (this.mode === 'up') this.rock(); }
     if (this.look || Math.abs(this.lookY) + Math.abs(this.lookP) > 0.02) this.headTo();
     // lean into the push
     const lx = clamp(this.ax * 0.045, -0.36, 0.36), lz = clamp(this.az * 0.045, -0.36, 0.36), free = !an.clip && !an.stance && this.mode === 'up' ? 1 : 0; this.leanX += (lx * free - this.leanX) * Math.min(1, dt * 7); this.leanZ += (lz * free - this.leanZ) * Math.min(1, dt * 7); if (Math.abs(this.leanX) + Math.abs(this.leanZ) > 0.01) this.tip(rx, rz);
@@ -109,6 +112,8 @@ export class Body {
   private headTo() { // most of it from the skull, some from the neck, laid on in the world so the eyes stay level
     for (const [b, w] of [[B.neck, 0.4], [B.head, 0.6]]) { qexp(t, 0, 0, this.lookY * w, 0); const cy = Math.cos(this.yaw + this.lookY), sy = Math.sin(this.yaw + this.lookY); qexp(t, 4, cy * this.lookP * w, 0, -sy * this.lookP * w); qmul(qA, 0, t, 4, t, 0); if (b === B.head) { qmul(qB_, 0, this.G, B.neck * 4, this.lq, B.head * 4); qmul(this.G, B.head * 4, qA, 0, qB_, 0); } else { qmul(qB_, 0, qA, 0, this.G, b * 4); for (let i = 0; i < 4; i++) this.G[b * 4 + i] = qB_[i]; } if (b === B.neck) { qrot(u, 0, this.G, B.neck * 4, this.mo.off[15] * this.sc, this.mo.off[16] * this.sc, this.mo.off[17] * this.sc); for (let i = 0; i < 3; i++) this.P[15 + i] = this.P[12 + i] + u[i]; } }
   }
+  /** bend the back by the knock: a third at each joint, legs left where they are, head last */
+  private rock() { for (const [b, w] of [[B.spine1, 0.4], [B.spine2, 0.35], [B.chest, 0.35], [B.neck, -0.35]]) qexp(t, 0, this.jz * w, 0, -this.jx * w), qmul(qB_, 0, t, 0, this.G, b * 4), this.G.set(qB_, b * 4), kid2(this.mo.off, this.lq, b, this.sc, this.P, this.G); }
   private tip(rx: number, rz: number) { qexp(qA, 0, this.leanZ, 0, -this.leanX); for (let i = 0; i < NB; i++) { const o = i * 3; qrot(u, 0, qA, 0, this.P[o] - rx, this.P[o + 1], this.P[o + 2] - rz); this.P[o] = rx + u[0]; this.P[o + 1] = u[1]; this.P[o + 2] = rz + u[2]; qmul(qB_, 0, qA, 0, this.G, i * 4); for (let k = 0; k < 4; k++) this.G[i * 4 + k] = qB_[k]; } }
   /** a foot that's down stays where it landed; none goes through the grass */
   private plant(dt: number, rx: number, rz: number) {
@@ -135,4 +140,6 @@ export class Body {
   /** carry on moving from the bones as they are */
   adopt() { const q = unfk(this.G, this.yaw), cs = Math.cos(this.yaw), sn = Math.sin(this.yaw), dx = (this.P[0] - this.x) / this.sc, dz = (this.P[2] - this.z) / this.sc; this.an.from(q, new Float32Array([dx * cs - dz * sn, this.P[1] / this.sc, dx * sn + dz * cs])); this.lk[0] = this.lk[1] = 0; }
 }
+/** everything hanging from a bone, set again from it (head, arms) */
+function kid2(off: Float32Array, lq: A, b: number, sc: number, P: Float32Array, G: Float32Array) { for (let i = b + 1; i < 16; i++) { let a = PAR[i]; while (a > b) a = PAR[a]; if (a === b) kid(off, lq, i, sc, P, G); } }
 void I4; void qfrom; void qC;
