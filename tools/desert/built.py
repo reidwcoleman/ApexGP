@@ -28,9 +28,10 @@ CO = (TEAL, ORG, RED, CRM); k = 0
 for j in J:
     for s in (j['s'] - 9, j['s'] - 1.5, j['s'] + j['gap'] + 1, j['s'] + j['gap'] + 11):
         for d in (-6.3, 6.3):
-            if slot[I(s)] or gap[I(s)] or R.random() < .25: continue
+            if slot[I(s)] or gap[I(s)] or R.random() < .25 or abs(zat(*at(s, d)) - gs(s, d)) > 1.6: continue
             flag(s, d, zat(*at(s, d)), R.uniform(3.2, 4.3), CO[k % 4]); k += 1
 def banner(s0, s1, d, row, half, face):
+    if max(abs(zat(*at(q, d)) - gs(q, math.copysign(5.9, d))) for q in (s0, s1)) > 1.3: return
     p0, p1 = at(s0, d), at(s1, d); u, v = (p1, p0) if face > 0 else (p0, p1); f = Frame(tuple(map(float, u)), tuple(map(float, v))); zg0, zg1 = zat(*u), zat(*v); r0, r1 = 1 - (row + 1) * .125 + .004, 1 - row * .125 - .004; a, b = .5 * half + .004, .5 * half + .496; L = f.L
     g_ = [(*f.P(.03, 0)[:2], zg0 + .12), (*f.P(L - .03, 0)[:2], zg1 + .12), (*f.P(L - .03, 0)[:2], zg1 + 1.02), (*f.P(.03, 0)[:2], zg0 + 1.02)]; m.quad(*g_, 'sign', (255, 255, 255, 0.), [(a, r0), (b, r0), (b, r1), (a, r1)]); m.quad(g_[1], g_[0], g_[3], g_[2], 'cloth', RED); [tube(m, (*f.P(x, -.02)[:2], zz), (*f.P(x, -.02)[:2], zz + 1.08), .024, 'iron', (150, 154, 158), 5) for x, zz in ((.02, zg0), (L - .02, zg1))]
 bi = 0
@@ -61,7 +62,9 @@ for d in (-1.95, 1.95): [tube(m, P3(.3, d, zt(1) + q), P3(4.6, d, zt(4) + q), .0
 m.quad(P3(4.95, 2.1, zt(4) + 2.62), P3(4.95, -2.1, zt(4) + 2.62), P3(4.95, -2.1, zt(4) + 3.3), P3(4.95, 2.1, zt(4) + 3.3), 'sign', (255, 255, 255, 0.), [(0, .879), (.5, .879), (.5, .996), (0, .996)]); m.quad(P3(4.9, -2.1, zt(4) + 2.62), P3(4.9, 2.1, zt(4) + 2.62), P3(4.9, 2.1, zt(4) + 3.3), P3(4.9, -2.1, zt(4) + 3.3), 'cloth', RED)
 # shade for the people at the finish
 for s, d in ((fin - 20, 11), (fin - 6, -11.5), (fin + 14, 12), (fin + 30, -11)):
-    x, y = at(s, d); zz = max(zat(x + a, y + b) for a in (-1.5, 1.5) for b in (-1.5, 1.5)); c = CO[k % 4]; k += 1; q = [(x - 1.6, y - 1.6), (x + 1.6, y - 1.6), (x + 1.6, y + 1.6), (x - 1.6, y + 1.6)]; [tube(m, (*a, zz - .8), (*a, zz + 2.2), .022, 'iron', (200, 200, 204), 5) for a in q]
+    x, y = at(s, d); 
+    if slope(x, y) > .7: continue
+    zz = max(zat(x + a, y + b) for a in (-1.5, 1.5) for b in (-1.5, 1.5)); c = CO[k % 4]; k += 1; q = [(x - 1.6, y - 1.6), (x + 1.6, y - 1.6), (x + 1.6, y + 1.6), (x - 1.6, y + 1.6)]; [tube(m, (*a, zz - .8), (*a, zz + 2.2), .022, 'iron', (200, 200, 204), 5) for a in q]
     for a, b in zip(q, q[1:] + q[:1]): m.add([(*a, zz + 2.2), (*b, zz + 2.2), (x, y, zz + 3.1)], (0, 0, 1.), [(0, 0), (3, 0), (1.5, 2)], 'cloth', c, [(0, 1, 2), (0, 2, 1)]); m.quad((*a, zz + 1.95), (*b, zz + 1.95), (*b, zz + 2.2), (*a, zz + 2.2), 'cloth', c); m.quad((*b, zz + 1.95), (*a, zz + 1.95), (*a, zz + 2.2), (*b, zz + 2.2), 'cloth', c)
 # the arch: a bridge of rock the weather has left standing over the trail
 sa = dict((b, a) for a, b in json.loads(str(C['marks'])))['The arch'] + 15; ca, ra = 72, 26; base_a = zt(sa); G_ = np.zeros((ca + 1, ra + 1, 3)); ax_ = np.array([*nrm[I(sa)], 0.]); fo = np.array([*tan[I(sa)], 0.]); upv = np.array([0, 0, 1.]); c0 = np.array([*at(sa), base_a - 3.])

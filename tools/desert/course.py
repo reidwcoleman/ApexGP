@@ -10,18 +10,19 @@ def noise1(n, cell, seed): r = np.random.default_rng(seed); k = int(n * DS / cel
 class Trail:
     def __init__(s):
         s.a = []; s.k = []; s.v = 0.; s.vs = []; s.z = []; s.zz = 0.; s.kind = []; s.kw = []; s.tw = []; s.sl = []; s.sr = []; s.bank = []; s.jumps = []; s.marks = []; s.air = []
-        s.st = dict(kind=DIRT, kw=1.7, tw=1.8, sl=.0, sr=.0); s.R = 1e9; s.P = 800
+        s.ml = []; s.mr = []; s.cap = 99.; s.st = dict(kind=DIRT, kw=1.7, tw=1.8, sl=.0, sr=.0, ml=-.6, mr=.6); s.R = 1e9; s.P = 800
     n = property(lambda s: len(s.a)); S = property(lambda s: len(s.a) * DS)
     def put(s, ang, z=None, air=False, v=None):
         if z is None: s.zz += np.tan(ang) * DS; z = s.zz
         else: s.zz = z
         s.a.append(ang); s.z.append(z); s.k.append(0 if abs(s.R) > 1e8 else 1 / s.R); s.air.append(air)
         if v is None:
-            v2 = s.v ** 2 + 2 * DS / np.cos(ang) * (-G * np.sin(ang) - .020 * G - .0032 * s.v ** 2 + s.P / 89 / max(s.v, 2.5) * np.clip((17.5 - s.v) / 4, 0, 1)); s.v = np.sqrt(max(v2, 1.)); 
-            if abs(s.R) < 1e8: s.v = min(s.v, np.sqrt(abs(s.R) * G * (1.05 + .55 * min(1, abs(s.B) / 1.2))))
+            v2 = s.v ** 2 + 2 * DS / np.cos(ang) * (-G * np.sin(ang) - {DIRT: .042, SAND: .07, ROCK: .030, WOOD: .014}[s.st['kind']] * G * np.cos(ang) - .0042 * s.v ** 2 + s.P / 89 / max(s.v, 2.5) * np.clip((17.5 - s.v) / 4, 0, 1)); s.v = np.sqrt(max(v2, 1.)); 
+            if abs(s.R) < 1e8: s.v = min(s.v, np.sqrt(abs(s.R) * G * (.60 + .42 * min(1, abs(s.B) / 1.5))))
+            s.v = min(s.v, max(s.cap, s.v - 5. * DS / max(s.v, 3)))      # (somebody braking down to what comes next)
         else: s.v = v
         s.vs.append(s.v)
-        for k in ('kind', 'kw', 'tw', 'sl', 'sr'): getattr(s, k).append(s.st[k])
+        for k in ('kind', 'kw', 'tw', 'sl', 'sr', 'ml', 'mr'): getattr(s, k).append(s.st[k])
         s.bank.append(s.B)
     B = 0.
     def set(s, **k): s.st.update(k); return s
@@ -30,6 +31,11 @@ class Trail:
         """on at an angle (degrees, down is minus)"""
         if a is not None: s.to(a)
         for _ in range(int(round(L / DS))): s.put(s.a[-1])
+        return s
+    def roll(s, L, a, amp=.24, wave=13.):
+        """downhill over swells: the ground never lies still"""
+        s.to(a); k = max(1, round(L / wave)); n = int(round(k * wave / DS)); a0 = np.tan(s.a[-1]); w = 2 * np.pi / wave
+        for i in range(n): x = (i + 1) * DS; e = np.clip(min(i, n - 1 - i) * DS / (wave * .5), 0, 1); s.put(np.arctan(a0 + amp * w * np.sin(w * x) * e * -1))
         return s
     def to(s, a, R=None):
         a = rad(a); a0 = s.a[-1] if s.a else a; R = R or (14. if a > a0 else 42.); n = max(1, int(round(abs(a - a0) * R / DS)))
@@ -46,7 +52,7 @@ class Trail:
         k0 = dict(s.st)
         if wood: s.st.update(kind=WOOD, kw=1.35)
         s.to(th, R); [s.put(s.a[-1]) for _ in range(3)]; s.st.update(k0); x0, z0, v = s.S, s.zz, s.v; e = rad(th) - .03      # (the bike leaves a touch flatter than the lip)
-        def arc(v, t): return v * np.cos(e) * t - .0016 * v * v * np.cos(e) * t * t, v * np.sin(e) * t - G / 2 * t * t
+        def arc(v, t): return v * np.cos(e) * t - .0021 * v * v * np.cos(e) * t * t, v * np.sin(e) * t - G / 2 * t * t
         t = np.linspace(0, 5, 5001); xs, zs = arc(v * short, t); i = np.argmax((zs < -drop) & (t > v * short * np.sin(max(e, 0)) / G)); X, ts = xs[i], t[i]; x1, z1 = arc(v, t)
         fall = lambda u: np.arctan2(v * u * np.sin(e) - G * t, v * u * np.cos(e)); phi = fall(.93)[i] + rad(soft); phi = max(phi, rad(-41)); n = int(round(X / DS)); X = n * DS
         lay = lambda x: max(np.interp(x, x1, fall(1.)) + rad(soft + 3.5), rad(steep)); gx = np.arange(0, 70, DS); ga = np.array([min(phi, lay(X + g)) for g in gx]); gz = -drop + np.cumsum(np.tan(ga)) * DS; land = lambda x: np.interp(x - X, gx, gz)      # it steepens as the arc does, so nobody comes down flat
@@ -63,24 +69,27 @@ class Trail:
         s.a[-1] = phi; s.v = np.hypot(vh, vh * np.tan(phi)) * .985
         m = int(round(L / DS)); [s.put(ga[q]) for q in range(m)]; s.to(after, out); return s
 def build():
-    t = Trail(); t.v = 1.
-    t.set(kind=WOOD, kw=1.8, tw=1.9, sl=-.25, sr=-.25).mark('The mesa'); t.go(5.6, 0); t.to(-30, 7); t.go(8); t.to(-4, 11); t.set(kind=DIRT, kw=1.7, sl=.1, sr=.1); t.go(10)
-    t.jump(27, 'First table', drop=.3, R=9, after=0); t.go(16, 1)
-    t.set(sl=.35, sr=-.25).turn(-75, 17, 1.6, -4).go(12, -5)
-    t.mark('The ledge').set(kind=ROCK, sl=.2, sr=-.6); t.jump(5, 'The ledge', drop=5.5, fill='gap', depth=.1, R=16, after=2, steep=-32); t.set(kind=DIRT, sl=.1, sr=.1); t.go(20, 4)
-    t.mark('Switchbacks').set(sl=.0, sr=.4).turn(150, 13.5, 2.0, -3).go(14, -5).set(sl=.4, sr=.0).turn(-150, 13.5, 2.0, -3).go(12, -6)
-    t.jump(28, 'Hopper', drop=.9, R=8.5, after=0); t.go(16, 1)
-    t.mark('The spine').set(kind=ROCK, kw=1.6, tw=1.75, sl=-1.25, sr=-1.25).turn(22, 62, 0, -2).turn(-36, 58, 0, -3).to(4, 20).to(-6, 24).turn(20, 62, 0, -3).set(kind=DIRT, kw=1.7, tw=1.8)
-    t.jump(10, 'Off the spine', drop=4., fill='gap', depth=1.2, R=12, after=0, steep=-31); t.set(sl=.1, sr=.1); t.go(12, 2)
-    t.mark('Canyon gap').turn(-40, 34, 1., -3).go(26, -11).set(sl=-.2, sr=-.2); t.go(3, -4); t.jump(28, 'Canyon gap', drop=2.2, fill='gap', depth=26., R=12.5, wood=True, short=.86, after=2, soft=2.5, steep=-37, long=1.22, out=24.); t.set(sl=.1, sr=.15); t.go(26, 4)
-    t.set(sl=.5, sr=.1).turn(105, 21, 2.2, -2).go(12, -3)
-    t.mark('The slot').set(kind=SAND, kw=1.2, tw=2.1, sl=9, sr=9); t.go(4, -4); t.set(kind=ROCK, kw=1.9); [t.turn(a, R, 1.0, -4) for a, R in ((-52, 17), (64, 15.5), (-58, 16))]; t.jump(17, 'In the slot', drop=.5, R=9, after=-3, steep=-24); [t.turn(a, R, 1.0, -4) for a, R in ((46, 18), (-50, 17), (40, 19))]; t.go(5)
-    t.set(kind=DIRT, kw=1.7, tw=1.8, sl=.1, sr=.1); t.go(12, -7)
-    t.mark('The line'); t.go(6, -5); t.jump(33, 'One', drop=.3, R=9, after=7, steep=-30, short=.87); t.go(12); t.jump(36, 'Two', drop=.3, R=10, after=8, steep=-31, short=.87); t.go(16); t.jump(36, 'Three', drop=.7, R=11, after=6, steep=-34, short=.85, long=1.18); t.go(24, 5)
-    t.set(sl=.3, sr=-.1).turn(-128, 23, 2.4, -2).go(12, -5)
-    t.jump(20, 'Step down', drop=4., fill='gap', depth=.6, R=10, wood=True, after=2); t.go(20, 3).set(sl=.1, sr=.4).turn(70, 24, 1.9, -3)
-    t.mark('The arch').go(30, -7).set(sl=-.1, sr=-.1); t.go(13, -17); t.go(2, -5)
-    t.jump(27, 'The big one', drop=5., fill='gap', depth=8., R=13, wood=True, short=.86, after=0, soft=2., steep=-39, long=1.22, out=26.); t.go(24, 1).mark('Finish'); fin = t.S; t.go(52, 0); return t, fin
+    """down a mountain that never lets go: a ridge with air on both sides, a ledge under a cliff, the other flank, a canyon to clear, a slot, a gully of jumps"""
+    t = Trail(); t.v = 1.; t.cap = 20.
+    # (sl, sr: how the ground leaves the trail, left and right, up or down a metre; ml, mr: the mountain beyond that)
+    RIDGE = dict(sl=-.75, sr=-.75, ml=-1.0, mr=-1.0); LEFT = dict(sl=-1.1, sr=.70, ml=-1.1, mr=1.0); RIGHT = dict(sl=.70, sr=-1.1, ml=1.0, mr=-1.1); GULLY = dict(sl=.42, sr=.42, ml=.62, mr=.62); W_ = dict(kw=1.8, tw=2.2)
+    t.set(kind=WOOD, kw=1.8, tw=2.1, **{**RIDGE, 'sl': -.4, 'sr': -.4}).mark('The summit'); t.go(5.4, -2); t.to(-36, 7); t.go(7); t.to(-12, 12); t.set(kind=ROCK, **W_, **RIDGE); t.go(6)
+    t.mark('The ridge').turn(26, 60, .5, -9).roll(32, -10, .15, 16).turn(-40, 52, .8, -9).go(12, -8); t.set(kind=DIRT); t.jump(17, 'First kicker', drop=2.2, R=11, after=-6, steep=-32, long=1.2)
+    t.roll(32, -9, .15, 16)
+    t.mark('The ledge').set(**LEFT).turn(-34, 52, 1.2, -9).roll(48, -9, .15, 16).turn(38, 50, 1., -10).go(12, -7); t.set(kind=ROCK); t.jump(3, 'The ledge', drop=6.5, fill='gap', depth=.1, R=18, after=-6, steep=-36, long=1.2); t.set(kind=DIRT)
+    t.roll(32, -8, .15, 16).turn(-46, 38, 1.6, -8).go(14, -8); t.jump(23, 'Hopper', drop=2.4, R=10, after=-6, long=1.2); t.roll(32, -9, .15, 16).turn(40, 46, 1.2, -9)
+    t.mark('The saddle').set(kind=ROCK, **RIDGE).roll(32, -8, .15, 16).set(**RIGHT).turn(64, 32, 2.0, -8).set(kind=DIRT).go(15, -8); t.jump(9, 'Off the spine', drop=6., fill='gap', depth=1.2, R=13, after=-6, steep=-37, long=1.2)
+    t.roll(32, -8, .15, 16).turn(-42, 44, 1.5, -8).roll(32, -8, .15, 16)
+    t.mark('Canyon gap').set(sl=-.5, sr=-.5, ml=-.35, mr=-.35).go(24, -11); t.go(3, -7); t.jump(26, 'Canyon gap', drop=5., fill='gap', depth=30., R=13, wood=True, short=.83, after=-6, soft=3, steep=-38, long=1.34, out=26.); t.set(**GULLY); t.roll(32, -8, .15, 16)
+    t.turn(-88, 29, 2.2, -8).go(8, -7)
+    t.mark('The slot').set(kind=SAND, kw=1.2, tw=2.1, sl=9, sr=9, ml=.9, mr=.9); t.go(4, -7); t.set(kind=ROCK, kw=1.9); [t.turn(a, R, 1.0, g) for a, R, g in ((-46, 21, -8), (60, 19, -9), (-54, 20, -7))]; t.jump(12, 'In the slot', drop=2.2, R=10, after=-6, steep=-28); [t.turn(a, R, 1.0, g) for a, R, g in ((50, 21, -8), (-36, 23, -8))]
+    t.set(kind=DIRT, **W_, **GULLY); t.roll(32, -9, .15, 16)
+    t.mark('The gully'); t.go(8, -9); t.jump(28, 'One', drop=2., R=10, after=-6, steep=-33, short=.86, long=1.22); t.turn(52, 32, 2.0, -8).go(20, -8); t.jump(31, 'Two', drop=2.6, R=11, after=-6, steep=-35, short=.86, long=1.22)
+    t.turn(-74, 31, 2.2, -8).go(20, -8); t.jump(32, 'Three', drop=3.4, R=12, after=-6, steep=-37, short=.86, long=1.22)
+    t.roll(32, -8, .15, 16).set(**LEFT).turn(48, 36, 1.8, -8).roll(32, -9, .15, 16).turn(-58, 36, 2.0, -8).go(22, -8)
+    t.jump(16, 'Step down', drop=6.5, fill='gap', depth=.6, R=11, wood=True, after=-6, steep=-38, long=1.3); t.roll(16, -9, .15, 16).turn(62, 32, 2.0, -8)
+    t.mark('The arch').set(**GULLY).go(24, -9).set(sl=.1, sr=.1); t.go(12, -15); t.go(3, -8)
+    t.jump(26, 'The big one', drop=9., fill='gap', depth=8., R=14, wood=True, short=.83, after=-6, soft=3., steep=-40, long=1.36, out=28.); t.set(**GULLY).roll(26, -6, .16).mark('Finish'); fin = t.S; t.go(12, -5); t.go(16, 3); t.go(20, 8); return t, fin
 def line(t):
     """the heading turned into a line on the ground"""
     k = np.convolve(np.pad(np.array(t.k), 10, 'edge'), np.ones(21) / 21, 'valid'); h = np.cumsum(k) * DS + rad(90); z = np.array(t.z); ca = 1.; x = np.cumsum(np.cos(h)) * DS * ca; y = np.cumsum(np.sin(h)) * DS * ca; return np.c_[x, y], h
@@ -92,7 +101,7 @@ def section(t):
     nz = gf(rng.normal(0, 1, (n, ND)), (4, 2)); nz /= nz.std(); nf = gf(rng.normal(0, 1, (n, ND)), (1.5, .8)); nf /= nf.std(); slot = np.clip((np.maximum(sl, sr) - 1) / 6, 0, 1)
     for j, d in enumerate(D):
         a = abs(d); side = sl if d > 0 else sr; u = np.clip(a - tw, 0, None); out = np.clip(u / 1.5, 0, 1); b = np.where(bank * d > 0, np.abs(bank) * np.clip((a - .1) / 3.0, 0, 1.45) ** 1.7, -np.abs(bank) * .12 * np.clip(a / 2, 0, 1)); lip = np.where(bank * d > 0, np.clip((a - 4.7) / 1.2, 0, 1), 0); b = b * (1 - lip) + lip * np.abs(bank) * .55
-        s_ = np.where(side > 1, 0, side); o[:, j] = b + s_ * u * np.where(side < -1, 1 + .25 * u, 1) + out * (.10 * nz[:, j] + .03 * nf[:, j]) * (1 - .93 * np.clip(np.abs(bank) / .5, 0, 1)) - .035 * np.exp(-(a / .7) ** 2); wl = np.clip((a - 2.95 - .22 * np.sin(np.arange(n) * DS * .37 + d) - .10 * nz[:, j]) / .9, 0, 1); o[:, j] += slot * 9.5 * wl ** .7
+        s_ = np.where(side > 1, 0, side); sh = np.clip(-side - .3, 0, .5) * .62 * np.exp(-((a - tw - .25) / .42) ** 2); cb = np.clip(side - .3, 0, .4) / .4 * (side <= 1) * .20 * np.clip((a - tw - .1) / .35, 0, 1); o[:, j] = b + sh + cb + s_ * u * np.where(side < -1, 1 + .25 * u, 1) + out * (.10 * nz[:, j] + .03 * nf[:, j]) * (1 - .93 * np.clip(np.abs(bank) / .5, 0, 1)) - .035 * np.exp(-(a / .7) ** 2); wl = np.clip((a - 2.95 - .22 * np.sin(np.arange(n) * DS * .37 + d) - .10 * nz[:, j]) / .9, 0, 1); o[:, j] += slot * 9.5 * wl ** .7
         o[:, j] += (1 - out) * .008 * nf[:, j] * (np.array(t.kind) != WOOD)
     for jp in t.jumps:      # beside a gap the ground is as far down as in it; beside a table it falls away like a built mound
         a, b = int(jp['s'] / DS), int(jp['s'] / DS + jp['gap'] / DS); i0 = max(0, a - 40); i1 = min(n, int(jp['end'] / DS)); base = np.interp(np.arange(i0, i1), [i0, i1 - 1], [z[i0], z[i1 - 1]]); hgt = np.clip(z[i0:i1] - base, 0, 6)
@@ -112,12 +121,12 @@ def write():
     ck = [round(s, 1) for s, _ in t.marks[1:]]; names = [q for _, q in t.marks]
     back = [1.5] + [round(s + d, 1) for s, d in ((j['s'] - 0, 0) for j in [])]
     J = dict(step=.5, ds=DS, line=[[round(float(a), 3), round(float(-b), 3)] for a, b in zip(X, Y)], left=[2.6] * m, right=[2.6] * m, base=[round(float(v), 3) for v in z], top=[], dl=[], dr=[], surf=t.kind, bank=[round(float(v), 2) for v in t.bank], wet=[], walls=walls, check=ck[:-1] + [round(fin, 1)][:0], finish=round(fin, 1), roof=0, help=.8, edge=5.7,
-             kw=[round(float(v), 2) for v in smooth(t.kw, 1.)], strip=dict(w=W, dd=DD, nd=ND), names=names, jumps=t.jumps, pace=[round(float(v), 1) for v in t.vs[::5]])
+             kw=[round(float(v), 2) for v in smooth(t.kw, 1.)], air=.62, strip=dict(w=W, dd=DD, nd=ND), names=names, jumps=t.jumps, pace=[round(float(v), 1) for v in t.vs[::5]])
     os.makedirs(OUT, exist_ok=True); os.makedirs(B, exist_ok=True); json.dump(J, open(OUT + 'course.json', 'w'), separators=(',', ':')); d = np.diff(ho, axis=0, prepend=np.zeros((1, ND), np.int16)).astype(np.int16)
-    open(OUT + 'strip.binz', 'wb').write(gzip.compress(d.T.tobytes(), 9, mtime=0)); np.savez(B + 'course.npz', p=p, h=h, z=z, o=o, kind=np.array(t.kind), kw=smooth(t.kw, 1.), tw=np.array(t.tw), sl=np.array(t.sl), sr=np.array(t.sr), bank=np.array(t.bank), air=np.array(t.air), fin=fin, jumps=json.dumps(t.jumps), marks=json.dumps(t.marks), v=np.array(t.vs))
+    open(OUT + 'strip.binz', 'wb').write(gzip.compress(d.T.tobytes(), 9, mtime=0)); np.savez(B + 'course.npz', p=p, h=h, z=z, o=o, kind=np.array(t.kind), kw=smooth(t.kw, 1.), tw=np.array(t.tw), sl=np.array(t.sl), sr=np.array(t.sr), ml=np.array(t.ml), mr=np.array(t.mr), bank=np.array(t.bank), air=np.array(t.air), fin=fin, jumps=json.dumps(t.jumps), marks=json.dumps(t.marks), v=np.array(t.vs))
     print('long', round((n - 1) * DS), 'finish', round(fin), 'drop', round(z[0] - z[-1]), 'm  time about', round(sum(DS / max(v, 1) for v in t.vs)), 's ', os.path.getsize(OUT + 'strip.binz') // 1024, 'KB strip'); [print('  ', *(f'{k} {v}' for k, v in j.items())) for j in t.jumps]; return t, p, z, o
 if __name__ == '__main__':
-    t, p, z, o = write()
+    t, p, z, o = write(); a_ = deg(np.array(t.a))[~np.array(t.air)]; print('flat (within 3 deg):', round(float((np.abs(a_) < 3).mean() * 100), 1), '%  mean', round(float(a_.mean()), 1), 'deg  speed', np.percentile(t.vs, [10, 50, 90]).round(1))
     if '--plot' in sys.argv:
         import cv2; M = 900; im = np.full((M + 260, M, 3), 245, np.uint8); lo, hi = p.min(0) - 20, p.max(0) + 20; sc = M / max(hi - lo); q = ((p - lo) * sc).astype(int); q[:, 1] = M - q[:, 1] - int(M - (hi - lo)[1] * sc)
         for i in range(0, len(q) - 5, 5): f = i / len(q); cv2.line(im, tuple(map(int, q[i])), tuple(map(int, q[i + 5])), (int(40 + 200 * f), 60, int(220 - 180 * f)), max(1, int(3.6 * sc)))

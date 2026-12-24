@@ -7,6 +7,7 @@ export class Bot {
     const n = t.n, k = new Float32Array(n), v = new Float32Array(n);
     for (let i = 3; i < n - 3; i++) { const a = Math.atan2(t.hz[i - 3], t.hx[i - 3]), b = Math.atan2(t.hz[i + 3], t.hx[i + 3]); k[i] = Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) / 3; }
     const desert = !!t.c.strip, at = (i: number) => Math.min(t.c.bank.length - 1, Math.round(i * t.c.step / t.c.ds)); for (let i = 0; i < n; i++) { let m = 0; for (let j = -4; j <= 4; j++) m = Math.max(m, k[Math.max(0, Math.min(n - 1, i + j))]); const bank = Math.abs(t.c.bank[at(i)]); v[i] = Math.min(desert ? 24 : 16, Math.sqrt((desert ? 6.6 + bank * 2.4 : 7.2 + bank * 3.2) * skill / Math.max(m, .008))); }
+    if (t.c.pace) for (let i = 0; i < n; i++) v[i] = Math.min(v[i], t.c.pace[Math.min(t.c.pace.length - 1, Math.round(i * t.c.step))] * (.55 + .45 * skill) * 1.03 + .4);      // (nobody goes faster at a jump than it was made for)
     for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * 4.6 * skill * .5));
     this.want = v;
   }

@@ -36,13 +36,13 @@ export function noiseTex(n = 256): THREE.DataTexture {
 /** what every shader in the scene needs to know */
 export const U: Record<string, THREE.IUniform> = {
   tA: { value: null }, tN: { value: null }, tL: { value: null }, tS: { value: null }, tNoise: { value: null }, tSky: { value: null }, uSun: { value: new THREE.Vector3() }, uSunE: { value: new THREE.Vector3() }, uSkyR: { value: 0 }, uSkyS: { value: 9 }, uCover: { value: .54 }, uDec: { value: new THREE.Vector2(5, 2.4) },
-  uTime: { value: 0 }, tSh: { value: null }, uShM: { value: new THREE.Matrix4() }, uShOn: { value: 0 }, uFoot: { value: new THREE.Vector4(0, -99, 0, 0) }, uFog: { value: new THREE.Vector4(.589, .703, .855, .00075) },
+  uTime: { value: 0 }, tSh: { value: null }, uShM: { value: new THREE.Matrix4() }, uShOn: { value: 0 }, uFoot: { value: new THREE.Vector4(0, -99, 0, 0) }, uHaze: { value: new THREE.Vector2() }, uFog: { value: new THREE.Vector4(.589, .703, .855, .00075) },
 };
 export const SKYFN = /* glsl */`
-uniform sampler2D tSky; uniform float uSkyR, uSkyS, uCover; uniform vec3 uSun, uSunE; uniform vec4 uFog;
+uniform sampler2D tSky; uniform float uSkyR, uSkyS, uCover; uniform vec3 uSun, uSunE; uniform vec4 uFog; uniform vec2 uHaze;
 vec3 skyAt(vec3 d, float lod) { float e = asin(clamp(d.y, -1., 1.)) / 3.14159265; float a = atan(-d.z, d.x) + uSkyR; vec2 uv = vec2(.5 - a / 6.2831853, 1. - min((.5 - e) / uCover, .985)); vec3 c = textureLod(tSky, uv, lod).rgb; return c * c * uSkyS; }
 vec3 lift(vec3 a) { a = max(a, vec3(0.)); float l = dot(a, vec3(.3, .55, .15)); a = mix(vec3(l) * vec3(1.02, 1., .965), a, .52); return (a + vec3(.0065, .006, .0055)) * pow((l + .02) / .42, -.31); }
-vec3 fogged(vec3 c, vec3 p, vec3 eye) { float d = distance(p, eye); return mix(c, uFog.rgb, 1. - exp(-d * uFog.w)); }`;
+vec3 fogged(vec3 c, vec3 p, vec3 eye) { float d = distance(p, eye); d = max(0., d - uHaze.x) * (1. + clamp((eye.y - p.y) * uHaze.y, 0., 2.2)); float k = 1. - exp(-d * uFog.w); return mix(c, uFog.rgb, uHaze.x > 0. ? k * .80 : k); }`;
 const VS = /* glsl */`
 in vec4 aP; in vec4 aN; in vec2 aUv; in vec2 aLm; in vec4 aL; in vec4 aT;
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec2 uDec; uniform float uTime;
@@ -66,14 +66,15 @@ const DESERT = (hi: boolean) => /* glsl */`
         float l = dot(a, vec3(.33)) * 6.2, l2 = ${hi ? 'dot(dd, vec3(.33)) * 5.6' : '1.'}; ca = mix(st * l, a * vec3(2.2, 1.9, 1.9), .34) * mix(1., l2, .55); float vs = texture(tNoise, vec2((vP.x + vP.z) * .045, vP.y * .006)).g; ca *= mix(1., .52, smoothstep(.55, .78, vs) * .8);      // (dark streaks where the water runs down)
         cn = vec3(0., t1.y, 0.) + mix(vec3(t1.x, 0., 0.), vec3(0., 0., t1.x), wx); }
       // the ground
-      vec3 ga = vec3(0.); vec2 gt = vec2(0.); if (flat_ > .005) { vec2 w = vP.xz; vec3 s0 = TX(tA, w, 2.3, 0., gy1, gy2).rgb, g0 = TX(tA, w, 1.9, 2., gy1, gy2).rgb; vec4 sn = TX(tN, w, 2.3, 0., gy1, gy2), gn = TX(tN, w, 1.9, 2., gy1, gy2); float gr = smoothstep(.40, .62, n2.r * .6 + n3.b * .4), sl = smoothstep(.985, .93, N.y);
-      ga = mix(s0 * vec3(1.95, 1.68, 1.5), g0 * vec3(1.68, 1.55, 1.48), gr); gt = mix(nor(sn).xy, nor(gn).xy * 1.2, gr); ga = mix(ga, st * dot(ga, vec3(.33)) * 4.4, .34);
+      vec3 ga = vec3(0.); vec2 gt = vec2(0.); if (flat_ > .005) { vec2 w = vP.xz; vec3 s0 = TX(tA, w, 2.3, 0., gy1, gy2).rgb, g0 = TX(tA, w, 1.9, 2., gy1, gy2).rgb; vec4 sn = TX(tN, w, 2.3, 0., gy1, gy2), gn = TX(tN, w, 1.9, 2., gy1, gy2); float verge = step(.25, vT.a) * smoothstep(.75, .45, vT.a), gr = max(smoothstep(.40, .62, n2.r * .6 + n3.b * .4), verge * .9), sl = smoothstep(.985, .93, N.y);
+      ga = mix(s0 * vec3(1.95, 1.80, 1.55), g0 * vec3(1.72, 1.66, 1.52), gr); gt = mix(nor(sn).xy, nor(gn).xy * 1.2, gr); ga = mix(ga, st * dot(ga, vec3(.33)) * 4.4, .24);
       float sk_ = smoothstep(.50, .66, n1.b * .5 + n2.a * .3 + sl * .35); if (sk_ > .01) { vec3 r0 = TX(tA, w, 4.3, 3., gy1, gy2).rgb; vec3 rn = nor(TX(tN, w, 4.3, 3., gy1, gy2)); ga = mix(ga, st * dot(r0, vec3(.33)) * 2.6, sk_ * .85); gt = mix(gt, rn.xy * 1.3, sk_); }      // bare slickrock
-      ga = mix(ga, vec3(.17, .165, .085), smoothstep(.46, .68, n1.g * .55 + n2.r * .45) * .5 * smoothstep(45., 260., dist) * (1. - sk_ * .6));      // scrub, from far off
-      { float sp_ = texture(tNoise, vP.xz * .19).b * .6 + texture(tNoise, vP.xz * .47 + .3).a * .4; ga = mix(ga, vec3(.105, .11, .058), smoothstep(.60, .68, sp_ + (n1.g - .5) * .22) * smoothstep(60., 170., dist) * .75 * (1. - sk_ * .7)); }
+      ga = mix(ga, vec3(.25, .225, .115), smoothstep(.42, .66, n1.g * .55 + n2.r * .45) * .5 * smoothstep(20., 160., dist) * (1. - sk_ * .6));      // scrub, from far off
+      { float sp_ = texture(tNoise, vP.xz * .19).b * .6 + texture(tNoise, vP.xz * .47 + .3).a * .4; ga = mix(ga, vec3(.155, .150, .078), smoothstep(.58, .66, sp_ + (n1.g - .5) * .22) * smoothstep(60., 170., dist) * .75 * (1. - sk_ * .7)); }
       float tr = smoothstep(.36, .86, vT.a + (n3.g - .5) * .3) * step(.25, vT.a); if (tr > .01) {      // the trail: fine dust over hard earth, cut by tyres
-        vec3 t0 = TX(tA, w, 1.7, 1., gy1, gy2).rgb; vec2 tq = nor(TX(tN, w, 1.7, 1., gy1, gy2)).xy; vec3 ta = mix(t0 * vec3(2.5, 2.5, 2.35), vec3(.50, .285, .165), .45) * (.84 + .3 * n3.r); float s = vUv.y, d = vUv.x, wob = (texture(tNoise, vec2(.2, s * .031)).g - .5) * 1.5, w2 = (texture(tNoise, vec2(.6, s * .023)).b - .5) * 2.1, w3 = (texture(tNoise, vec2(.8, s * .017)).a - .5) * 1.7;
-        vec3 q1 = vec3(d - wob, d - w2, d - w3) / .034, cut = exp(-q1 * q1); float ru2 = max(cut.x, max(cut.y * .8, cut.z * .6)) * near, knob = smoothstep(.25, .6, abs(fract(s * 21. + abs(d - wob) * 9.) - .5) * 2.); ta *= 1. - ru2 * (.16 + .20 * knob); vec3 al = vec3(uv.x); ga = mix(ga, ta, tr * .92); gt = mix(gt, tq * .8 + vec2(0.), tr); gt.x += ru2 * (q1.x * cut.x + q1.y * cut.y) * -.10 * tr; }
+        vec3 t0 = TX(tA, w, 1.7, 1., gy1, gy2).rgb; vec2 tq = nor(TX(tN, w, 1.7, 1., gy1, gy2)).xy; vec3 ta = mix(t0 * vec3(2.55, 2.85, 2.95), vec3(.60, .43, .30), .55) * (.84 + .3 * n3.r); float s = vUv.y, d = vUv.x, wob = (texture(tNoise, vec2(.2, s * .011)).g - .5) * 1.3, w2 = (texture(tNoise, vec2(.6, s * .009)).b - .5) * 1.9, w3 = (texture(tNoise, vec2(.8, s * .013)).a - .5) * 2.3;
+        vec3 q1 = vec3(d - wob, d - w2, d - w3) / vec3(.085, .07, .06), cut = exp(-q1 * q1); float ru2 = max(cut.x, max(cut.y * .8, cut.z * .6)) * near, knob = smoothstep(.25, .6, abs(fract(s * 21. + abs(d - wob) * 9.) - .5) * 2.); ta *= 1. - ru2 * (.13 + .10 * knob); { float st2 = texture(tNoise, vec2(d * .33, s * .006)).r * .6 + texture(tNoise, vec2(d * .9 + .3, s * .014)).g * .4; ta *= .80 + .42 * smoothstep(.3, .7, st2); }      // (worn in long streaks the way everybody rides)
+        vec3 al = vec3(uv.x); ga = mix(ga, ta, tr * .92); gt = mix(gt, tq * .8 + vec2(0.), tr); gt.x += ru2 * (q1.x * cut.x + q1.y * cut.y) * -.10 * tr; }
       }
       vec3 gn3 = vec3(gt.x, 0., gt.y); alb = mix(ca, ga, flat_) * vT.rgb; wn = normalize(N + mix(cn, gn3, flat_) * (.35 + .65 * near)); ro = .93; float cr = smoothstep(.56, .70, texture(tNoise, vP.xz * .11).a) * flat_; alb *= 1. - .16 * cr;
     }
@@ -143,7 +144,7 @@ export class City {
     const SURF = here.p.surf, PICS = here.p.pics, BUMP = [...SURF, 'plantsA', 'plantsB'], d = low ? 'low/' : '', sz = low ? 512 : 1024, lm = low ? '_low' : '', ls = low ? 1024 : 2048, pg = [...Array(meta.pages).keys()], tl = new THREE.TextureLoader();
     const [tA, tN, tL, tS, tSky] = await Promise.all([layers(r, [...SURF, ...PICS].map((s) => `t/${d}${s}_c.webp`), sz, 'srgb', aniso), layers(r, BUMP.map((s) => `t/${d}${s}_n.webp`), sz, 'rgb', low ? 1 : Math.min(aniso, 4)), layers(r, pg.map((k) => `lm${k}${lm}.webp`), ls, 'rgb', 1, false, false, false), layers(r, pg.map((k) => `sun${k}${lm}.webp`), ls, 'r', 1, false, false, false), tl.loadAsync(here.p.base + (low ? 'sky_low.webp' : 'sky.webp'))]);
     tSky.wrapS = THREE.RepeatWrapping; tSky.minFilter = THREE.LinearMipmapLinearFilter; tSky.colorSpace = THREE.NoColorSpace; tSky.needsUpdate = true; tick(.8);
-    U.uFog.value.fromArray(here.p.fog); U.tA.value = tA; U.tN.value = tN; U.tL.value = tL; U.tS.value = tS; U.tSky.value = tSky; U.tNoise.value = noiseTex(); U.uSun.value.fromArray(meta.sun); U.uSunE.value.fromArray(meta.sunE); U.uDec.value.set(meta.scale, meta.pow ? 1 / meta.pow : 2.4); U.uSkyS.value = sky.scale; U.uCover.value = sky.cover; U.uSkyR.value = (.5 - sky.u) * Math.PI * 2 - Math.atan2(-meta.sun[2], meta.sun[0]);
+    U.uFog.value.fromArray(here.p.fog); if (here.p.dust) U.uHaze.value.set(25, 1 / 160); U.tA.value = tA; U.tN.value = tN; U.tL.value = tL; U.tS.value = tS; U.tSky.value = tSky; U.tNoise.value = noiseTex(); U.uSun.value.fromArray(meta.sun); U.uSunE.value.fromArray(meta.sunE); U.uDec.value.set(meta.scale, meta.pow ? 1 / meta.pow : 2.4); U.uSkyS.value = sky.scale; U.uCover.value = sky.cover; U.uSkyR.value = (.5 - sky.u) * Math.PI * 2 - Math.atan2(-meta.sun[2], meta.sun[0]);
     this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS(!low), uniforms: U }); this.mat.alphaToCoverage = true;
     for (const c of meta.chunks) {
       const g = new THREE.BufferGeometry(); for (const k in at) g.setAttribute(k, at[k as keyof typeof at]); g.setIndex(ib); g.setDrawRange(c.i[0], low ? c.i[2] : c.i[1]); const b = c.b; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2 / c.s);
