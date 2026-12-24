@@ -18,7 +18,7 @@ class Trail:
         s.a.append(ang); s.z.append(z); s.k.append(0 if abs(s.R) > 1e8 else 1 / s.R); s.air.append(air)
         if v is None:
             v2 = s.v ** 2 + 2 * DS / np.cos(ang) * (-G * np.sin(ang) - {DIRT: .042, SAND: .07, ROCK: .030, WOOD: .014}[s.st['kind']] * G * np.cos(ang) - .0042 * s.v ** 2 + s.P / 89 / max(s.v, 2.5) * np.clip((17.5 - s.v) / 4, 0, 1)); s.v = np.sqrt(max(v2, 1.)); 
-            if abs(s.R) < 1e8: s.v = min(s.v, np.sqrt(abs(s.R) * G * (.60 + .42 * min(1, abs(s.B) / 1.5))))
+            if abs(s.R) < 1e8: s.v = min(s.v, np.sqrt(abs(s.R) * G * (.50 + .40 * min(1, abs(s.B) / 1.5))))
             s.v = min(s.v, max(s.cap, s.v - 5. * DS / max(s.v, 3)))      # (somebody braking down to what comes next)
         else: s.v = v
         s.vs.append(s.v)
@@ -47,14 +47,14 @@ class Trail:
         for i in range(n):
             t = i / n; e = np.clip(min(t, 1 - t) * L / 5., 0, 1); e = e * e * (3 - 2 * e); s.R = np.sign(ang) * R / max(e, .15); s.B = -np.sign(ang) * bank * e; s.put(a0)
         s.R = 1e9; s.B = 0.; return s
-    def jump(s, th, name, drop=0., fill='table', R=9., depth=1.5, wood=False, short=.84, after=-6., soft=5., steep=-34, long=1.15, out=17.):
+    def jump(s, th, name, drop=0., fill='table', R=9., depth=1.5, wood=False, short=.84, after=-6., soft=5., steep=-34, long=1.15, out=36.):
         """th: angle of the lip. drop: how far below the lip the landing starts. short: the share of the speed that still just gets there"""
         k0 = dict(s.st)
         if wood: s.st.update(kind=WOOD, kw=1.35)
         s.to(th, R); [s.put(s.a[-1]) for _ in range(3)]; s.st.update(k0); x0, z0, v = s.S, s.zz, s.v; e = rad(th) - .03      # (the bike leaves a touch flatter than the lip)
         def arc(v, t): return v * np.cos(e) * t - .0021 * v * v * np.cos(e) * t * t, v * np.sin(e) * t - G / 2 * t * t
         t = np.linspace(0, 5, 5001); xs, zs = arc(v * short, t); i = np.argmax((zs < -drop) & (t > v * short * np.sin(max(e, 0)) / G)); X, ts = xs[i], t[i]; x1, z1 = arc(v, t)
-        fall = lambda u: np.arctan2(v * u * np.sin(e) - G * t, v * u * np.cos(e)); phi = fall(.93)[i] + rad(soft); phi = max(phi, rad(-41)); n = int(round(X / DS)); X = n * DS
+        fall = lambda u: np.arctan2(v * u * np.sin(e) - G * t, v * u * np.cos(e)); phi = fall(.93)[i] + rad(soft); phi = max(phi, rad(-39)); n = int(round(X / DS)); X = n * DS
         lay = lambda x: max(np.interp(x, x1, fall(1.)) + rad(soft + 3.5), rad(steep)); gx = np.arange(0, 70, DS); ga = np.array([min(phi, lay(X + g)) for g in gx]); gz = -drop + np.cumsum(np.tan(ga)) * DS; land = lambda x: np.interp(x - X, gx, gz)      # it steepens as the arc does, so nobody comes down flat
         # how long the landing must be for somebody a fifth faster
         x2, z2 = arc(v * long, t); j = np.argmax((x2 > X) & (z2 < land(x2))); L = max(6., x2[j] - X + 2.); j1 = np.argmax((x1 > X) & (z1 < land(x1)))
@@ -77,19 +77,19 @@ def build():
     t.mark('The ridge').turn(26, 60, .5, -9).roll(32, -10, .15, 16).turn(-40, 52, .8, -9).go(12, -8); t.set(kind=DIRT); t.jump(17, 'First kicker', drop=2.2, R=11, after=-6, steep=-32, long=1.2)
     t.roll(32, -9, .15, 16)
     t.mark('The ledge').set(**LEFT).turn(-34, 52, 1.2, -9).roll(48, -9, .15, 16).turn(38, 50, 1., -10).go(12, -7); t.set(kind=ROCK); t.jump(3, 'The ledge', drop=6.5, fill='gap', depth=.1, R=18, after=-6, steep=-36, long=1.2); t.set(kind=DIRT)
-    t.roll(32, -8, .15, 16).turn(-46, 38, 1.6, -8).go(14, -8); t.jump(23, 'Hopper', drop=2.4, R=10, after=-6, long=1.2); t.roll(32, -9, .15, 16).turn(40, 46, 1.2, -9)
+    t.roll(32, -8, .15, 16).turn(-46, 46, 1.7, -8).go(22, -8); t.jump(23, 'Hopper', drop=2.4, R=10, after=-6, long=1.2); t.roll(32, -9, .15, 16).turn(40, 46, 1.2, -9)
     t.mark('The saddle').set(kind=ROCK, **RIDGE).roll(32, -8, .15, 16).set(**RIGHT).turn(64, 32, 2.0, -8).set(kind=DIRT).go(15, -8); t.jump(9, 'Off the spine', drop=6., fill='gap', depth=1.2, R=13, after=-6, steep=-37, long=1.2)
     t.roll(32, -8, .15, 16).turn(-42, 44, 1.5, -8).roll(32, -8, .15, 16)
-    t.mark('Canyon gap').set(sl=-.5, sr=-.5, ml=-.35, mr=-.35).go(24, -11); t.go(3, -7); t.jump(26, 'Canyon gap', drop=5., fill='gap', depth=30., R=13, wood=True, short=.83, after=-6, soft=3, steep=-38, long=1.34, out=26.); t.set(**GULLY); t.roll(32, -8, .15, 16)
-    t.turn(-88, 29, 2.2, -8).go(8, -7)
+    t.mark('Canyon gap').set(sl=-.5, sr=-.5, ml=-.35, mr=-.35).go(26, -13); t.go(3, -7); t.jump(26, 'Canyon gap', drop=5., fill='gap', depth=30., R=13, wood=True, short=.75, after=-6, soft=3, steep=-38, long=1.36, out=52.); t.set(**GULLY); t.roll(32, -8, .15, 16)
+    t.turn(-88, 33, 2.4, -7).go(16, -7)
     t.mark('The slot').set(kind=SAND, kw=1.2, tw=2.1, sl=9, sr=9, ml=.9, mr=.9); t.go(4, -7); t.set(kind=ROCK, kw=1.9); [t.turn(a, R, 1.0, g) for a, R, g in ((-46, 21, -8), (60, 19, -9), (-54, 20, -7))]; t.jump(12, 'In the slot', drop=2.2, R=10, after=-6, steep=-28); [t.turn(a, R, 1.0, g) for a, R, g in ((50, 21, -8), (-36, 23, -8))]
     t.set(kind=DIRT, **W_, **GULLY); t.roll(32, -9, .15, 16)
-    t.mark('The gully'); t.go(8, -9); t.jump(28, 'One', drop=2., R=10, after=-6, steep=-33, short=.86, long=1.22); t.turn(52, 32, 2.0, -8).go(20, -8); t.jump(31, 'Two', drop=2.6, R=11, after=-6, steep=-35, short=.86, long=1.22)
-    t.turn(-74, 31, 2.2, -8).go(20, -8); t.jump(32, 'Three', drop=3.4, R=12, after=-6, steep=-37, short=.86, long=1.22)
+    t.mark('The gully'); t.go(8, -9); t.jump(28, 'One', drop=2., R=10, after=-6, steep=-33, short=.86, long=1.22); t.turn(52, 32, 2.0, -8).go(20, -8); t.jump(31, 'Two', drop=2.6, R=11, after=-6, steep=-35, short=.86, long=1.22, out=30.)
+    t.turn(-74, 31, 2.2, -8).go(20, -8); t.jump(32, 'Three', drop=3.4, R=12, after=-6, steep=-37, short=.86, long=1.22, out=34.)
     t.roll(32, -8, .15, 16).set(**LEFT).turn(48, 36, 1.8, -8).roll(32, -9, .15, 16).turn(-58, 36, 2.0, -8).go(22, -8)
     t.jump(16, 'Step down', drop=6.5, fill='gap', depth=.6, R=11, wood=True, after=-6, steep=-38, long=1.3); t.roll(16, -9, .15, 16).turn(62, 32, 2.0, -8)
     t.mark('The arch').set(**GULLY).go(24, -9).set(sl=.1, sr=.1); t.go(12, -15); t.go(3, -8)
-    t.jump(26, 'The big one', drop=9., fill='gap', depth=8., R=14, wood=True, short=.83, after=-6, soft=3., steep=-40, long=1.36, out=28.); t.set(**GULLY).roll(26, -6, .16).mark('Finish'); fin = t.S; t.go(12, -5); t.go(16, 3); t.go(20, 8); return t, fin
+    t.jump(26, 'The big one', drop=7., fill='gap', depth=8., R=14, wood=True, short=.77, after=-6, soft=3., steep=-39, long=1.36, out=62.); t.set(**GULLY).roll(26, -6, .16).mark('Finish'); fin = t.S; t.go(12, -5); t.go(16, 3); t.go(20, 8); return t, fin
 def line(t):
     """the heading turned into a line on the ground"""
     k = np.convolve(np.pad(np.array(t.k), 10, 'edge'), np.ones(21) / 21, 'valid'); h = np.cumsum(k) * DS + rad(90); z = np.array(t.z); ca = 1.; x = np.cumsum(np.cos(h)) * DS * ca; y = np.cumsum(np.sin(h)) * DS * ca; return np.c_[x, y], h
