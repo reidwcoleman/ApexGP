@@ -28,7 +28,7 @@ CO = (TEAL, ORG, RED, CRM); k = 0
 for j in J:
     for s in (j['s'] - 9, j['s'] - 1.5, j['s'] + j['gap'] + 1, j['s'] + j['gap'] + 11):
         for d in (-6.3, 6.3):
-            if slot[I(s)] or gap[I(s)] or R.random() < .25 or abs(zat(*at(s, d)) - gs(s, d)) > 1.6: continue
+            if slot[I(s)] or gap[I(s)] or R.random() < .25 or abs(zat(*at(s, d)) - gs(s, d)) > .8 or slope(*at(s, d * 1.12)) > 1.: continue
             flag(s, d, zat(*at(s, d)), R.uniform(3.2, 4.3), CO[k % 4]); k += 1
 def banner(s0, s1, d, row, half, face):
     if max(abs(zat(*at(q, d)) - gs(q, math.copysign(5.9, d))) for q in (s0, s1)) > 1.3: return

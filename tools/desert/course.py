@@ -89,7 +89,7 @@ def build():
     t.roll(32, -8, .15, 16).set(**LEFT).turn(48, 36, 1.8, -8).roll(32, -9, .15, 16).turn(-58, 36, 2.0, -8).go(22, -8)
     t.jump(16, 'Step down', drop=6.5, fill='gap', depth=.6, R=11, wood=True, after=-6, steep=-38, long=1.3); t.roll(16, -9, .15, 16).turn(62, 32, 2.0, -8)
     t.mark('The arch').set(**GULLY).go(24, -9).set(sl=.1, sr=.1); t.go(12, -15); t.go(3, -8)
-    t.jump(26, 'The big one', drop=7., fill='gap', depth=8., R=14, wood=True, short=.77, after=-6, soft=3., steep=-39, long=1.36, out=62.); t.set(**GULLY).roll(26, -6, .16).mark('Finish'); fin = t.S; t.go(12, -5); t.go(16, 3); t.go(20, 8); return t, fin
+    t.jump(26, 'The big one', drop=7., fill='gap', depth=8., R=14, wood=True, short=.77, after=-6, soft=3., steep=-39, long=1.36, out=62.); t.set(**{**GULLY, 'ml': .34, 'mr': .16}).roll(32, -6, .15, 16).mark('Finish'); fin = t.S; t.go(12, -5); t.go(16, 3); t.go(20, 8); return t, fin
 def line(t):
     """the heading turned into a line on the ground"""
     k = np.convolve(np.pad(np.array(t.k), 10, 'edge'), np.ones(21) / 21, 'valid'); h = np.cumsum(k) * DS + rad(90); z = np.array(t.z); ca = 1.; x = np.cumsum(np.cos(h)) * DS * ca; y = np.cumsum(np.sin(h)) * DS * ca; return np.c_[x, y], h

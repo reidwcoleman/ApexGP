@@ -42,7 +42,7 @@ export const SKYFN = /* glsl */`
 uniform sampler2D tSky; uniform float uSkyR, uSkyS, uCover; uniform vec3 uSun, uSunE; uniform vec4 uFog; uniform vec2 uHaze;
 vec3 skyAt(vec3 d, float lod) { float e = asin(clamp(d.y, -1., 1.)) / 3.14159265; float a = atan(-d.z, d.x) + uSkyR; vec2 uv = vec2(.5 - a / 6.2831853, 1. - min((.5 - e) / uCover, .985)); vec3 c = textureLod(tSky, uv, lod).rgb; return c * c * uSkyS; }
 vec3 lift(vec3 a) { a = max(a, vec3(0.)); float l = dot(a, vec3(.3, .55, .15)); a = mix(vec3(l) * vec3(1.02, 1., .965), a, .52); return (a + vec3(.0065, .006, .0055)) * pow((l + .02) / .42, -.31); }
-vec3 fogged(vec3 c, vec3 p, vec3 eye) { float d = distance(p, eye); d = max(0., d - uHaze.x) * (1. + clamp((eye.y - p.y) * uHaze.y, 0., 2.2)); float k = 1. - exp(-d * uFog.w); return mix(c, uFog.rgb, uHaze.x > 0. ? k * .80 : k); }`;
+vec3 fogged(vec3 c, vec3 p, vec3 eye) { float d = distance(p, eye); d = max(0., d - uHaze.x) * (1. + clamp((eye.y - p.y) * uHaze.y, 0., 2.2)); float k = 1. - exp(-d * uFog.w); return mix(c, uFog.rgb, uHaze.x > 0. ? k * .70 : k); }`;
 const VS = /* glsl */`
 in vec4 aP; in vec4 aN; in vec2 aUv; in vec2 aLm; in vec4 aL; in vec4 aT;
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec2 uDec; uniform float uTime;
@@ -69,7 +69,7 @@ const DESERT = (hi: boolean) => /* glsl */`
       vec3 ga = vec3(0.); vec2 gt = vec2(0.); if (flat_ > .005) { vec2 w = vP.xz; vec3 s0 = TX(tA, w, 2.3, 0., gy1, gy2).rgb, g0 = TX(tA, w, 1.9, 2., gy1, gy2).rgb; vec4 sn = TX(tN, w, 2.3, 0., gy1, gy2), gn = TX(tN, w, 1.9, 2., gy1, gy2); float verge = step(.25, vT.a) * smoothstep(.75, .45, vT.a), gr = max(smoothstep(.40, .62, n2.r * .6 + n3.b * .4), verge * .9), sl = smoothstep(.985, .93, N.y);
       ga = mix(s0 * vec3(1.95, 1.80, 1.55), g0 * vec3(1.72, 1.66, 1.52), gr); gt = mix(nor(sn).xy, nor(gn).xy * 1.2, gr); ga = mix(ga, st * dot(ga, vec3(.33)) * 4.4, .24);
       float sk_ = smoothstep(.50, .66, n1.b * .5 + n2.a * .3 + sl * .35); if (sk_ > .01) { vec3 r0 = TX(tA, w, 4.3, 3., gy1, gy2).rgb; vec3 rn = nor(TX(tN, w, 4.3, 3., gy1, gy2)); ga = mix(ga, st * dot(r0, vec3(.33)) * 2.6, sk_ * .85); gt = mix(gt, rn.xy * 1.3, sk_); }      // bare slickrock
-      ga = mix(ga, vec3(.25, .225, .115), smoothstep(.42, .66, n1.g * .55 + n2.r * .45) * .5 * smoothstep(20., 160., dist) * (1. - sk_ * .6));      // scrub, from far off
+      ga = mix(ga, vec3(.25, .225, .115), smoothstep(.36, .62, n1.g * .55 + n2.r * .45) * .62 * smoothstep(6., 110., dist) * (1. - sk_ * .5));      // scrub, from far off
       { float sp_ = texture(tNoise, vP.xz * .19).b * .6 + texture(tNoise, vP.xz * .47 + .3).a * .4; ga = mix(ga, vec3(.155, .150, .078), smoothstep(.58, .66, sp_ + (n1.g - .5) * .22) * smoothstep(60., 170., dist) * .75 * (1. - sk_ * .7)); }
       float tr = smoothstep(.36, .86, vT.a + (n3.g - .5) * .3) * step(.25, vT.a); if (tr > .01) {      // the trail: fine dust over hard earth, cut by tyres
         vec3 t0 = TX(tA, w, 1.7, 1., gy1, gy2).rgb; vec2 tq = nor(TX(tN, w, 1.7, 1., gy1, gy2)).xy; vec3 ta = mix(t0 * vec3(2.55, 2.85, 2.95), vec3(.60, .43, .30), .55) * (.84 + .3 * n3.r); float s = vUv.y, d = vUv.x, wob = (texture(tNoise, vec2(.2, s * .011)).g - .5) * 1.3, w2 = (texture(tNoise, vec2(.6, s * .009)).b - .5) * 1.9, w3 = (texture(tNoise, vec2(.8, s * .013)).a - .5) * 2.3;

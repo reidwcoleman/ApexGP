@@ -39,7 +39,7 @@ def mountain():
         dx, dy = x - ax[i, 0], y - ax[i, 1]; d = np.sqrt(dx * dx + dy * dy) + 1e-6; c = (dx * an[i, 0] + dy * an[i, 1]) / d; f = .5 + .5 * np.clip(c * 1.5, -1, 1); m = MR[i] + (ML[i] - MR[i]) * f * f * (3 - 2 * f); L = np.where(m > 0, 125., 260.); w = 1 / (d * d + 60.) ** 3.2; A += w * (az[i] + m * L * (1 - np.exp(-d / L))); Wt += w
     return RegularGridInterpolator((gy[::q], gx[::q]), A / Wt, bounds_error=False, fill_value=None, method='linear')(np.c_[Y.ravel(), X.ravel()]).reshape(X.shape)
 from scipy.interpolate import RegularGridInterpolator
-Zm = gaussian_filter(mountain(), 2)
+Zm = gaussian_filter(mountain(), 2); Zm += (noise(X, Y, 190, 44, 3) - .5) * 58 * sm(15, 90, dist) * sm(1200, 1900, idx * DS)
 from scipy.sparse import coo_matrix, diags, linalg as sl
 def ease(E, fix, q=5):
     """the smoothest sheet through what is fixed (a soap film)"""
