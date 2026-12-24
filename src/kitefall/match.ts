@@ -1166,7 +1166,8 @@ export class Match {
           this.step?.(a, 'loaded', 1);
         }
       } else if ((i.reload && s.mag < W.mag && have > 0) || (s.mag <= 0 && have > 0 && a.cool <= 0)) (a.reload = 1), this.step?.(a, 'reload', 1);
-      else if ((a.burst > 0 || (i.fire && (W.auto || !a.fireHeld || a.bot))) && a.cool <= 0 && a.draw <= 0) {
+      // (hold it down and it goes on firing, until there's nothing left in it and it's loaded again. Only what holds a single shot wants a fresh press)
+      else if ((a.burst > 0 || (i.fire && (W.auto || W.mag > 1 || !a.fireHeld || a.bot))) && a.cool <= 0 && a.draw <= 0) {
         if (s.mag > 0) {
           s.mag--;
           if (W.burst) a.burst = a.burst > 0 ? a.burst - 1 : W.burst - 1;

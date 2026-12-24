@@ -1459,9 +1459,15 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
     the whole HUD at 2% opacity, thrown away) and `Swift.rehearse()`. A new HUD part or a new way of packing a shape belongs in there, or it stalls
     the first match. Everything else that can be made early goes through one queue, `spare()` in `game.ts`, one thing in a picture.
   - The camera (`boom()` in `game.ts`) is always in the same room as its owner, and nothing solid is ever cut away or hidden for it (an earlier version
-    kept its distance and opened the walls: porches hung in the sky). It plans a third of a second ahead from how fast you turn and run, slips in
+    kept its distance and opened the walls: porches hung in the sky). It plans half a second ahead from how fast you turn and run, slips in
     behind the head at doorways, comes in quickly and goes out slowly. What sticks out from a wall or is thin (`Geo.juts()`) fades right in front of
     the eye; walls never do. `tools/kitefall/camera.mjs` checks it in every kind of room, but look at pictures too: numbers passed the version that looked broken.
+  - Shade on the ground: the whole island's is worked out once for the hour (`Shade` in `look.ts`: how high the shade reaches over every metre) and laid on
+    the sun in `patchChunks()`. That's all the lighter mode has, with a soft shape under people and cars (`under.ts`); the other mode adds a shadow map near by.
+  - In the lighter mode walls, roofs and trees past about 200 m are stand-ins of a few triangles in the colours the real ones come to (`World.faint()`, `stub()`,
+    `leafGeo(…, 3)`), except through a scope. Count triangles, not frames: the count is the same on a busy machine.
+  - Tiny houses in the middle of nowhere: `huts()` in `island.ts`, plans `1x1`, `1x2`, `2x1`, room letter Z.
+  - Every gun with more than one round in it fires for as long as the button's held, reloads, and goes on.
   - Under a house its own floor decides the ground (`applyPads()` in `island.ts`), then its doorstep, then the neighbours.
   - Pictures of the weapons and supplies come packed (`icons.webp`, `icons_lean.webp`): run `node tools/kitefall/icons.mjs` after changing how any
     of them looks. What a match wants made (`listChores()`, everybody's bodies, shapes for the chip) is seen to on the quay and the ferry.

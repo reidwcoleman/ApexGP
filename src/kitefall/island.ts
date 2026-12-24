@@ -1006,6 +1006,38 @@ export class Island {
       }
       made++;
     }
+    this.huts();
+  }
+  /** tiny houses in the middle of nowhere: a room, or a room and a deck, built the way that country builds, each with something in it worth the walk */
+  private huts() {
+    // (its own luck, so nothing decided before it changes)
+    const was = this.r, r = (this.r = rng(this.seed * 523 + 7)), at: [number, number][] = [];
+    this.now = 'hut';
+    const BY: Partial<Record<Land, Style[]>> = { snow: [STYLES.frost], desert: [STYLES.souk], marsh: [STYLES.marsh], petal: [STYLES.court], candy: [STYLES.hamlet], elder: [STYLES.lodge, STYLES.post], autumn: [STYLES.lodge, STYLES.grange] };
+    const road = (x: number, z: number, d: number) => this.roads.some((R) => R.some((q) => Math.abs(q.x - x) < d && Math.abs(q.z - z) < d));
+    for (let t = 0; t < 9000 && at.length < 62; t++) {
+      const x = (r() - 0.5) * (2 * HALF - 130), z = (r() - 0.5) * (2 * HALF - 130), h = this.heightAt(x, z);
+      if (h < 2.6 || POIS.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 42) || at.some((q) => Math.hypot(q[0] - x, q[1] - z) < 62) || road(x, z, 9)) continue;
+      const L = this.lands(x, z), land = (Object.keys(L) as Land[]).find((k) => (L[k] ?? 0) > 0.4);
+      if (land === 'ash' || land === 'burn' || land === 'prism') continue;
+      const [w, d] = pick(r, [[1, 1], [1, 1], [1, 2], [2, 1], [2, 2]]), i = Math.floor((x + HALF) / G), k = Math.floor((z + HALF) / G);
+      if (!this.fits(i, k, w, d, 1) || this.slopeAt(x, z) > 0.3) continue;
+      const st = pick(r, (land && BY[land]) || (h < 6 ? [STYLES.cove, STYLES.harbour] : [STYLES.farm, STYLES.village, STYLES.lodge, STYLES.hamlet, STYLES.grange]));
+      const n = this.rooms.length, spot = this.claim(i, k, w, d);
+      this.house(spot, w, d, 1, st);
+      at.push([x, z]);
+      // something in the corner that's furthest from the door
+      const R = this.rooms[n], one = R.cells.find((c) => c.l === 'Z');
+      if (one) {
+        const cx = X2(one.a) + 2, cz = X2(one.b) + 2, y = spot.j * H, ways = this.pieces.filter((p) => p.kind === 'wall' && p.v === 'door' && Math.hypot(X2(p.i) + (p.rot & 1 ? 0 : 2) - cx, X2(p.k) + (p.rot & 1 ? 2 : 0) - cz) < 2.1);
+        const corner = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [cx + a * 1.15, cz + b * 1.15]).sort((p, q) => { const m = (o: number[]) => Math.min(...ways.map((e) => Math.hypot(X2(e.i) + (e.rot & 1 ? 0 : 2) - o[0], X2(e.k) + (e.rot & 1 ? 2 : 0) - o[1]))); return m(q) - m(p); })[0];
+        for (const l of [this.chests, this.loot]) for (let q = l.length; q--; ) if (Math.abs(l[q].y - y) < 1 && Math.abs(l[q].x - cx) < 2 && Math.abs(l[q].z - cz) < 2) l.splice(q, 1);
+        this.spot(r() < 0.7 ? this.chests : this.loot, corner[0], y, corner[1], corner[1] > cz ? Math.PI : 0);
+      }
+      const yard: Poi = { id: '', name: '', x: X2(i) + w * 2, z: X2(k) + d * 2, r: 9, kind: '' };
+      for (const q of pick(r, [['logs', 'barrel'], ['logs', 'crate', 'barrel'], ['cart', 'hay'], ['boat', 'net', 'crate'], ['barrel', 'pile'], ['logs', 'lamp']])) this.scatterProp(yard, h > 6 && (q === 'boat' || q === 'net') ? 'crate' : q, 2 + Math.max(w, d) * 2, 5.5 + Math.max(w, d) * 2, [0xb98653]);
+    }
+    this.r = was;
   }
   // ------------------------------------------------------------------------------- the strange countries' places
   /** Frostholm: log halls deep in snow round a fir hung with lights */

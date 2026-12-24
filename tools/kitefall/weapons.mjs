@@ -68,5 +68,22 @@ const G = R.guns;
 ok('rifles keep their punch at 50 m; the repeater and the shotgun do not', G.kestrel.at[50][0] > G.kestrel.at[10][0] * 0.75 && G.petrel.at[50][0] < G.petrel.at[10][0] * 0.8 && G.broadside.at[50][0] < 5, `rifle ${f(G.kestrel.at[10][0])}→${f(G.kestrel.at[50][0])}, repeater ${f(G.petrel.at[10][0])}→${f(G.petrel.at[50][0])}`);
 ok('the long gun: one to the head ends it, one to the body does not', G.longsight.head >= 200 && G.longsight.at[100][0] >= 95 && G.longsight.at[100][0] < 200, `body ${f(G.longsight.at[100][0])}, head ${f(G.longsight.head)}`);
 if (home.length) console.log("  (the site's front page, not the game, said: " + home.slice(0, 2).join(' ; ').slice(0, 160) + ')');
+// the button held down: every gun with more than one round in it goes on firing at an even beat till it's empty, reloads by itself, and goes on
+{
+  const r = await p.evaluate(async () => {
+    const { WEAPONS } = await import('/src/kitefall/arms.ts'), a = kf.me, m = kf.m, out = [], ap = m.apply.bind(m); let shots = [];
+    m.apply = (e) => { if ((e.t === 'shot' || e.t === 'shell') && e.by === a.id) shots.push(m.t); return ap(e); };
+    a.alive = true; a.air = 0;
+    for (const W of Object.values(WEAPONS)) {
+      if (W.mag < 2) continue;
+      a.hp = 100; a.reload = 0; a.cool = 0; a.slots[0] = { id: W.id, tier: W.tiers[0], mag: W.mag, n: 1 }; a.cur = 1; a.ammo[W.ammo] = 400; kf.virtual.clear(); for (let i = 0; i < 40; i++) kf.frame(1 / 60);
+      shots = []; kf.virtual.add('Fire'); let n = 0; while (shots.length < W.mag + 2 && n++ < 60 * 40) { a.hp = 100; kf.look(kf.yaw, 0.5); kf.frame(1 / 60); } kf.virtual.clear();
+      const g = shots.slice(1, W.mag).map((t, i) => t - shots[i]), even = Math.max(...g) - Math.min(...g), beat = g.reduce((x, y) => x + y, 0) / g.length;
+      if (shots.length < W.mag + 2 || even > 0.06 || Math.abs(beat - 1 / W.rate) > 0.03 + 0.15 / W.rate) out.push(`${W.id}: ${shots.length} shots, beat ${beat.toFixed(3)} wanted ${(1 / W.rate).toFixed(3)}, uneven by ${even.toFixed(3)}`);
+    }
+    m.apply = ap; return out;
+  });
+  ok('held down, every gun fires evenly till it is empty, reloads, and goes on', !r.length, r.join(' | '));
+}
 ok('no errors', !errs.length, errs.slice(0, 3).join(' | '));
 await b.close(); process.exit(bad ? 1 : 0);

@@ -15,7 +15,7 @@ import { HOME } from './homekit.ts';
 import { REALM_SPIN } from './realms.ts';
 import { Effects } from './effects.ts';
 import { Ways } from './ways.ts';
-import { Grass, Sky, Terrain, leafGeo, leafMaterial, makeSea, makeStreams } from './nature.ts';
+import { Grass, Sky, Terrain, leafGeo, stub, leafMaterial, makeSea, makeStreams } from './nature.ts';
 
 export interface Quality {
   lean: boolean;
@@ -40,6 +40,8 @@ export interface Prop extends PropSpec {
 }
 const lin = (c: number): [number, number, number] => [((c >> 16) / 255) ** 2.2, (((c >> 8) & 255) / 255) ** 2.2, ((c & 255) / 255) ** 2.2];
 
+/** how far off walls and roofs turn into their stand-ins on a slower machine (before that machine's shorter sight, q.dist, is taken off it) */
+const FAINT = 340;
 /** The island standing: land, sea, sky, every building and tree, drawn and collided. */
 export class World {
   readonly scene = new THREE.Scene();
@@ -187,7 +189,7 @@ export class World {
     await frame();
   }
 
-  private shade!: Shade;
+  shade!: Shade;
   day = -1;
   /** set the hour: where the sun stands, every colour that follows from it, and the long shadows */
   hour(n: number, first = false) {
@@ -230,15 +232,16 @@ export class World {
     const side = p.kind === 'wall' ? p.side ?? 0 : 0, alt = p.alt ?? -1, k = `${p.kind}|${p.skin}|${p.v}|${side}|${alt}`;
     let q = this.pieceP.get(k);
     if (!q) {
-      const far = this.q.lean ? (p.kind === 'ramp' ? 50 : 32) : 36, jut = (g: Geo) => (p.kind === 'wall' ? g.juts(0.27) : g).build(true), a = jut(pieceGeo(p.kind, p.skin, p.v, 0, side, alt)), b = jut(pieceGeo(p.kind, p.skin, p.v, 1, side, alt)), inside = p.v === 'stair';
-      if (alt < 0) q = new Pool(this.still, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : 900, shadow: true }]], 64);
+      const far = this.q.lean ? (p.kind === 'ramp' ? 50 : 32) : 36, jut = (g: Geo) => (p.kind === 'wall' ? g.juts(0.27) : g).build(true), a = jut(pieceGeo(p.kind, p.skin, p.v, 0, side, alt)), b = jut(pieceGeo(p.kind, p.skin, p.v, 1, side, alt)), inside = p.v === 'stair', faint = this.q.lean && alt < 0 && !inside ? World.faint(b, p.kind, p.v) : null;
+      if (alt < 0) q = new Pool(this.still, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : faint ? FAINT : 900, shadow: true }], ...(faint ? [[{ geo: faint, mat: this.plain, alt: this.fresh, far: 900, faint: true }]] : [])], 64);
       else {
         // a house's wall: its own dress close to, and one shape for all of its sort from further off
         q = new Pool(this.still, [[{ geo: World.shaded(a, b), mat: this.paint, alt: this.fresh, far, shadow: true }]], 16);
         const plain = p.kind === 'wall' ? (p.v === 'window' ? (alt & 7) === 3 ? alt & 63 : alt & 56 : p.v === 'shop' ? alt & 24 : alt & 32) : alt, fk = `far|${p.kind}|${p.skin}|${p.v}|${side}|${plain}`;
         let t = this.pieceP.get(fk);
         if (!t) {
-          t = new Pool(this.still, [[{ geo: pieceGeo(p.kind, p.skin, p.v, 1, side, plain).build(true), mat: this.plain, alt: this.fresh, far: 900, shadow: true }]], 64);
+          const g = pieceGeo(p.kind, p.skin, p.v, 1, side, plain).build(true), faint = this.q.lean ? World.faint(g, p.kind, p.v) : null;
+          t = new Pool(this.still, [[{ geo: g, mat: this.plain, alt: this.fresh, far: faint ? FAINT : 900, shadow: true }], ...(faint ? [[{ geo: faint, mat: this.plain, alt: this.fresh, far: 900, faint: true }]] : [])], 64);
           t.from = far;
           this.pieceP.set(fk, t);
           this.pools.push(t);
@@ -249,6 +252,60 @@ export class World {
       this.pools.push(q);
     }
     return q;
+  }
+  /**
+   * A wall, a floor or a slope of roof as it is from a street or more away: its two faces, each in the colour everything on that side comes to (its beams, its
+   * windows, what glows), and nothing else. Null for a shape that wouldn't be the same, or that's nothing much already
+   */
+  private static faint(g: THREE.BufferGeometry, kind: string, v: string): THREE.BufferGeometry | null {
+    const P = g.getAttribute('position'), C = g.getAttribute('aCol'), A = g.getAttribute('aMat'), I = g.index!, half = THREE.DataUtils.fromHalfFloat, mat = A.array as Uint16Array;
+    if (I.count / 3 < 24) return null;
+    const wall = kind === 'wall' && ['solid', 'window', 'door', 'arch', 'shop', 'gableL', 'gableR', 'half', 'crenel'].includes(v), slope = kind === 'ramp' && (v === 'roof' || v === 'eave' || v === 'solid'), flat = kind === 'floor' && v === 'solid';
+    if (!wall && !slope && !flat) return null;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), up = wall ? 2 : 1;
+    const S = [0, 1].map(() => ({ w: 0, c: [0, 0, 0, 0], m: [0, 0, 0], at: 0, lay: new Map<number, number>() }));
+    let top = 0, lo = 9, hi = -9;
+    // (how high it stands at each end, for the slopes)
+    const end = [0, 0], many = [0, 0];
+    for (let i = 0; i < P.count; i++) { top = Math.max(top, P.getY(i)); if (P.getY(i) < 3.4) (lo = Math.min(lo, P.getY(i))), (hi = Math.max(hi, P.getY(i))); const z = P.getZ(i); if (slope && (z < 0.3 || z > 3.7)) { const e = z < 2 ? 0 : 1; end[e] += P.getY(i); many[e]++; } }
+    for (let i = 0; i < I.count; i += 3) {
+      const t = [I.getX(i), I.getX(i + 1), I.getX(i + 2)];
+      a.fromBufferAttribute(P, t[0]), b.fromBufferAttribute(P, t[1]), c.fromBufferAttribute(P, t[2]);
+      n.crossVectors(b.sub(a), c.sub(a));
+      const f = n.getComponent(up), w = Math.abs(f) / 2;
+      if (w < 1e-5 || Math.abs(f) < n.length() * 0.3) continue;
+      const s = S[f > 0 ? 0 : 1], l = Math.floor(half(mat[t[0] * 4]) + 0.5);
+      s.w += w; s.at += (a.getComponent(up) + (b.getComponent(up) + c.getComponent(up)) / 3) * w; s.lay.set(l, (s.lay.get(l) ?? 0) + w);
+      for (const q of t) { for (let k = 0; k < 3; k++) s.c[k] += (Math.pow(C.getComponent(q, k), 2.2) * w) / 3; s.c[3] += (C.getComponent(q, 3) * w) / 3; for (let k = 0; k < 3; k++) s.m[k] += (half(mat[q * 4 + k + 1]) * w) / 3; }
+    }
+    const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], mt: number[] = [], idx: number[] = [];
+    const face = (s: (typeof S)[0], q: number[][], N: number[]) => {
+      if (s.w < 0.5) return;
+      const o = pos.length / 3, l = [...s.lay].sort((x, y) => y[1] - x[1])[0][0];
+      for (const e of q) pos.push(...e), nor.push(N[0] * 127, N[1] * 127, N[2] * 127, 0), uv.push(wall ? e[0] : e[0], wall ? e[1] : e[2]), col.push(...[0, 1, 2].map((k) => Math.round(Math.pow(s.c[k] / s.w, 1 / 2.2) * 255)), Math.round((s.c[3] / s.w) * 255)), mt.push(l, 0, s.m[1] / s.w, s.m[2] / s.w);
+      for (let k = 2; k < q.length; k++) idx.push(o, o + k - 1, o + k);
+    };
+    if (wall) {
+      const h = v === 'half' || v === 'crenel' ? hi : 3.2, out = (z: number) => (v === 'gableL' ? [[0, 0, z], [4, 0, z], [4, 3.2, z]] : v === 'gableR' ? [[0, 0, z], [4, 0, z], [0, 3.2, z]] : [[0, 0, z], [4, 0, z], [4, h, z], [0, h, z]]);
+      face(S[0], out(Math.min(0.2, S[0].at / S[0].w || 0)), [0, 0, 1]);
+      face(S[1], out(Math.max(-0.2, S[1].at / S[1].w || 0)).reverse(), [0, 0, -1]);
+    } else {
+      const y0 = slope ? end[0] / Math.max(1, many[0]) : 0, y1 = slope ? end[1] / Math.max(1, many[1]) : 0, d = slope ? 0.06 : 0, l = Math.hypot(4, y1 - y0), N = [0, 4 / l, -(y1 - y0) / l];
+      const q = (e: number) => (slope ? [[0, y0 + e, 0], [0, y1 + e, 4], [4, y1 + e, 4], [4, y0 + e, 0]] : [[0, hi, 0], [0, hi, 4], [4, hi, 4], [4, hi, 0]].map(([x, , z]) => [x, e > 0 ? hi : lo, z]));
+      face(S[0], q(d || 1), N);
+      face(S[1], q(-(d || 1)).reverse(), N.map((e) => -e));
+    }
+    if (!idx.length) return null;
+    const o = new THREE.BufferGeometry(), H16 = THREE.DataUtils.toHalfFloat;
+    o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    o.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 4, true));
+    o.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    o.setAttribute('aCol', new THREE.BufferAttribute(new Uint8Array(col), 4, true));
+    o.setAttribute('aMat', new THREE.Float16BufferAttribute(new Uint16Array(mt.map(H16)), 4));
+    o.setIndex(idx);
+    o.computeBoundingSphere();
+    void top;
+    return o;
   }
   /** the detailed shape, which throws the shadow of the plain one: nobody can tell, and it's a tenth of the work */
   private static shaded(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -378,7 +435,7 @@ export class World {
           const lg = [0, 1, 2].map((l) => leafGeo(tree, l)), lm = leafMaterial(), b = s.t === 'bush';
           q = new Pool(this.still, b
             ? [[{ geo: lg[0], mat: lm, far: 34, shadow: true }], [{ geo: lg[2], mat: lm, far: 130 * far }]]
-            : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]], 256);
+            : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], ...(this.q.lean ? [[{ geo: stub(tg[1]), mat: this.plain, far: FAINT }, { geo: lg[2], mat: lm, far: FAINT }], [{ geo: stub(tg[1]), mat: this.plain, far: 1100, faint: true }, { geo: leafGeo(tree, 3), mat: lm, far: 1100 }]] : [[{ geo: tg[1], mat: this.plain, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]])], 256);
         } else {
           const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.juts().build(true); });
           const near = def.r > 6 ? (this.q.lean ? 90 : 150) : Math.min(40, def.far * 0.5);

@@ -21,6 +21,8 @@ export interface Lod {
   /** worn instead by anything going up or knocked about (its tint's fourth number isn't 1) */
   alt?: THREE.Material;
   shadow?: boolean;
+  /** a stand-in for when it's a few points high in the picture: not used through a scope */
+  faint?: boolean;
 }
 /** the same shape under another name: its own list of who's wearing what, but one copy of its points between them all */
 function share(o: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -230,6 +232,7 @@ export class Pool {
     O.length = 0;
     Pool.unseen = false;
     Pool.eye.copy(cam);
+    Pool.close = view.fov < 44;
     for (const c of Pool.cells.values()) {
       const dx = c.x - cam.x, dy = c.y - cam.y, dz = c.z - cam.z, D = Math.sqrt(dx * dx + dy * dy + dz * dz);
       c.on = false;
@@ -265,8 +268,11 @@ export class Pool {
     this._dirty = false;
     this.due = true;
     for (let b = 0; b < B; b++) (this.nn[b] = this.oo[b] = 0), (this.ff[b] = L[b][0].far * scale);
+    if (Pool.close) for (let b = B - 2; b >= 0; b--) if (L[b + 1][0].faint) this.ff[b] = this.ff[b + 1];
     this.inner = this.from ? this.from * scale - 0.5 : 0;
   }
+  /** (looking through a scope) */
+  private static close = false;
   private take(l: Lot) {
     const { items, cell: c } = l, far = this.ff, B = far.length, reach = far[B - 1], lo = Math.max(0, c.d - l.r), hi = c.d + l.r, inner = this.inner;
     if (lo > reach || !items.length || hi < inner || (c.d > l.r && c.least < -l.r - c.slack)) return;
@@ -279,7 +285,10 @@ export class Pool {
     let b = 0;
     while (b < B - 1 && lo > far[b]) b++;
     const near = lo < 60 && c.least < l.r;
-    if (!near && hi <= far[b] && lo >= inner && !(split && l.odd)) {
+    // (a square goes over to its stand-ins all at once: from there nobody can tell, and nothing in it has to be asked how far off it is)
+    let top = far[b];
+    if (hi > top && b + 1 < B && this.lods[b + 1][0].faint) { if (c.d > top) b++; top = far[b + (c.d > top ? 0 : 1)]; }
+    if (!near && hi <= top && lo >= inner && !(split && l.odd)) {
       for (const m of this.slabs[b]) m.lay(n[b], l.block);
       n[b] += items.length;
       return;
