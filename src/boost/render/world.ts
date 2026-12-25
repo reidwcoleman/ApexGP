@@ -5,6 +5,7 @@ import type { MapId, MapLook, TimeLook } from './looks.ts';
 import { crossing, dolphins, GROUND_MIAMI, MIAMI_GLSL, rounds } from './miami.ts';
 import { bubbles, CAUSTIC_GLSL, GROUND_JUNGLE, GROUND_REEF, GROUND_SAKURA, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
 import { spirits, type Spirit } from './spirits.ts';
+import { loadRange } from './surround.ts';
 
 /**
  * The worlds round the pitch, modelled in Blender (blender/boostmaps.py, packed to public/boost/<map>.bin):
@@ -211,39 +212,79 @@ export function useFloor(id: MapId): void {
   }, () => {});
 }
 
-/** fetch the worlds and their textures (once, before the arena is built) */
-export async function loadWorlds(base: string): Promise<void> {
-  const lean = chromebook();
-  const tl = new THREE.TextureLoader();
-  const tex = async (n: 'leaves' | 'signs' | 'road', srgb: boolean, city = '') => {
-    const t = await tl.loadAsync(`${base}${n}${city}.webp`);
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+// (a world that won't load leaves its pitch under an empty sky rather than no game at all)
+const soft = (p: Promise<unknown>, what: string) => p.catch((e) => console.warn(`[boost] ${what} did not load`, e));
+const kept = new Map<string, Promise<unknown>>();
+const once = (k: string, f: () => Promise<unknown>) => {
+  let q = kept.get(k);
+  if (!q) kept.set(k, (q = soft(f(), k)));
+  return q;
+};
+const HERE = new Set<MapId>();
+export const worldHere = (id: MapId) => HERE.has(id);
+/** what an arena is made of: its files, by name */
+function filesOf(id: MapId): string[] {
+  const lean = chromebook(), city = id === 'miami' ? '_miami' : '';
+  const f = [`${id}${lean ? '_low' : ''}.bin`];
+  if (id !== 'reef') f.push(`leaves${city}.webp`);
+  if (id === 'tokyo' || id === 'miami') f.push(`signs${city}.webp`);
+  if (id === 'miami') f.push('road_miami.webp');
+  if (id === 'tokyo') f.push(`facades${lean ? '_s' : ''}.webp`);
+  if (id === 'park') f.push(...(lean ? ['range_low.bin', 'range_low.webp'] : ['range.bin', 'range.webp', 'range_n.webp']));
+  return f;
+}
+/** fetch an arena: its models and the pictures only it needs (each once). The game sets the look again when it's here */
+export async function fetchWorld(id: MapId): Promise<void> {
+  const lean = chromebook(), base = FLOOR_BASE;
+  const pic = (n: 'leaves' | 'signs' | 'road', city = '') => once(n + city, async () => {
+    const t = await new THREE.TextureLoader().loadAsync(`${base}${n}${city}.webp`);
+    t.colorSpace = n === 'road' ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     t.anisotropy = lean ? 1 : 4;
     (city ? TEX_MIAMI : TEX)[n] = t;
-  };
-  // (the turf, seamless: see blender/boostturf.py)
-  const turf = async () => {
-    const t = await tl.loadAsync(`${base}turf.webp`);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = lean ? 1 : 8;
-    FLOORS.set('park', t);
-    WORLD_U.uTurf.value = t;
-  };
-  FLOOR_BASE = base;
-  const map = async (m: MapId) => void FILES.set(m, await packed(`${base}${m}${lean ? '_low' : ''}.bin`));
-  // (a world that won't load leaves its pitch under an empty sky rather than no game at all)
-  const soft = (p: Promise<unknown>, what: string) => p.catch((e) => console.warn(`[boost] ${what} did not load`, e));
+  });
+  const city = id === 'miami' ? '_miami' : '';
   await Promise.all([
-    ...(['park', 'tokyo', 'miami', 'sakura', 'jungle', 'reef'] as MapId[]).map((m) => soft(map(m), m)),
-    soft(tex('leaves', true), 'leaves'),
-    soft(tex('signs', true), 'signs'),
-    soft(tex('road', false), 'road'),
-    soft(turf(), 'turf'),
-    soft(import('./surround.ts').then((m) => m.loadRange(base, lean)), 'the mountains'),
-    soft(new THREE.ImageLoader().loadAsync(`${base}facades${lean ? '_s' : ''}.webp`).then((i) => facades(i, TEX)), 'facades'),
-    ...(['leaves', 'signs', 'road'] as const).map((n) => soft(tex(n, n !== 'road', '_miami'), n + '_miami')),
+    once(id, async () => void FILES.set(id, await packed(`${base}${id}${lean ? '_low' : ''}.bin`))),
+    id !== 'reef' && pic('leaves', city),
+    (id === 'tokyo' || id === 'miami') && pic('signs', city),
+    id === 'miami' && pic('road', city),
+    id === 'tokyo' && once('facades', async () => facades(await new THREE.ImageLoader().loadAsync(`${base}facades${lean ? '_s' : ''}.webp`), TEX)),
+    id === 'park' && once('the mountains', () => loadRange(base, lean)),
   ]);
-  if (TEX.road) WORLD_U.uRoad.value = TEX.road;
+  HERE.add(id);
+}
+/** the other arenas brought into the browser's own store while nothing much is happening, not unpacked: picking one is quick, and none costs anything until then */
+export function fetchRest(): void {
+  const list = (['tokyo', 'miami', 'sakura', 'jungle', 'reef', 'park'] as MapId[]).filter((m) => !HERE.has(m)).flatMap(filesOf);
+  const next = (): void => {
+    const f = list.shift();
+    if (f) void fetch(FLOOR_BASE + f, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => 0).then(() => setTimeout(next, 250));
+  };
+  setTimeout(next, 4000);
+}
+
+/** the turf, the lettering, and the arenas wanted first (before the arena is built) */
+export async function loadWorlds(base: string, first: MapId[]): Promise<void> {
+  const lean = chromebook();
+  const tl = new THREE.TextureLoader();
+  FLOOR_BASE = base;
+  await Promise.all([
+    ...new Set(first)].map(fetchWorld).concat([
+    // (seamless: see blender/boostturf.py)
+    once('turf', async () => {
+      const t = await tl.loadAsync(`${base}turf.webp`);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = lean ? 1 : 8;
+      FLOORS.set('park', t);
+      WORLD_U.uTurf.value = t;
+    }) as Promise<void>,
+    once('road', async () => {
+      const t = await tl.loadAsync(`${base}road.webp`);
+      t.colorSpace = THREE.NoColorSpace;
+      t.anisotropy = lean ? 1 : 4;
+      TEX.road = WORLD_U.uRoad.value = t;
+    }) as Promise<void>,
+  ]));
 }
 
 // ------------------------------------------------------------------ the light out here

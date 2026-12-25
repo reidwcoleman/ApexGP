@@ -3085,7 +3085,8 @@ export function buildArena(): ArenaView {
       pd.update(t, padT);
     },
   };
-  view.setLook(curTime, curMap);
+  // (its first look is the game's to set: dressing it as the park here built the park for everyone, even with its
+  // files not here yet)
   // Chromebook mode: nothing in here ever moves (what flies, falls or sways is moved by its own shader), so
   // where everything is gets worked out when something is added, not a hundred times a frame
   if (lean) {

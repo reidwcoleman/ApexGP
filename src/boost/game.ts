@@ -5,7 +5,7 @@ import { chromebook } from '../core/chromebook';
 import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, leanLight, TRACK_U, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
-import { WORLD_U } from './render/world.ts';
+import { WORLD_U, fetchWorld, worldHere } from './render/world.ts';
 import { Wear } from './render/wear.ts';
 import { Tracks } from './render/tracks.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
@@ -330,6 +330,13 @@ export class Game {
     const m = mapFor(m0, wx);
     const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
+    // (an arena not fetched yet: the one that's up stays till it comes, a moment)
+    if (!worldHere(m0.id) && this.dressed) {
+      const args = this.lookArgs;
+      void fetchWorld(m0.id).then(() => this.lookArgs === args && this.setLook(map, time, weather));
+      return;
+    }
+    this.dressed = true;
     // (the cities' floor is hard: a hit sends no ripple through it)
     this.fx.grass = !m0.city;
     this.lookKey = m.id + t.id + wx;
@@ -375,6 +382,8 @@ export class Game {
   private reflect: THREE.Texture | null = null;
   private warmed = false;
   private lookKey = '';
+  /** some arena is up */
+  private dressed = false;
   private lookArgs: [string | undefined, string | undefined, string | undefined] = [undefined, undefined, undefined];
   private lastReset: number[] = Array(8).fill(-9);
 
@@ -2771,10 +2780,15 @@ export class Game {
       again();
     }
     this.stage.onSky = again;
-    // what the menu shows compiles on the GPU's own threads
-    await this.stage.compile(this.stage.scene);
+    // what the menu shows compiles on the GPU's own threads. In Chromebook mode what the cars mirror doesn't need
+    // the arena drawn first, so it goes on them before that: put on after, every paint was compiled twice over
     this.warmed = true;
-    this.capture();
+    if (this.stage.lean) {
+      this.capture();
+      this.stage.leanNow();
+    }
+    await this.stage.compile(this.stage.scene);
+    if (!this.stage.lean) this.capture();
     this.stage.render(0.016);
     this.stage.expectLit = true;
     // everything else (explosions, sparks, the other paints) compiles behind the menu, on throwaway

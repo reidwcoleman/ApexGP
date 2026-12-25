@@ -67,10 +67,16 @@ c8 = (np.clip(rgb / 0.6, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)[:, :, 
 n8 = np.dstack([n[:, :, 0] * 0.5 + 0.5, n[:, :, 1] * 0.5 + 0.5, np.zeros_like(gx)])
 n8 = (n8 * 255 + 0.5).astype(np.uint8)[:, :, ::-1]
 save('range', c8, 80)
-save('range_low', c8, 74, (1024, 512))
+# (Chromebook mode's: what range() in surround.ts does to the colour, done here once)
+c = np.clip(rgb / 0.6, 0, 1) * 0.6
+g = (c @ np.float32([0.3, 0.5, 0.2]))[:, :, None]
+green = np.clip((c[:, :, 1] - np.maximum(c[:, :, 0], c[:, :, 2])) / 0.05, 0, 1)[:, :, None]
+green = green * green * (3 - 2 * green) * 0.8
+c = (g * 0.45 + c * 0.55) * (1 - green) + c * np.float32([0.55, 0.72, 0.6]) * green
+save('range_low', (np.clip(c / 0.6, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)[:, :, ::-1], 76, (1024, 512))
 save('range_n', n8, 82)
 # the grid: closer together where it's steep and near is no use from the pitch: evenly spaced will do
-for tag, gw, gd in (('', 320, 104), ('_low', 128, 40)):
+for tag, gw, gd in (('', 320, 104), ('_low', 120, 22)):
     big = cv2.resize(h, (gw * 4, gd * 4), interpolation=cv2.INTER_AREA)
     # (each point the mean of its cell pulled halfway to the cell's top, or the summits are planed off)
     c = big.reshape(gd, 4, gw, 4)

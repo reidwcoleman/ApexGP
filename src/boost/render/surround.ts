@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { packed, WORLD_U } from './world.ts';
+import { GRADE_U } from './grade.ts';
 import type { MapLook, TimeLook } from './looks.ts';
 
 /**
@@ -181,10 +182,10 @@ function rangeRing(r0: number, r1: number, peak: number, scale: number, seed: nu
 }
 
 /** low-poly trees scattered over a heightfield ring (instanced: one draw) */
-function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: number): THREE.InstancedMesh {
+function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: number, lean: boolean): THREE.InstancedMesh {
   // a spruce: three tiers of boughs
-  const tiers = [[0.62, 1.7, 0.4], [0.46, 1.5, 1.3], [0.28, 1.3, 2.25]].map(([r, h, z]) => {
-    const c = new THREE.ConeGeometry(r, h, 7, 1, true);
+  const tiers = (lean ? [[0.6, 2.0, 0.4], [0.36, 2.0, 1.55]] : [[0.62, 1.7, 0.4], [0.46, 1.5, 1.3], [0.28, 1.3, 2.25]]).map(([r, h, z]) => {
+    const c = new THREE.ConeGeometry(r, h, lean ? 5 : 7, 1, true);
     c.rotateX(Math.PI / 2);
     c.translate(0, 0, z + h / 2);
     return c;
@@ -216,7 +217,7 @@ function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: num
         float hv = fract(sin(vId * 12.9898) * 43758.5453);
         vec3 c = mix(vec3(0.016, 0.04, 0.018), vec3(0.04, 0.075, 0.026), hv) * (0.7 + 0.45 * vH / 2.5);
 // snow lying on the boughs, in winter
-        c = mix(c, vec3(0.8, 0.84, 0.9), step(uSnowLine, 0.0) * smoothstep(0.25, 0.6, normalize(vN).y) * 0.8);
+        c = mix(c, vec3(0.8, 0.84, 0.9), step(uSnowLine, 0.2) * smoothstep(0.25, 0.6, normalize(vN).y) * 0.8);
         gl_FragColor = vec4(air(shade(c, normalize(vN)), vW), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -314,14 +315,55 @@ function range(half: 0 | 1): THREE.Mesh {
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
+  if (!slopes) {
+    // Chromebook mode: the light, the haze and where the snow lies worked out at the corners; a pixel is its picture
+    // (already greyed and deepened: see range.py) and one look at the noise
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      defines: { BB_GRADE: '' },
+      uniforms: { ...U, tPic: { value: pic }, uNoise: WORLD_U.uNoise, uGr: GRADE_U },
+      vertexShader: /* glsl */ `
+        uniform vec3 uSunDir, uSunCol, uAmb, uFogCol; uniform float uHaze, uSnowLine;
+        varying vec3 vL; varying vec3 vF; varying vec3 vA; varying vec2 vT; varying float vS;
+        void main(){
+          vT = uv;
+          vec3 n = normalize(mat3(modelMatrix) * normal);
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vL = uSunCol * max(dot(n, uSunDir), 0.0) + uAmb * (0.55 + 0.45 * n.y);
+          float e = w.y / 410.0;
+          vS = (e + (n.y - 0.62) * 0.62 - uSnowLine - 0.14) / 0.16;
+          vec3 q = w.xyz - cameraPosition;
+          float d = length(q);
+          vec3 f = clamp((1.0 - exp(-d * uHaze * vec3(0.72, 0.95, 1.35))) * mix(1.25, 0.8, smoothstep(0.0, 0.7, e)), 0.0, 0.97);
+          float s = max(dot(q / d, uSunDir), 0.0); s *= s * s;
+          vA = (uFogCol + uSunCol * s * s * 0.1) * f;
+          vF = 1.0 - f;
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tPic, uNoise;
+        varying vec3 vL; varying vec3 vF; varying vec3 vA; varying vec2 vT; varying float vS;
+        void main(){
+          vec2 k = texture2D(uNoise, vT * vec2(23.0, 12.0)).rg;
+          float snow = clamp(vS + (k.r * 0.6 + k.g * 0.4 - 0.5) * 2.6, 0.0, 1.0);
+          vec3 c = texture2D(tPic, vT).rgb * 0.6;
+          // (the rock's own light and dark still shows through the snow, or a white mountain has no shape)
+          gl_FragColor = vec4(mix(c, vec3(0.86, 0.89, 0.94) * (0.52 + 1.5 * min(c.g, 0.32)), snow) * vL * vF + vA, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    m.renderOrder = 7;
+    return m;
+  }
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    defines: slopes ? { SLOPES: '' } : {},
-    uniforms: { ...U, uSnowUp: { value: slopes ? 0 : 0.14 }, tPic: { value: pic }, tSlopes: { value: slopes }, uNoise: WORLD_U.uNoise },
+    defines: { SLOPES: '' },
+    uniforms: { ...U, tPic: { value: pic }, tSlopes: { value: slopes }, uNoise: WORLD_U.uNoise },
     vertexShader: 'varying vec3 vN; varying vec3 vW; varying vec2 vT; void main(){ vT = uv; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: /* glsl */ `
       ${LIT_COMMON}
-      uniform sampler2D tPic, tSlopes, uNoise; uniform float uSnowUp;
+      uniform sampler2D tPic, tSlopes, uNoise;
       varying vec3 vN; varying vec3 vW; varying vec2 vT;
       void main(){
         vec3 n = normalize(vN);
@@ -343,7 +385,7 @@ function range(half: 0 | 1): THREE.Mesh {
         // last winter's snow: on the high ledges, not on the walls, broken up along the gullies
         float e = vW.y / 410.0;
         float br = texture2D(uNoise, vT * vec2(11.0, 6.0)).r * 0.55 + texture2D(uNoise, vT * vec2(37.0, 19.0)).g * 0.45;
-        float snow = smoothstep(uSnowLine + uSnowUp, uSnowLine + uSnowUp + 0.16, e + (br - 0.5) * 0.42 + (n.y - 0.62) * 0.62);
+        float snow = smoothstep(uSnowLine, uSnowLine + 0.16, e + (br - 0.5) * 0.42 + (n.y - 0.62) * 0.62);
         col = mix(col, vec3(0.86, 0.89, 0.94), snow);
         vec3 c = shade(col, n);
         // the air over the distance: blue first in the shade, the sky's own colour at the last
@@ -367,7 +409,7 @@ export function buildSurround(map: MapLook, lean = false): SurroundView | null {
   // near: a rim of wooded hills, hiding where the meadow ends; far: the snow range
   const near = rangeRing(26000, 60000, 3600, 1.7, 3, lean ? 160 : 360, lean ? 6 : 12);
   group.add(new THREE.Mesh(near, hillMaterial()));
-  group.add(woods(near, lean ? 420 : 3000, 4, lean ? 900 : 640));
+  group.add(woods(near, lean ? 420 : 3000, 4, lean ? 900 : 640, lean));
   // (no pictures of it, no range: the hills are enough)
   if (RANGE) group.add(range(0), range(1));
   return {
@@ -384,7 +426,8 @@ export function buildSurround(map: MapLook, lean = false): SurroundView | null {
       U.uAmb.value.setRGB(...t.hemiSky).multiplyScalar(t.hemiI * (t.day > 0.25 ? 0.85 : 0.12));
       U.uFogCol.value.setRGB(...t.fog);
       U.uHaze.value = (t.day > 0.25 ? 0.00042 + (1 - t.day) * 0.0004 : 0.0009) * (({ fog: 22, blizzard: 20, storm: 8, rain: 5, snow: 3, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1);
-      U.uSnowLine.value = map.snow ? -0.4 : 0.5;
+      // (the weather's own say: the arena it was first built in may have been under snow, and stayed white)
+      U.uSnowLine.value = t.wx === 'snow' || t.wx === 'blizzard' ? 0.1 : 0.5;
     },
   };
 }

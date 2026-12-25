@@ -7,11 +7,11 @@
 /** how many times a second it fires in the loops as made */
 export const ENGINE_HZ = 160;
 
-/** two seconds of a V8 at steady revs. load 1: foot down, open and rasping; 0: off the throttle, a burble */
-export function engineLoop(ctx: BaseAudioContext, load: number, seed = 1): AudioBuffer {
-  const sr = ctx.sampleRate;
+/** a V8 at steady revs, two seconds of it (small: one, at half the detail, a quarter of the work). load 1: foot down, open and rasping; 0: off the throttle, a burble */
+export function engineLoop(ctx: BaseAudioContext, load: number, seed = 1, small = false): AudioBuffer {
+  const sr = small ? 22050 : ctx.sampleRate;
   // (a whole number of turns, so the end runs into the beginning)
-  const cycles = 40, n = Math.round((cycles * 8 * sr) / ENGINE_HZ);
+  const cycles = small ? 20 : 40, n = Math.round((cycles * 8 * sr) / ENGINE_HZ);
   const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
   let s = seed * 7919;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;

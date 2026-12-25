@@ -5,7 +5,8 @@ import type { Car } from '../sim/car.ts';
 import { GLOWS, type Paint, RIMS, TINTS, TRAIL_DEFS, unpackLoadout, unpackPaint } from '../loadout.ts';
 import { carModel, simplified } from './carmodel.ts';
 const LEAN_CAR = chromebook();
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { shareCorners } from './weld.ts';
 
 /**
  * A battle car on the pitch, in the simulation's car frame (cm; x forward, y left, z up, the ground
@@ -1003,7 +1004,7 @@ const welded = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 function weld(g: THREE.BufferGeometry): THREE.BufferGeometry {
   let w = welded.get(g);
   if (!w) {
-    w = mergeVertices(g, 1e-3);
+    w = shareCorners(g);
     welded.set(g, w);
   }
   return w;

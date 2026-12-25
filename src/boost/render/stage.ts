@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { chromebook } from '../../core/chromebook';
-import { BoostGrade, LEAN_GRADE_IDS, leanToneMappingGLSL, setLeanGrade } from './grade.ts';
+import { BoostGrade, GRADE_U, LEAN_GRADE_IDS, leanToneMappingGLSL, setLeanGrade } from './grade.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
 import { fieldSpan, fieldSun } from './sun.ts';
 import { fetchSky, hangSky, PHOTO_GLSL, PHOTO_U } from './skies.ts';
@@ -156,6 +156,8 @@ export class Stage {
   /** the sky light's own level, before any lightning */
   private hemiBase = 0.5;
   private skyMat!: THREE.ShaderMaterial;
+  /** Chromebook mode's sky, as the screen shows it */
+  private leanSky: THREE.ShaderMaterial | null = null;
   private envCache = new Map<string, THREE.Texture>();
   day = true;
   look: TimeLook = TIMES.day;
@@ -288,7 +290,7 @@ export class Stage {
     // the AA samples its input, so it leads the merged pass
     comp.addPass(new EffectPass(this.camera, aa, this.bloom, tone, grade, vig));
     comp.addPass(new EffectPass(this.camera, this.lens));
-    this.setLook(TIMES.day, MAPS.park);
+    // (no look yet: the game sets the first one, and a look costs an image light)
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -384,6 +386,9 @@ export class Stage {
    * stands, lights, pitch and sky of the arena they're in (cached per arena and time) */
   private capCache = new Map<string, THREE.Texture>();
   captureEnv(hide: THREE.Object3D[]): THREE.Texture {
+    // (Chromebook mode: the image light itself, this sky over the trees, the boards and the grass. Six pictures of the
+    // whole arena showed hardly more in the paint, and drawing into a picture compiled every program a second time)
+    if (this.lean) return this.envFor(this.look, this.map);
     const k = this.look.id + (this.look.wx ?? '') + '/' + this.map.id + PHOTO_U.uPhoto.value;
     const hit = this.capCache.get(k);
     if (hit) return hit;
@@ -729,7 +734,8 @@ export class Stage {
   /** the image light: this sky, the stands as a band round the horizon, floodlights when on, the pitch */
   private envMap(t: TimeLook, map: MapLook): THREE.Texture {
     const es = new THREE.Scene();
-    es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.skyMat));
+    // (Chromebook mode under a photograph: the screen's own light sky, not the drawn one's long shader)
+    es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.leanSky && PHOTO_U.uPhoto.value ? this.leanSky : this.skyMat));
     const dk = t.day;
     const city = !!map.city, place = map.place ?? 0;
     const wall = (y: number, h: number, r: number, c: THREE.Color, a0 = 0, a1 = Math.PI * 2) => {
@@ -1021,14 +1027,20 @@ export class Stage {
       this.skyCube = { rt, scene: cs, cams: cc.children as THREE.PerspectiveCamera[], face: 0, dirty: true };
       s = new THREE.Mesh(
         geo,
-        new THREE.ShaderMaterial({
+        (this.leanSky = new THREE.ShaderMaterial({
           side: THREE.BackSide,
           depthWrite: false,
           fog: false,
-          uniforms: { ...this.skyU, tSky: { value: rt.texture } },
-          vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-          fragmentShader: `#define BB_CUBE
-            ${PHOTO_GLSL}
+          defines: { BB_GRADE: '' },
+          uniforms: { ...this.skyU, tSky: { value: rt.texture }, uGr: GRADE_U },
+          // (where to look in the photograph worked out at the dome's corners: it's a straight line between them)
+          vertexShader: `varying vec3 vP; varying vec2 vPh; uniform vec4 uPhotoSun;
+            void main(){ vP = position;
+              float e = max((uv.y - 0.5) * 3.14159265, -0.069);
+              e = e < uPhotoSun.w ? e * uPhotoSun.y / uPhotoSun.w : uPhotoSun.y + (e - uPhotoSun.w) * (1.5708 - uPhotoSun.y) / (1.5708 - uPhotoSun.w);
+              vPh = vec2(0.5 - uv.x - uPhotoSun.z + uPhotoSun.x, 1.0 - (1.5708 - e) / 1.6406);
+              vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }`,
+          fragmentShader: `uniform sampler2D tPhoto; uniform float uPhoto; uniform vec3 uPhotoGain; varying vec2 vPh;
             uniform float uMist; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uDisc;
             uniform samplerCube tSky; uniform float uCity; uniform float uLift; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
             varying vec3 vP;
@@ -1038,7 +1050,8 @@ export class Stage {
             void main(){ vec3 d = normalize(vP); float h = d.y;
               if (uPhoto > 0.5) {
                 // (a photograph: read straight off, no cube between)
-                vec3 c = photoAt(d);
+                vec3 c = texture2D(tPhoto, vPh).rgb;
+                c *= c * uPhotoGain;
                 float sd = max(dot(d, uSun), 0.0), cl = 0.6;
                 c = mix(c, uHor, uMist * (1.0 - 0.3 * smoothstep(0.05, 0.9, h)));
                 c += uSunCol * (pow(sd, 1600.0) * uDisc + pow(sd, 90.0) * min(uDisc, 1.0) * 0.45);
@@ -1056,7 +1069,7 @@ export class Stage {
               float az = atan(d.z, d.x);
               ${SKY_BOLT}
               gl_FragColor = vec4(c, 1.); }`,
-        }),
+        })),
       );
     }
     // (drawn after everything opaque: it sits at the far plane, so the depth test skips every pixel the

@@ -50,7 +50,7 @@ export class Audio {
       wet.gain.value = 0.2;
       this.sfx.connect(room).connect(wet).connect(this.master);
     }
-    this.loops = [engineLoop(ctx, 1, 3), engineLoop(ctx, 0, 5)];
+    this.loops = [engineLoop(ctx, 1, 3, LEAN_AUDIO), engineLoop(ctx, 0, 5, LEAN_AUDIO)];
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -127,7 +127,7 @@ export class Audio {
         const g = ctx.createGain();
         g.gain.value = 0;
         src.connect(g).connect(filt);
-        src.start(0, ((at * 0.37) % 1) * 1.8);
+        src.start(0, ((at * 0.37) % 1) * 0.9);
         return [src, g] as const;
       };
       const [on, onG] = loop(0), [off, offG] = loop(1);
