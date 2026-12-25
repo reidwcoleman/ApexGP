@@ -37,18 +37,18 @@ export interface GradeLook {
 }
 
 export const GRADES: Record<string, GradeLook> = {
-  morning: { black: 0.028, contrast: 0.4, pivot: 0.44, sat: 1.18, vib: 0.42, green: 0.5, blue: 0.4, warm: 0.45, shadow: [0.94, 0.98, 1.07], mid: [1.02, 1.0, 0.97], high: [1.07, 1.01, 0.9], exposure: 0.16 },
-  day: { black: 0.036, contrast: 0.42, pivot: 0.45, sat: 1.18, vib: 0.4, green: 0.6, blue: 0.5, warm: 0.35, shadow: [0.93, 0.98, 1.07], mid: [1.0, 1.0, 1.0], high: [1.04, 1.02, 0.96], exposure: 0.02 },
-  sunset: { black: 0.031, contrast: 0.42, pivot: 0.42, sat: 1.22, vib: 0.48, green: 0.45, blue: 0.35, warm: 0.7, shadow: [0.97, 0.94, 1.07], mid: [1.04, 0.99, 0.97], high: [1.1, 1.0, 0.86], exposure: 0.18 },
+  morning: { black: 0.014, contrast: 0.24, pivot: 0.42, sat: 1.04, vib: 0.16, green: 0.4, blue: 0.14, warm: 0.2, shadow: [0.96, 0.99, 1.05], mid: [1.01, 1.0, 0.985], high: [1.04, 1.01, 0.95], exposure: 0.1 },
+  day: { black: 0.02, contrast: 0.33, pivot: 0.45, sat: 1.05, vib: 0.18, green: 0.5, blue: 0.16, warm: 0.15, shadow: [0.965, 0.99, 1.04], mid: [1.0, 1.0, 1.0], high: [1.02, 1.01, 0.985], exposure: -0.04 },
+  sunset: { black: 0.014, contrast: 0.26, pivot: 0.4, sat: 1.06, vib: 0.2, green: 0.4, blue: 0.14, warm: 0.3, shadow: [0.97, 0.97, 1.05], mid: [1.02, 1.0, 0.98], high: [1.05, 1.0, 0.93], exposure: 0.08 },
   // rain and storms by day: cool, flatter, the colour pulled back (the lamps and the paint still sing)
-  rain: { black: 0.03, contrast: 0.32, pivot: 0.42, sat: 0.92, vib: 0.3, green: 0.4, blue: 0.45, warm: 0.3, shadow: [0.92, 0.97, 1.08], mid: [0.98, 1.0, 1.02], high: [1.0, 1.02, 1.04], exposure: 0.12 },
-  storm: { black: 0.035, contrast: 0.4, pivot: 0.38, sat: 0.88, vib: 0.32, green: 0.38, blue: 0.5, warm: 0.4, shadow: [0.88, 0.95, 1.12], mid: [0.97, 0.99, 1.03], high: [1.02, 1.02, 1.04], exposure: 0.1 },
+  rain: { black: 0.014, contrast: 0.22, pivot: 0.4, sat: 0.92, vib: 0.16, green: 0.36, blue: 0.2, warm: 0.2, shadow: [0.95, 0.98, 1.05], mid: [0.99, 1.0, 1.01], high: [1.0, 1.01, 1.02], exposure: 0.06 },
+  storm: { black: 0.018, contrast: 0.28, pivot: 0.37, sat: 0.88, vib: 0.2, green: 0.34, blue: 0.25, warm: 0.25, shadow: [0.91, 0.97, 1.09], mid: [0.98, 1.0, 1.02], high: [1.01, 1.01, 1.03], exposure: 0.08 },
   // overcast: soft, even, the colour a touch quieter but still clean
-  cloudy: { black: 0.03, contrast: 0.36, pivot: 0.43, sat: 1.0, vib: 0.34, green: 0.5, blue: 0.42, warm: 0.3, shadow: [0.94, 0.98, 1.05], mid: [1.0, 1.0, 1.01], high: [1.01, 1.01, 1.02], exposure: 0.1 },
+  cloudy: { black: 0.014, contrast: 0.24, pivot: 0.41, sat: 0.98, vib: 0.16, green: 0.45, blue: 0.16, warm: 0.16, shadow: [0.965, 0.99, 1.03], mid: [1.0, 1.0, 1.0], high: [1.0, 1.0, 1.01], exposure: 0.04 },
   // fog and a blizzard by day: the blacks lifted into the white air, little contrast, the colour drained
   fog: { black: 0.05, contrast: 0.26, pivot: 0.46, sat: 0.84, vib: 0.26, green: 0.36, blue: 0.4, warm: 0.25, shadow: [0.95, 0.98, 1.04], mid: [1.0, 1.0, 1.01], high: [1.0, 1.01, 1.02], exposure: 0.06 },
   blizzard: { black: 0.05, contrast: 0.3, pivot: 0.45, sat: 0.8, vib: 0.26, green: 0.36, blue: 0.5, warm: 0.2, shadow: [0.9, 0.96, 1.1], mid: [0.98, 1.0, 1.03], high: [1.0, 1.01, 1.03], exposure: 0.04 },
-  night: { black: 0.035, contrast: 0.44, pivot: 0.36, sat: 1.12, vib: 0.4, green: 0.5, blue: 0.6, warm: 0.5, shadow: [0.86, 0.94, 1.16], mid: [0.98, 1.0, 1.04], high: [1.05, 1.02, 0.96], exposure: 0.04 },
+  night: { black: 0.024, contrast: 0.34, pivot: 0.36, sat: 1.05, vib: 0.26, green: 0.42, blue: 0.35, warm: 0.35, shadow: [0.9, 0.96, 1.11], mid: [0.99, 1.0, 1.02], high: [1.03, 1.01, 0.975], exposure: 0.04 },
 };
 
 /** the grade itself, on a colour already through the filmic curve (linear in, linear out) */

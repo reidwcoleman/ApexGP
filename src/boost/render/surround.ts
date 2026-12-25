@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { packed, WORLD_U } from './world.ts';
 import type { MapLook, TimeLook } from './looks.ts';
 
 /**
- * What stands beyond the park: wooded hills close to, a snow range far off (lower to the east, where the
- * city stands). Neo Tokyo has none: its towers go on till the haze takes them. Authored in the simulation frame (cm, z up) like the rest of the
+ * What stands beyond the park: wooded hills close to, and far off a real range of mountains, the Tetons, from the
+ * U.S. Geological Survey's elevations and air photographs (public domain; tools/boost/range.py), bent round the
+ * park (lower to the east, where the city stands). Neo Tokyo has none: its towers go on till the haze takes them. Authored in the simulation frame (cm, z up) like the rest of the
  * arena. Lit by their own small shader rather than the stadium's lights, so at night a range is a
  * moonlit silhouette, not a mountain in the floodlights, and each layer fades into its own air.
  */
@@ -102,8 +104,8 @@ vec3 air(vec3 c, vec3 w){
   return mix(c, fc, clamp(f, 0.0, 0.94));
 }`;
 
-/** a range: forest low down, rock on the steep faces, snow above the snow line */
-function terrainMaterial(kind: 'peaks' | 'hills' | 'mesa'): THREE.ShaderMaterial {
+/** the near hills: meadow and forest */
+function hillMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: U,
     vertexShader: LIT_VERT,
@@ -117,40 +119,9 @@ function terrainMaterial(kind: 'peaks' | 'hills' | 'mesa'): THREE.ShaderMaterial
         float slope = 1.0 - n.y;
         vec3 forest = mix(vec3(0.03, 0.06, 0.03), vec3(0.05, 0.085, 0.035), vCol.y);
         vec3 meadow = mix(vec3(0.12, 0.2, 0.05), vec3(0.17, 0.24, 0.07), vCol.y);
-        vec3 rock = mix(vec3(0.075, 0.07, 0.068), vec3(0.15, 0.14, 0.13), vCol.y);
         vec3 col;
-        ${
-          kind === 'peaks'
-            ? `// crags: the surface's own roughness, finer than the mesh, tilting the light
-        float az = atan(vW.z, vW.x);
-        vec2 q = vec2(az * 1900.0, vW.y);
-        // (ridges and gullies running down the faces, sharp along their crests)
-        #define RG(p) (1.0 - abs(2.0 * tn(p) - 1.0))
-        vec2 q1 = q * vec2(0.011, 0.0038), q2 = q * vec2(0.034, 0.013) + 7.0;
-        float g1 = RG(q1), g2 = RG(q2), g3 = tn(q * 0.075 + 3.0);
-        float hx = RG(q1 + vec2(0.07, 0.0)) * 0.55 + RG(q2 + vec2(0.21, 0.0)) * 0.3 - g1 * 0.55 - g2 * 0.3;
-        float hy = RG(q2 + vec2(0.0, 0.12)) * 0.4 - g2 * 0.4;
-        vec3 across = normalize(vec3(-vW.z, 0.0, vW.x));
-        n = normalize(n - across * hx * 2.6 - vec3(0.0, 1.0, 0.0) * hy * 1.6);
-        float rough_ = g1 * 0.5 + g2 * 0.3 + g3 * 0.2;
-        vec3 rk = mix(vec3(0.045, 0.06, 0.095), vec3(0.15, 0.16, 0.19), rough_);
-        col = mix(vec3(0.022, 0.07, 0.045) * (0.8 + 0.5 * g3), rk, smoothstep(0.15, 0.19, rel + (rough_ - 0.5) * 0.12));
-        // snow above the line, thick on the ledges, thin on the faces, running down the gullies
-        float hold = smoothstep(0.92, 0.45, 1.0 - n.y);
-        float snow = smoothstep(uSnowLine - 0.008, uSnowLine + 0.012, rel - (rough_ - 0.5) * 0.3 + (hold - 0.5) * 0.12);
-        col = mix(col, vec3(0.95, 0.96, 1.0), snow);`
-            : kind === 'mesa'
-              ? `// sandstone in strata: red and cream bands on the cliffs, scrub and sand on the flat tops
-        float strata = 0.5 + 0.5 * sin(vH * 0.0021 + sin(vH * 0.0007) * 2.0 + vCol.y * 0.6);
-        vec3 red = mix(vec3(0.3, 0.085, 0.03), vec3(0.42, 0.14, 0.05), vCol.y);
-        vec3 cream = vec3(0.55, 0.36, 0.2);
-        col = mix(red, cream, smoothstep(0.55, 0.9, strata) * 0.8);
-        col *= 0.8 + 0.25 * smoothstep(0.3, 0.8, strata);
-        vec3 top = mix(vec3(0.5, 0.33, 0.17), vec3(0.32, 0.3, 0.13), vCol.y * 0.6);
-        col = mix(col, top, smoothstep(0.35, 0.12, slope));`
-              : `col = mix(meadow, forest, smoothstep(0.35, 0.6, vCol.y + slope * 0.8));
-        col = mix(col, meadow * 1.15, smoothstep(0.75, 0.9, rel) * 0.5);`
-        }
+        col = mix(meadow, forest, smoothstep(0.35, 0.6, vCol.y + slope * 0.8));
+        col = mix(col, meadow * 1.15, smoothstep(0.75, 0.9, rel) * 0.5);
         vec3 c = shade(col, n);
         gl_FragColor = vec4(air(c, vW), 1.0);
         #include <tonemapping_fragment>
@@ -210,27 +181,15 @@ function rangeRing(r0: number, r1: number, peak: number, scale: number, seed: nu
 }
 
 /** low-poly trees scattered over a heightfield ring (instanced: one draw) */
-function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: number, winter = false, detail = 1): THREE.InstancedMesh {
-  // a crown: a squashed icosahedron on a short trunk (winter: a pine, three tiers of boughs)
-  let crown: THREE.BufferGeometry;
-  if (winter) {
-    const tiers = [
-      [0.95, 1.3, 0.55],
-      [0.72, 1.1, 1.25],
-      [0.48, 0.95, 1.9],
-    ].map(([r, h, z]) => {
-      const c = new THREE.ConeGeometry(r, h, 7, 1);
-      c.rotateX(Math.PI / 2);
-      c.translate(0, 0, z + h / 2);
-      return c.toNonIndexed();
-    });
-    crown = mergeGeometries(tiers)!;
-    crown.computeVertexNormals();
-  } else {
-    crown = new THREE.IcosahedronGeometry(1, detail);
-    crown.scale(0.7, 0.7, 1.15);
-    crown.translate(0, 0, 1.3);
-  }
+function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: number): THREE.InstancedMesh {
+  // a spruce: three tiers of boughs
+  const tiers = [[0.62, 1.7, 0.4], [0.46, 1.5, 1.3], [0.28, 1.3, 2.25]].map(([r, h, z]) => {
+    const c = new THREE.ConeGeometry(r, h, 7, 1, true);
+    c.rotateX(Math.PI / 2);
+    c.translate(0, 0, z + h / 2);
+    return c;
+  });
+  const crown = mergeGeometries(tiers)!;
   const n = crown.attributes.position.count;
   const col: number[] = [];
   for (let i = 0; i < n; i++) col.push(0.5, 0.5, 0);
@@ -255,8 +214,9 @@ function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: num
       varying vec3 vCol; varying vec3 vN; varying vec3 vW; varying float vH; varying float vId;
       void main(){
         float hv = fract(sin(vId * 12.9898) * 43758.5453);
-        vec3 c = mix(vec3(0.03, 0.07, 0.022), vec3(0.075, 0.13, 0.035), hv) * (0.7 + 0.45 * vH / 2.5);
-        ${winter ? '// snow lying on the boughs (on whatever faces up)\n        c = mix(c * vec3(0.7, 0.85, 0.85), vec3(0.85, 0.89, 0.95), smoothstep(0.25, 0.6, normalize(vN).y) * (0.75 + 0.25 * hv));' : ''}
+        vec3 c = mix(vec3(0.016, 0.04, 0.018), vec3(0.04, 0.075, 0.026), hv) * (0.7 + 0.45 * vH / 2.5);
+// snow lying on the boughs, in winter
+        c = mix(c, vec3(0.8, 0.84, 0.9), step(uSnowLine, 0.0) * smoothstep(0.25, 0.6, normalize(vN).y) * 0.8);
         gl_FragColor = vec4(air(shade(c, normalize(vN)), vW), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -287,15 +247,129 @@ function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: num
   return inst;
 }
 
+/** the range's heights (metres over the valley floor, across it and then away) and its pictures */
+let RANGE: { w: number; d: number; h: Float32Array; pic: THREE.Texture; slopes: THREE.Texture | null } | null = null;
+export async function loadRange(base: string, lean: boolean): Promise<void> {
+  const tl = new THREE.TextureLoader(), low = lean ? '_low' : '';
+  const [buf, pic, slopes] = await Promise.all([packed(`${base}range${low}.bin`), tl.loadAsync(`${base}range${low}.webp`), lean ? null : tl.loadAsync(`${base}range_n.webp`)]);
+  const v = new DataView(buf), w = v.getUint32(0, true), d = v.getUint32(4, true), n = w * d, b = new Uint8Array(buf, 8);
+  const h = new Float32Array(n);
+  for (let j = 0; j < d; j++) for (let i = 0, was = 0; i < w; i++) {
+    const k = j * w + i;
+    was = (was + b[k] + (b[n + k] << 8)) & 65535;
+    h[k] = (was / 65535) * 2200;
+  }
+  pic.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [pic, slopes]) if (t) {
+    t.wrapS = THREE.MirroredRepeatWrapping;
+    t.anisotropy = lean ? 2 : 8;
+  }
+  RANGE = { w, d, h, pic, slopes };
+}
+
+/** a metre here is ten there; and the heights drawn up a little, as a long lens does */
+const SMALL = 0.1, TALL = 1.7;
+/** how far off its valley edge is (m), and how deep it is */
+const FAR = 235, DEEP = 1400;
+/** how tall the range stands at each point of the compass (0 east, a quarter turn to orange's end): low where the city is, lower behind blue */
+const tallAt = (th: number) => {
+  const e = Math.atan2(Math.sin(th - 0.42), Math.cos(th - 0.42)) / 0.5;
+  return (1 - 0.86 * Math.exp(-e * e)) * (0.8 + 0.2 * Math.sin(th));
+};
+
+/** half the ring: the range as it stands behind orange's end (0), or turned round behind blue's (1) */
+function range(half: 0 | 1): THREE.Mesh {
+  const { w, d, h, pic, slopes } = RANGE!;
+  const pos = new Float32Array(w * d * 3), nor = new Float32Array(w * d * 3), uv = new Float32Array(w * d * 2), idx = new Uint32Array((w - 1) * (d - 1) * 6);
+  // (seen from the middle its south end is on the left: angles run the other way)
+  const at = (i: number) => (half + 1 - i / (w - 1)) * Math.PI;
+  for (let j = 0, k = 0; j < d; j++)
+    for (let i = 0; i < w; i++, k++) {
+      const th = at(i), r = FAR + (j / (d - 1)) * DEEP, c = Math.cos(th), s = Math.sin(th);
+      // (the last of it comes down behind the skyline, so its far edge never shows)
+      pos.set([c * r * 100, s * r * 100, (h[k] * SMALL * TALL * tallAt(th) - 9) * 100], k * 3);
+      const x0 = h[k - (i ? 1 : 0)], x1 = h[k + (i < w - 1 ? 1 : 0)], y0 = h[k - (j ? w : 0)], y1 = h[k + (j < d - 1 ? w : 0)];
+      const gx = ((x1 - x0) / (2 * (31968 / w))) * TALL, gy = ((y1 - y0) / (2 * ((DEEP * 10) / d))) * TALL, l = Math.hypot(gx, gy, 1);
+      // (across the range to the right is the way the angle falls: (s, −c); away from the park is (c, s))
+      nor.set([(-gx * s - gy * c) / l, (gx * c - gy * s) / l, 1 / l], k * 3);
+      uv.set([half ? 2 - i / (w - 1) : i / (w - 1), 1 - j / (d - 1)], k * 2);
+    }
+  // (behind blue's end it runs back the other way, so the two halves meet where each began)
+  if (half) for (let j = 0; j < d; j++) {
+    const a = j * w;
+    for (let i = 0; i < w >> 1; i++) for (const [arr, n] of [[pos, 3], [nor, 3], [uv, 2]] as const) for (let c = 0; c < n; c++) {
+      const p = (a + i) * n + c, q = (a + w - 1 - i) * n + c, t = arr[p];
+      arr[p] = arr[q];
+      arr[q] = t;
+    }
+  }
+  let o = 0;
+  for (let j = 0; j < d - 1; j++) for (let i = 0; i < w - 1; i++) {
+    const a = j * w + i, b = a + w;
+    idx.set([a, a + 1, b, a + 1, b + 1, b], o);
+    o += 6;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    defines: slopes ? { SLOPES: '' } : {},
+    uniforms: { ...U, uSnowUp: { value: slopes ? 0 : 0.14 }, tPic: { value: pic }, tSlopes: { value: slopes }, uNoise: WORLD_U.uNoise },
+    vertexShader: 'varying vec3 vN; varying vec3 vW; varying vec2 vT; void main(){ vT = uv; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: /* glsl */ `
+      ${LIT_COMMON}
+      uniform sampler2D tPic, tSlopes, uNoise; uniform float uSnowUp;
+      varying vec3 vN; varying vec3 vW; varying vec2 vT;
+      void main(){
+        vec3 n = normalize(vN);
+        #ifdef SLOPES
+        {
+          // the real slopes, finer than the mesh, on the mesh's own directions round the ring
+          vec2 q = (texture2D(tSlopes, vT).xy * 2.0 - 1.0);
+          vec3 away = normalize(vec3(vW.x, 0.0, vW.z));
+          vec3 right = vec3(-away.z, 0.0, away.x) * (vT.x > 1.0 ? -1.0 : 1.0);
+          float up = sqrt(max(1.0 - dot(q, q), 0.02));
+          n = normalize(mix(n, normalize(right * q.x * ${TALL} + away * q.y * ${TALL} + vec3(0.0, up, 0.0)), 0.85));
+        }
+        #endif
+        vec3 col = texture2D(tPic, vT).rgb * 0.6;
+        float g = dot(col, vec3(0.3, 0.5, 0.2));
+        // granite greyer and the forest deeper than the photograph's summer noon has them
+        float green = smoothstep(0.0, 0.05, col.g - max(col.r, col.b));
+        col = mix(mix(vec3(g), col, 0.55), col * vec3(0.55, 0.72, 0.6), green * 0.8);
+        // last winter's snow: on the high ledges, not on the walls, broken up along the gullies
+        float e = vW.y / 410.0;
+        float br = texture2D(uNoise, vT * vec2(11.0, 6.0)).r * 0.55 + texture2D(uNoise, vT * vec2(37.0, 19.0)).g * 0.45;
+        float snow = smoothstep(uSnowLine + uSnowUp, uSnowLine + uSnowUp + 0.16, e + (br - 0.5) * 0.42 + (n.y - 0.62) * 0.62);
+        col = mix(col, vec3(0.86, 0.89, 0.94), snow);
+        vec3 c = shade(col, n);
+        // the air over the distance: blue first in the shade, the sky's own colour at the last
+        float d = length(vW - cameraPosition);
+        vec3 f = 1.0 - exp(-d * uHaze * vec3(0.72, 0.95, 1.35));
+        vec3 v = normalize(vW - cameraPosition);
+        // (thicker low down, over the valley)
+        f = clamp(f * mix(1.25, 0.8, smoothstep(0.0, 0.7, e)), 0.0, 0.97);
+        gl_FragColor = vec4(mix(c, uFogCol + uSunCol * pow(max(dot(v, uSunDir), 0.0), 6.0) * 0.1, f), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  m.renderOrder = 7;
+  return m;
+}
+
 export function buildSurround(map: MapLook, lean = false): SurroundView | null {
   if (map.id !== 'park') return null;
   const group = new THREE.Group();
   // near: a rim of wooded hills, hiding where the meadow ends; far: the snow range
   const near = rangeRing(26000, 60000, 3600, 1.7, 3, lean ? 160 : 360, lean ? 6 : 12);
-  group.add(new THREE.Mesh(near, terrainMaterial('hills')));
-  group.add(woods(near, lean ? 420 : 2600, 4, lean ? 900 : 620, false, lean ? 0 : 1));
-  const far = rangeRing(170000, 400000, 150000, 1.6, 7, lean ? 300 : 900, lean ? 12 : 34, 0, (th) => 1 - 0.82 * Math.exp(-(((th - 0.5) / 0.55) ** 2)));
-  group.add(new THREE.Mesh(far, terrainMaterial('peaks')));
+  group.add(new THREE.Mesh(near, hillMaterial()));
+  group.add(woods(near, lean ? 420 : 3000, 4, lean ? 900 : 640));
+  // (no pictures of it, no range: the hills are enough)
+  if (RANGE) group.add(range(0), range(1));
   return {
     group,
     setLook(t, k) {
@@ -309,8 +383,8 @@ export function buildSurround(map: MapLook, lean = false): SurroundView | null {
       U.uSunCol.value.setRGB(...(t.day > 0.25 ? t.keyCol : ([0.5, 0.6, 0.9] as [number, number, number]))).multiplyScalar(sun);
       U.uAmb.value.setRGB(...t.hemiSky).multiplyScalar(t.hemiI * (t.day > 0.25 ? 0.85 : 0.12));
       U.uFogCol.value.setRGB(...t.fog);
-      U.uHaze.value = (t.day > 0.25 ? 0.00009 + (1 - t.day) * 0.0002 : 0.00022) * (({ fog: 22, blizzard: 20, storm: 8, rain: 5, snow: 3, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1);
-      U.uSnowLine.value = map.snow ? 0.02 : 0.33;
+      U.uHaze.value = (t.day > 0.25 ? 0.00042 + (1 - t.day) * 0.0004 : 0.0009) * (({ fog: 22, blizzard: 20, storm: 8, rain: 5, snow: 3, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1);
+      U.uSnowLine.value = map.snow ? -0.4 : 0.5;
     },
   };
 }

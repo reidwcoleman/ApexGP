@@ -244,19 +244,21 @@ export class CarView {
     const accC = new THREE.Color(look.accent);
     // the paint: candy gloss (a saturated base under a mirror clear coat), matte, metallic or pearl
     const fin = [
-      { metalness: 0.35, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.14, envMapIntensity: 1.35 },
+      { metalness: 0.5, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.11, envMapIntensity: 1.15 },
       { metalness: 0.05, roughness: 0.62, clearcoat: 0.15, clearcoatRoughness: 0.6, envMapIntensity: 0.7 },
-      { metalness: 0.88, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.8 },
-      { metalness: 0.4, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.5, iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessRange: [250, 700] as [number, number] },
+      { metalness: 0.88, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.11, envMapIntensity: 1.45 },
+      { metalness: 0.4, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.11, envMapIntensity: 1.3, iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessRange: [250, 700] as [number, number] },
       // satin: a soft sheen, between gloss and matte
       { metalness: 0.3, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35, envMapIntensity: 1.2 },
       // chrome: a mirror in the paint's colour
       { metalness: 1, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.8 },
-    ][look.finish] ?? { metalness: 0.35, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.14, envMapIntensity: 1.35 };
+    ][look.finish] ?? { metalness: 0.5, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.11, envMapIntensity: 1.15 };
     // (a metal shows only what it reflects, and Chromebook mode has next to nothing for it to: the orange
     // team's metallic, pearl and chrome cars came out brown)
     if (LEAN_CAR) fin.metalness = Math.min(fin.metalness, 0.3);
-    this.paint = new THREE.MeshPhysicalMaterial({ color: teamC, ...fin });
+    // (the pigment itself is deep: it's the sun on it that's bright. As light as the team's colour on the screen,
+    // the blue washed out to lavender in the sun)
+    this.paint = new THREE.MeshPhysicalMaterial({ color: teamC.clone().multiplyScalar(look.finish === 1 ? 0.8 : team === 0 ? 0.52 : 0.72), ...fin });
     const uAcc = { value: accC };
     const uTeam = { value: teamC.clone() };
     const uDecal = { value: look.decal };
@@ -367,12 +369,12 @@ export class CarView {
           // candy depth: the colour deepens and saturates where the panel turns away, glows where it faces you
           {
             float ndv = clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);
-            vec3 deep = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.35));
-            diffuseColor.rgb = mix(deep * 0.7, diffuseColor.rgb * 1.12, pow(ndv, 0.6));
+            vec3 deep = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.25));
+            diffuseColor.rgb = mix(deep * 0.6, diffuseColor.rgb * 1.1, pow(ndv, 0.7));
           }`,
         );
     };
-    crevices(this.paint, 'bbcarpaint5' + (look.finish === 3 ? 'i' : '') + (look.finish === 1 ? 'm' : ''), look.finish === 1 ? 0.5 : 2.4);
+    crevices(this.paint, 'bbcarpaint6' + (look.finish === 3 ? 'i' : '') + (look.finish === 1 ? 'm' : ''), look.finish === 1 ? 0.35 : 0.9);
     // woven carbon under a clear coat: a twill of tows, each catching the light across its width
     const carbon = new THREE.MeshPhysicalMaterial({ color: 0x1a1c22, roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.16, envMapIntensity: 0.9 });
     carbon.onBeforeCompile = (sh) => {

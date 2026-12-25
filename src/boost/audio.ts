@@ -1,7 +1,7 @@
 import { glide } from '../core/audio/glide.ts';
 /**
- * Every sound is synthesised: engines (two detuned oscillators through a growling filter, pitch from
- * road speed with gear steps), the boost roar (band-passed noise), the supersonic whine, ball hits
+ * The crowd is a recording; the rest is made here: engines (a V8's exhaust, on and off the throttle, played at
+ * the revs: see sounds.ts), the boost roar (band-passed noise), the supersonic whine, ball hits
  * and bounces (a pitched thump with a click), pad pickups, jumps and flips, demolitions, the goal
  * (an explosion, the horn, the crowd's roar) and a crowd bed that swells when the ball nears a goal.
  * Panned and attenuated from the camera.
@@ -9,6 +9,7 @@ import { glide } from '../core/audio/glide.ts';
 
 import { Music } from './music.ts';
 import { chromebook } from '../core/chromebook';
+import { type CrowdTape, crowdTape, ENGINE_HZ, engineLoop, stadiumRoom } from './sounds.ts';
 
 const LEAN_AUDIO = chromebook();
 
@@ -17,8 +18,10 @@ export class Audio {
   private master!: GainNode;
   private sfx!: GainNode;
   private noise!: AudioBuffer;
-  private engines: { osc1: OscillatorNode; osc2: OscillatorNode; filt: BiquadFilterNode; gain: GainNode; boost: GainNode; boostF: BiquadFilterNode; whine: OscillatorNode; whineG: GainNode; pan: StereoPannerNode }[] = [];
-  private crowd!: { gain: GainNode; filt: BiquadFilterNode };
+  private engines: { on: AudioBufferSourceNode; off: AudioBufferSourceNode; onG: GainNode; offG: GainNode; rumble: GainNode; filt: BiquadFilterNode; gain: GainNode; boost: GainNode; boostF: BiquadFilterNode; whine: OscillatorNode; whineG: GainNode; pan: StereoPannerNode }[] = [];
+  private crowd!: { gain: GainNode; filt: BiquadFilterNode; bed: GainNode | null };
+  private tape: CrowdTape | null = null;
+  private loops: AudioBuffer[] = [];
   volume = 0.8;
   /** the background music (made when sound unlocks) and its volume */
   music: Music | null = null;
@@ -39,6 +42,15 @@ export class Audio {
     this.master.connect(comp).connect(ctx.destination);
     this.sfx = ctx.createGain();
     this.sfx.connect(this.master);
+    // (the stadium round it all: not in Chromebook mode, where a long convolution is real work)
+    if (!LEAN_AUDIO) {
+      const room = ctx.createConvolver();
+      room.buffer = stadiumRoom(ctx);
+      const wet = ctx.createGain();
+      wet.gain.value = 0.2;
+      this.sfx.connect(room).connect(wet).connect(this.master);
+    }
+    this.loops = [engineLoop(ctx, 1, 3), engineLoop(ctx, 0, 5)];
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -65,7 +77,22 @@ export class Audio {
     gain.gain.value = 0.05;
     src.connect(filt).connect(gain).connect(this.master);
     src.start();
-    this.crowd = { gain, filt };
+    this.crowd = { gain, filt, bed: null };
+    // (the real crowd takes over from the murmur made of noise when it has loaded)
+    void crowdTape(ctx).then((t) => {
+      if (!t) return;
+      this.tape = t;
+      const b = ctx.createBufferSource();
+      b.buffer = t.bed;
+      b.loop = true;
+      b.loopStart = 0.06;
+      b.loopEnd = t.bed.duration - 0.06;
+      const g = (this.crowd.bed = ctx.createGain());
+      g.gain.value = 0;
+      b.connect(g).connect(this.master);
+      b.start(0, Math.random() * 8);
+      src.stop(ctx.currentTime + 1);
+    });
     this.music = new Music(ctx, this.master, this.noise);
     this.music.setVolume(this.musicVolume);
     this.music.start();
@@ -84,20 +111,26 @@ export class Audio {
   private ensureEngines(n: number): void {
     const ctx = this.ctx!;
     while (this.engines.length < n) {
-      const osc1 = ctx.createOscillator();
-      osc1.type = 'sawtooth';
-      const osc2 = ctx.createOscillator();
-      osc2.type = 'square';
       const filt = ctx.createBiquadFilter();
       filt.type = 'lowpass';
-      filt.Q.value = 4;
+      filt.Q.value = 0.7;
       const gain = ctx.createGain();
       gain.gain.value = 0;
       const pan = ctx.createStereoPanner();
-      const g2 = ctx.createGain();
-      g2.gain.value = 0.5;
-      osc1.connect(filt);
-      osc2.connect(g2).connect(filt);
+      const at = this.engines.length;
+      const loop = (k: number) => {
+        const src = ctx.createBufferSource();
+        src.buffer = this.loops[k];
+        src.loop = true;
+        // (every car a shade different, or two side by side are one engine)
+        src.detune.value = ((at * 37) % 90) - 45;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        src.connect(g).connect(filt);
+        src.start(0, ((at * 0.37) % 1) * 1.8);
+        return [src, g] as const;
+      };
+      const [on, onG] = loop(0), [off, offG] = loop(1);
       filt.connect(gain).connect(pan).connect(this.sfx);
       const bs = ctx.createBufferSource();
       bs.buffer = this.noise;
@@ -110,17 +143,22 @@ export class Audio {
       const boost = ctx.createGain();
       boost.gain.value = 0;
       bs.connect(boostF).connect(boost).connect(pan);
+      // (and the weight under it: a rocket is felt lower than it's heard)
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 150;
+      const rumble = ctx.createGain();
+      rumble.gain.value = 0;
+      bs.connect(low).connect(rumble).connect(pan);
       const whine = ctx.createOscillator();
       whine.type = 'sine';
       whine.frequency.value = 2400;
       const whineG = ctx.createGain();
       whineG.gain.value = 0;
       whine.connect(whineG).connect(pan);
-      osc1.start();
-      osc2.start();
       bs.start();
       whine.start();
-      this.engines.push({ osc1, osc2, filt, gain, boost, boostF, whine, whineG, pan });
+      this.engines.push({ on, off, onG, offG, rumble, filt, gain, boost, boostF, whine, whineG, pan });
     }
   }
 
@@ -137,14 +175,20 @@ export class Audio {
     while (g < gears.length - 2 && s > gears[g + 1]) g++;
     const inG = (s - gears[g]) / (gears[g + 1] - gears[g]);
     const rpm = 0.35 + 0.65 * Math.min(1, inG) + g * 0.06;
-    const f = 42 + rpm * 70;
+    // (firings a second: idling at 50, screaming at 270)
+    const f = 50 + rpm * 150 + (boosting ? 24 : 0);
     const att = alive ? Math.min(1, 12 / Math.max(6, dist)) : 0;
-    const vol = (0.05 + 0.06 * Math.abs(throttle) + (boosting ? 0.03 : 0)) * att * (local ? 1 : 0.6);
-    glide(e.osc1.frequency, f, t, 0.05);
-    glide(e.osc2.frequency, f * 0.501, t, 0.05);
-    glide(e.filt.frequency, 300 + rpm * 900 + Math.abs(throttle) * 500, t, 0.05);
+    const th = Math.min(1, Math.abs(throttle) + (boosting ? 0.5 : 0));
+    const vol = (0.13 + 0.17 * th) * att * (local ? 1 : 0.7);
+    glide(e.on.playbackRate, f / ENGINE_HZ, t, 0.06);
+    glide(e.off.playbackRate, f / ENGINE_HZ, t, 0.06);
+    glide(e.onG.gain, th, t, 0.08);
+    glide(e.offG.gain, 1 - 0.8 * th, t, 0.08);
+    // (far off only the low of it carries)
+    glide(e.filt.frequency, (1100 + rpm * 2600 + th * 2600) * (0.3 + 0.7 * att), t, 0.08);
     glide(e.gain.gain, vol, t, 0.06);
-    glide(e.boost.gain, boosting ? 0.32 * att : 0, t, boosting ? 0.03 : 0.12);
+    glide(e.rumble.gain, boosting ? 0.5 * att : 0, t, boosting ? 0.03 : 0.15);
+    glide(e.boost.gain, boosting ? 0.27 * att : 0, t, boosting ? 0.03 : 0.12);
     glide(e.boostF.frequency, 700 + s * 0.3, t, 0.1);
     glide(e.whineG.gain, supersonic ? 0.025 * att : 0, t, 0.1);
     glide(e.pan.pan, Math.max(-1, Math.min(1, pan)), t, 0.05);
@@ -153,8 +197,29 @@ export class Audio {
   crowdLevel(excite: number): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    if (this.crowd.bed) {
+      glide(this.crowd.bed.gain, 0.16 + excite * 0.5, t, 0.4);
+      return;
+    }
     glide(this.crowd.gain.gain, 0.04 + excite * 0.22, t, 0.3);
     glide(this.crowd.filt.frequency, 600 + excite * 600, t, 0.3);
+  }
+
+  /** the crowd out of its seats: a goal's roar, a save's cheer, the breath drawn in at a shot */
+  cheer(what: 'goal' | 'save' | 'shot'): void {
+    if (!this.ctx || !this.tape) return;
+    const play = (b: AudioBuffer, gain: number, delay = 0) => {
+      const s = this.ctx!.createBufferSource(), g = this.ctx!.createGain();
+      s.buffer = b;
+      s.playbackRate.value = 0.97 + Math.random() * 0.06;
+      g.gain.value = gain;
+      s.connect(g).connect(this.master);
+      s.start(this.ctx!.currentTime + delay);
+    };
+    if (what === 'goal') {
+      play(this.tape.burst, 0.8);
+      play(this.tape.swell, 0.9, 0.25);
+    } else play(what === 'save' ? this.tape.burst : this.tape.gasp, what === 'save' ? 0.42 : 0.3);
   }
 
   private hitT = -1;
@@ -504,6 +569,7 @@ export class Audio {
       o.stop(t + 2.5);
     }
     // the roar
+    if (this.tape) return this.cheer('goal');
     const n = this.noiseSrc(1);
     const f = this.ctx.createBiquadFilter();
     f.type = 'bandpass';

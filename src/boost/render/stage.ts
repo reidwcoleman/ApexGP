@@ -5,6 +5,8 @@ import { N8AOPostPass } from 'n8ao';
 import { chromebook } from '../../core/chromebook';
 import { BoostGrade, LEAN_GRADE_IDS, leanToneMappingGLSL, setLeanGrade } from './grade.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
+import { fieldSpan, fieldSun } from './sun.ts';
+import { fetchSky, hangSky, PHOTO_GLSL, PHOTO_U } from './skies.ts';
 
 /**
  * The renderer and the night: a floodlit stadium under a deep sky. One key light (high, from the
@@ -49,7 +51,7 @@ class LensEffect extends Effect {
           vec3 mn = min(c, min(min(n0, n1), min(n2, n3)));
           vec3 mx = max(c, max(max(n0, n1), max(n2, n3)));
           vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-          vec3 w = -amp * 0.16;
+          vec3 w = -amp * 0.07;
           c = clamp((c + (n0 + n1 + n2 + n3) * w) / (1.0 + 4.0 * w), 0.0, 64.0);
         }
         if (uSpeed > 0.01) {
@@ -78,7 +80,7 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
 #ifdef USE_FOG
   #ifdef FOG_EXP2
     float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
-    fogFactor = max( fogFactor, 0.15 * ( 1.0 - exp( - vFogDepth / 85.0 ) ) );
+    fogFactor = max( fogFactor, 0.075 * ( 1.0 - exp( - vFogDepth / 85.0 ) ) );
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
@@ -107,6 +109,8 @@ export class Stage {
   /** the context is gone (driver reset); nothing renders until it's back */
   lost = false;
   onRestored: (() => void) | null = null;
+  /** the photograph for the look that's on has arrived: set the look again */
+  onSky: (() => void) | null = null;
   /** post disabled after the watchdog saw a black frame */
   safe = false;
   /** the game says the camera should be looking at something lit */
@@ -147,6 +151,7 @@ export class Stage {
     uBoltK: { value: 0 },
     uBoltAz: { value: 0 },
     uBoltSeed: { value: 0 },
+    ...PHOTO_U,
   };
   /** the sky light's own level, before any lightning */
   private hemiBase = 0.5;
@@ -232,23 +237,10 @@ export class Stage {
 
     this.hemi = new THREE.HemisphereLight(0x8fb4ff, 0x1d3a16, 0.55);
     sc.add(this.hemi);
-    const key = (this.key = new THREE.DirectionalLight(0xf2f5ff, 2.6));
+    // (Chromebook mode throws no shadows: a plain light. Else the sun with its two shadow maps: see sun.ts)
+    const key = (this.key = this.lean ? new THREE.DirectionalLight(0xf2f5ff, 2.6) : fieldSun(this.quality === 2 ? 2048 : 1536));
     key.position.copy(KEY_DIR).multiplyScalar(120);
-    key.target.position.set(0, 0, 0);
-    key.castShadow = true;
-    const sz = 2048;
-    key.shadow.mapSize.set(sz, sz);
-    const cam = key.shadow.camera;
-    cam.left = -48;
-    cam.right = 48;
-    cam.top = 64;
-    cam.bottom = -64;
-    cam.near = 60;
-    cam.far = 200;
-    key.shadow.bias = -0.0004;
-    key.shadow.normalBias = 0.02;
-    key.shadow.radius = 2.5;
-    sc.add(key, key.target);
+    sc.add(key);
     // a warm fill from the opposite light ring (no shadows)
     const fill = (this.fill = new THREE.DirectionalLight(0xffe2c4, 0.7));
     fill.position.set(-30, 60, -50);
@@ -337,6 +329,8 @@ export class Stage {
     u.uStorm.value = t.wx === 'storm' ? 1 : t.wx === 'blizzard' ? 0.7 : 0;
     u.uMist.value = t.wx === 'fog' ? 0.85 : t.wx === 'blizzard' ? 0.55 : 0;
     u.uPlace.value = map.place ?? 0;
+    // (its photograph: up at once if it's here, else fetched, and the light made again when it comes)
+    if (!hangSky(t) && t.sky) void fetchSky(t.sky.id).then((x) => x && this.look === t && this.onSky?.());
     if (this.skyCube) {
       this.skyCube.dirty = true;
     }
@@ -350,14 +344,7 @@ export class Stage {
     this.key.intensity = t.keyI;
     // the shadow camera stays on the pitch whichever way the light comes from
     this.key.position.set(...t.keyDir).multiplyScalar(150);
-    this.key.shadow.camera.near = 40;
-    this.key.shadow.camera.far = 320;
-    const r = Math.max(64, 64 / Math.max(0.35, t.keyDir[1]));
-    this.key.shadow.camera.top = r;
-    this.key.shadow.camera.bottom = -r;
-    this.key.shadow.camera.left = -r;
-    this.key.shadow.camera.right = r;
-    this.key.shadow.camera.updateProjectionMatrix();
+    if (!this.lean) fieldSpan(this.key, Math.max(64, 64 / Math.max(0.35, t.keyDir[1])));
     this.fill.color.setRGB(...t.fillCol);
     this.fill.intensity = t.fillI;
     this.bloom.intensity = t.bloom;
@@ -372,7 +359,7 @@ export class Stage {
       // (and no fill light: its share goes to the sky light, one light fewer on every pixel)
       this.hemi.intensity = t.hemiI + t.envI * 0.95 + t.fillI * 0.5;
       // (rain and storms: no image light's sheen off the wet to lift them, so more from the sky)
-      const lift: Partial<Record<string, number>> = { storm: 1.9, rain: 1.45, cloudy: 1.2, fog: 1.25, blizzard: 1.3 };
+      const lift: Partial<Record<string, number>> = { storm: 1.35, rain: 1.15, cloudy: 1.05, fog: 1.05, blizzard: 1.1 };
       this.hemi.intensity *= lift[t.wx ?? ''] ?? 1;
       this.fill.intensity = 0;
       this.fill.visible = false;
@@ -397,10 +384,10 @@ export class Stage {
    * stands, lights, pitch and sky of the arena they're in (cached per arena and time) */
   private capCache = new Map<string, THREE.Texture>();
   captureEnv(hide: THREE.Object3D[]): THREE.Texture {
-    const k = this.look.id + (this.look.wx ?? '') + '/' + this.map.id;
+    const k = this.look.id + (this.look.wx ?? '') + '/' + this.map.id + PHOTO_U.uPhoto.value;
     const hit = this.capCache.get(k);
     if (hit) return hit;
-    const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false });
+    const rt = new THREE.WebGLCubeRenderTarget(this.lean ? 256 : 512, { type: THREE.HalfFloatType, generateMipmaps: false });
     const cam = new THREE.CubeCamera(0.5, 6000, rt);
     cam.position.set(0, 2.5, 0);
     const was = hide.map((o) => o.visible);
@@ -464,7 +451,7 @@ export class Stage {
   }
 
   private envFor(t: TimeLook, map: MapLook): THREE.Texture {
-    const k = t.id + (t.wx ?? '') + '/' + map.id;
+    const k = t.id + (t.wx ?? '') + '/' + map.id + PHOTO_U.uPhoto.value;
     let e = this.envCache.get(k);
     if (!e) {
       e = this.envMap(t, map);
@@ -833,6 +820,7 @@ export class Stage {
           #endif
           float a = 0.5, v = 0.0; for (int k = 0; k < 5; k++){ v += a*n2(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
         ${PLACE_SKY}
+        ${PHOTO_GLSL}
         void main(){ vec3 d = normalize(vP); float h = d.y;
           if (uPlace > 0.5) {
             vec3 c = seaSky(d);
@@ -848,8 +836,16 @@ export class Stage {
           }
           float hp = max(h, 0.0);
           float sd = max(dot(d, uSun), 0.0);
+          float az = atan(d.z, d.x);
+          float cl = 0.6;
+          vec3 c;
+          if (uPhoto > 0.5) {
+            // a photographed sky (skies.ts), and the sun in it, which no photograph can hold
+            c = photoSky(d, uTime);
+            c += uSunCol * (pow(sd, 1600.0) * uDisc + pow(sd, 220.0) * min(uDisc, 1.0) * 0.55);
+          } else {
           // the dome: zenith to horizon, the glow lying on the horizon (strongest toward the sun)
-          vec3 c = mix(uHor, uZen, smoothstep(0.0, 0.6, pow(hp, 0.8)));
+          c = mix(uHor, uZen, smoothstep(0.0, 0.6, pow(hp, 0.8)));
           float toward = pow(max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(uSun.x, 0.0, uSun.z) + 1e-4)), 0.0), 3.0);
           c += uGlow * exp(-hp * 7.0) * (0.25 + 0.75 * toward) * 0.55;
           // a city's light dome
@@ -941,7 +937,7 @@ export class Stage {
           vec2 cp = d.xz / max(h + 0.12, 0.05) * 1.6 + vec2(wind, wind * 0.33);
           float thr = mix(0.7, 0.36, uCloud);
           float dens = fbm(cp);
-          float cl = smoothstep(thr, thr + 0.2, dens) * smoothstep(0.01, 0.2, h);
+          cl = smoothstep(thr, thr + 0.2, dens) * smoothstep(0.01, 0.2, h);
           #ifdef BB_LEAN
           float lightK = smoothstep(0.3, 0.75, fbm(cp + vec2(0.35, 0.2)));
           #else
@@ -957,7 +953,6 @@ export class Stage {
           c += uSunCol * pow(sd, 1600.0) * uDisc * (1.0 - cl * 0.85);
           // rain, a storm: a low grey deck over all of it, rolling past (fast and ragged in a storm),
           // darker scud under it, the far sky lost in the rain
-          float az = atan(d.z, d.x);
           if (uDeck > 0.01) {
             vec2 dp = d.xz / max(h + 0.08, 0.04) * 0.85 + vec2(uTime * (0.012 + 0.05 * uStorm), uTime * 0.004);
             float dd = fbm(dp);
@@ -975,11 +970,12 @@ export class Stage {
             deckC = mix(deckC, uHor, veil * 0.5);
             c = mix(c, deckC, uDeck * smoothstep(-0.08, 0.1, h));
           }
+          }
           #ifndef BB_CUBE
           ${SKY_BOLT}
           #endif
           // rays fanning out from a low sun through the gaps in the clouds
-          if (uRays > 0.01) {
+          if (uRays > 0.01 && uPhoto < 0.5) {
             vec3 sv = normalize(uSun);
             vec3 ra = normalize(cross(sv, vec3(0.0, 1.0, 0.0)));
             vec3 rb = cross(ra, sv);
@@ -1031,12 +1027,29 @@ export class Stage {
           fog: false,
           uniforms: { ...this.skyU, tSky: { value: rt.texture } },
           vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-          fragmentShader: `uniform samplerCube tSky; uniform float uCity; uniform float uLift; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
+          fragmentShader: `#define BB_CUBE
+            ${PHOTO_GLSL}
+            uniform float uMist; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uDisc;
+            uniform samplerCube tSky; uniform float uCity; uniform float uLift; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
             varying vec3 vP;
             float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
             float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
               return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
-            void main(){ vec3 d = normalize(vP); float h = d.y; vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb * (1.0 + 1.1 * uCity); float cl = sk.a;
+            void main(){ vec3 d = normalize(vP); float h = d.y;
+              if (uPhoto > 0.5) {
+                // (a photograph: read straight off, no cube between)
+                vec3 c = photoAt(d);
+                float sd = max(dot(d, uSun), 0.0), cl = 0.6;
+                c = mix(c, uHor, uMist * (1.0 - 0.3 * smoothstep(0.05, 0.9, h)));
+                c += uSunCol * (pow(sd, 1600.0) * uDisc + pow(sd, 90.0) * min(uDisc, 1.0) * 0.45);
+                float az = atan(d.z, d.x);
+                ${SKY_BOLT}
+                gl_FragColor = vec4(c, 1.);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+                return;
+              }
+              vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb * (1.0 + 1.1 * uCity); float cl = sk.a;
               // (Chromebook mode's grade has no haze or bloom over it: by day the blue came out hard and dark)
               // (only the blue of it: cloud and rain stay grey, or they came out green)
               c = mix(c, mix(c, vec3(dot(c, vec3(0.3, 0.45, 0.25))), 0.1) * mix(vec3(1.32), vec3(1.25, 1.75, 1.2), smoothstep(0.16, 0.5, (c.b - c.r) / max(c.b, 1e-3))), uLift);
@@ -1059,7 +1072,7 @@ export class Stage {
   private skyN = 0;
   private skyFaces(): void {
     const sc = this.skyCube;
-    if (!sc) return;
+    if (!sc || PHOTO_U.uPhoto.value) return;
     const r = this.renderer;
     const prev = r.getRenderTarget();
     const rt = sc.rt;

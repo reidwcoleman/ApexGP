@@ -1141,6 +1141,11 @@ People: avatars and animations from the [Microsoft Rocketbox Avatar Library](htt
 `tools/build_rocketbox.mjs` (headless Chrome, `src/dev/rbconvert.ts`); team kits, head swaps, crowds and
 poses are done in code. Teams, drivers and sponsors in the game are fictional.
 
+Boostball: the skies are Poly Haven's CC0 pure skies (Kloofendal 48d Partly Cloudy, Rustig Koppie, Table Mountain 1, Belfast
+Sunset, Wasteland Clouds, Kloofendal Overcast, Overcast Soil, Aristea Wreck; packed by `tools/boost/skies.py`), and the
+mountains round Poplar Park are the Teton Range from U.S. Geological Survey elevations and air photographs (public domain;
+`tools/boost/range.py`).
+
 Ground: the track asphalt is Poly Haven's [Asphalt Track](https://polyhaven.com/a/asphalt_track) scan and the
 grass ambientCG's [Grass 001](https://ambientcg.com/view?id=Grass001), both CC0, packed by `tools/build_asphalt.py`
 and `tools/build_grass.py` into `public/textures/`.
