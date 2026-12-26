@@ -57,7 +57,7 @@ class Player implements System {
   }
   /** fades to black, does it, fades back */
   black(job: () => void | Promise<unknown>) { if (this.job) return; this.fadeTo = 1; this.job = job; }
-  jump(p: { x: number; z: number; yaw: number; y: number; name?: string }) { this.black(() => this.put(p.x, p.z, p.yaw, p.y)); }
+  jump(p: { x: number; z: number; yaw: number; y: number; name?: string } | string) { if (typeof p === 'string') { const f = this.city.places.find((q: any) => q.id === p); if (!f) return; p = f; } const to = p; this.black(() => this.put(to.x, to.z, to.yaw, to.y)); }
   /** back on the nearest lane, mended */
   reset() { const s = this.sim, N = this.city.net, road = (l: number) => N.a.kind[l] === 0, y = Math.max(1, s.y), n = N.near(s.x, s.z, y, s.yaw, 160, road) ?? N.near(s.x, s.z, y, s.yaw, 4000, road); if (n) this.black(() => this.put(n.x, n.z, n.yaw, n.y)); }
   setRoute(p: { x: number; z: number; y?: number; yaw?: number; name: string } | null) { this.route = null; if (!p) return; const n = this.city.net, s = this.sim, a = n.near(s.x, s.z, s.y, s.yaw, 200), b = n.near(p.x, p.z, p.y, undefined, 200), w = a && b && n.way(a, b); if (w) this.route = { ...w, name: p.name }; else this.say({ title: 'No road leads there', kind: 'bad' }); }
