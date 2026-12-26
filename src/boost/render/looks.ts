@@ -7,6 +7,8 @@
  * Colours are linear. Directions are in three's frame (y up); the sim's +y end (orange) is three's −z.
  */
 
+import { underSky, type SkyPick } from './skies.ts';
+
 export type TimeId = 'morning' | 'day' | 'sunset' | 'night';
 export type MapId = 'park' | 'tokyo' | 'miami' | 'sakura' | 'jungle' | 'reef';
 export type WeatherId = 'clear' | 'cloudy' | 'fog' | 'rain' | 'storm' | 'snow' | 'blizzard';
@@ -49,6 +51,8 @@ export interface TimeLook {
   stars: number;
   /** the weather it's been made over for (none: clear) */
   wx?: WeatherId;
+  /** the photograph over it (none: a drawn sky) */
+  sky?: SkyPick;
 }
 
 export interface MapLook {
@@ -113,18 +117,18 @@ export const TIMES: Record<TimeId, TimeLook> = {
     name: 'Morning',
     day: 0.9,
     floods: false,
-    keyDir: n3(0.85, 0.36, 0.35),
+    keyDir: n3(0.85, 0.3, 0.35),
     keyCol: [1.0, 0.86, 0.68],
-    keyI: 2.5,
+    keyI: 3.2,
     hemiSky: [0.62, 0.74, 0.95],
     hemiGround: [0.3, 0.36, 0.22],
-    hemiI: 0.6,
+    hemiI: 0.36,
     fillCol: [0.6, 0.72, 1.0],
-    fillI: 0.45,
+    fillI: 0.14,
     fog: [0.66, 0.72, 0.8],
     fogDensity: 0.00024,
-    envI: 0.6,
-    bloom: 0.62,
+    envI: 1.0,
+    bloom: 0.5,
     bloomThreshold: 0.9,
     zenith: [0.13, 0.32, 0.8],
     horizon: [0.78, 0.8, 0.84],
@@ -142,18 +146,18 @@ export const TIMES: Record<TimeId, TimeLook> = {
     name: 'Afternoon',
     day: 1,
     floods: false,
-    keyDir: n3(0.25, 1, 0.35),
+    keyDir: n3(0.44, 1, 0.56),
     keyCol: [1.0, 0.94, 0.86],
-    keyI: 2.7,
+    keyI: 3.5,
     hemiSky: [0.66, 0.78, 1.0],
     hemiGround: [0.25, 0.33, 0.17],
-    hemiI: 0.55,
+    hemiI: 0.3,
     fillCol: [0.62, 0.74, 1.0],
-    fillI: 0.55,
+    fillI: 0.12,
     fog: [0.66, 0.76, 0.87],
     fogDensity: 0.00016,
-    envI: 0.6,
-    bloom: 0.55,
+    envI: 0.78,
+    bloom: 0.42,
     bloomThreshold: 0.92,
     zenith: [0.09, 0.29, 0.86],
     horizon: [0.6, 0.76, 0.95],
@@ -173,16 +177,16 @@ export const TIMES: Record<TimeId, TimeLook> = {
     floods: true,
     keyDir: n3(-0.15, 0.17, -1),
     keyCol: [1.0, 0.58, 0.3],
-    keyI: 2.6,
+    keyI: 3.3,
     hemiSky: [0.55, 0.48, 0.68],
     hemiGround: [0.22, 0.18, 0.14],
-    hemiI: 0.88,
+    hemiI: 0.6,
     fillCol: [0.55, 0.62, 1.0],
-    fillI: 0.6,
+    fillI: 0.25,
     fog: [0.62, 0.45, 0.42],
     fogDensity: 0.00036,
-    envI: 0.65,
-    bloom: 0.85,
+    envI: 1.1,
+    bloom: 0.6,
     bloomThreshold: 0.85,
     zenith: [0.11, 0.09, 0.38],
     horizon: [1.0, 0.5, 0.36],
@@ -393,7 +397,7 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
     const lit = t.day > 0.7, dusk = t.id === 'sunset';
     return {
       ...t,
-      keyDir: t.id === 'day' ? n3(-0.42, 0.9, -0.36) : t.id === 'morning' ? n3(0.8, 0.42, -0.4) : t.keyDir,
+      keyDir: t.id === 'day' ? n3(-0.56, 0.72, -0.5) : t.id === 'morning' ? n3(0.8, 0.42, -0.4) : t.keyDir,
       keyCol: t.id === 'day' ? [1.0, 0.95, 0.85] : t.keyCol,
       keyI: t.keyI * (lit ? 1.08 : 1),
       hemiGround: mix3(t.hemiGround, lit ? [0.44, 0.42, 0.32] : dusk ? [0.4, 0.26, 0.24] : [0.12, 0.18, 0.2], 0.55),
@@ -411,7 +415,7 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
     const mist = mix3(t.fog, t.day > 0.7 ? [0.62, 0.74, 0.66] : t.day > 0.25 ? [0.74, 0.5, 0.36] : [0.03, 0.1, 0.11], 0.6);
     return {
       ...t,
-      keyDir: t.id === 'day' ? n3(-0.5, 0.86, 0.42) : t.id === 'morning' ? n3(-0.85, 0.42, 0.4) : t.keyDir,
+      keyDir: t.id === 'day' ? n3(-0.56, 0.86, 0.46) : t.id === 'morning' ? n3(-0.85, 0.42, 0.4) : t.keyDir,
       keyI: t.keyI * 1.04,
       hemiGround: mix3(t.hemiGround, t.day > 0.25 ? [0.2, 0.33, 0.1] : [0.08, 0.3, 0.2], 0.6),
       fog: mist,
@@ -425,7 +429,7 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
     const lit = t.day > 0.25;
     return {
       ...t,
-      keyDir: t.id === 'day' ? n3(0.62, 0.86, 0.16) : t.keyDir,
+      keyDir: t.id === 'day' ? n3(0.66, 0.8, 0.3) : t.keyDir,
       hemiGround: mix3(t.hemiGround, lit ? [0.46, 0.3, 0.32] : [0.2, 0.12, 0.17], 0.5),
       horizon: mix3(t.horizon, lit ? [1.0, 0.82, 0.84] : [0.16, 0.09, 0.2], 0.4),
       glow: mix3(t.glow, lit ? [1.0, 0.72, 0.74] : [0.4, 0.2, 0.36], 0.45),
@@ -584,6 +588,9 @@ export function mapFor(map: MapLook, w: WeatherId): MapLook {
 
 /** the light for a time, an arena and the weather */
 export function lightFor(t: TimeLook, map: MapLook, w: WeatherId): TimeLook {
+  return underSky(litBy(t, map, w), map);
+}
+function litBy(t: TimeLook, map: MapLook, w: WeatherId): TimeLook {
   const base = lookFor(timeFor(map, t), mapFor(map, w));
   if (w === 'clear' || w === 'snow') return { ...base, wx: w };
   const l = w === 'cloudy' ? overcast(base, 0) : w === 'fog' ? foggy(base, false) : w === 'blizzard' ? foggy(overcast(base, 0.6), true) : rainy(base, w === 'storm');
@@ -606,7 +613,7 @@ function overcast(t: TimeLook, g: number): TimeLook {
     keyCol: mix3(t.keyCol, [0.9, 0.93, 1.0], 0.6),
     keyI: lit ? t.keyI * (0.42 - g * 0.12) : t.keyI,
     hemiSky: mix3(t.hemiSky, lit ? [0.78, 0.8, 0.84] : [0.3, 0.34, 0.45], 0.6),
-    hemiI: t.hemiI * (lit ? 1.55 - g * 0.15 : 1.05),
+    hemiI: t.hemiI * (lit ? 2.6 - g * 0.2 : 1.05),
     fillCol: mix3(t.fillCol, [0.8, 0.84, 0.95], 0.5),
     fillI: t.fillI * (lit ? 0.9 : 1),
     fog: lit ? mix3(t.fog, [0.66, 0.69, 0.73], 0.7) : t.fog,
@@ -638,7 +645,7 @@ function foggy(t: TimeLook, blizzard: boolean): TimeLook {
     keyCol: mix3(t.keyCol, [0.92, 0.94, 1.0], 0.5),
     keyI: lit ? t.keyI * (blizzard ? 0.36 : 0.55) : t.keyI * 0.92,
     hemiSky: mix3(t.hemiSky, lit ? air : [0.32, 0.35, 0.42], 0.7),
-    hemiI: t.hemiI * (lit ? 1.45 : 1.1),
+    hemiI: t.hemiI * (lit ? 2.3 : 1.1),
     fillI: t.fillI * 0.85,
     fog: air,
     // (thick, but the far end of the pitch still there to aim at)
@@ -675,10 +682,10 @@ function rainy(t: TimeLook, storm: boolean): TimeLook {
     day: d * (storm ? 0.6 : 0.82),
     floods: true,
     keyCol: grey(t.keyCol, [0.82, 0.88, 1.0], 0.7),
-    keyI: lit ? t.keyI * (storm ? 0.28 : 0.45) : t.keyI * (storm ? 0.88 : 0.95),
+    keyI: lit ? t.keyI * (storm ? 0.36 : 0.4) : t.keyI * (storm ? 0.88 : 0.95),
     hemiSky: grey(t.hemiSky, lit ? [0.62, 0.68, 0.78] : [0.3, 0.36, 0.5], 0.75),
     hemiGround: grey(t.hemiGround, [0.16, 0.19, 0.2], 0.6),
-    hemiI: t.hemiI * (lit ? (storm ? 1.0 : 1.35) : 1.05),
+    hemiI: t.hemiI * (lit ? (storm ? 3.1 : 2.7) : 1.05),
     fillCol: grey(t.fillCol, [0.7, 0.78, 1.0], 0.5),
     fillI: t.fillI * (lit ? k * 1.2 : 1),
     fog: lit ? mix3([0.46, 0.5, 0.55], [0.17, 0.19, 0.23], s) : mix3([0.05, 0.06, 0.08], [0.03, 0.035, 0.05], s),

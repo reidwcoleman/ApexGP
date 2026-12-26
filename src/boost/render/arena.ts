@@ -981,11 +981,12 @@ export function leanLight(scene: THREE.Scene): void {
     if ((l as THREE.HemisphereLight).isHemisphereLight) {
       LP.uHemiS.value.add(tmpC.copy(l.color).multiplyScalar(k));
       LP.uHemiG.value.add(tmpC.copy((l as THREE.HemisphereLight).groundColor).multiplyScalar(k));
-    } else if ((l as THREE.DirectionalLight).isDirectionalLight && l.intensity > 0) {
-      const d = l as THREE.DirectionalLight;
-      tmpD.set(d.position.x - d.target.position.x, -(d.position.z - d.target.position.z), d.position.y - d.target.position.y).normalize();
+    } else if (((l as THREE.DirectionalLight).isDirectionalLight || (l as unknown as { isSunLight?: boolean }).isSunLight) && l.intensity > 0) {
+      // (the sun of sun.ts shines from where it is to the middle; a plain light at its target)
+      const d = l as THREE.DirectionalLight, to = d.target?.position ?? tmpD.set(0, 0, 0);
+      tmpD.set(d.position.x - to.x, -(d.position.z - to.z), d.position.y - to.y).normalize();
       // (a low sun scrapes along the ground and leaves it near black: it's given a little more than it's due)
-      LP.uFlat.value.add(tmpC.copy(l.color).multiplyScalar(k * Math.max(0.42, tmpD.z)));
+      LP.uFlat.value.add(tmpC.copy(l.color).multiplyScalar(k * Math.max(0.3, tmpD.z)));
       // (the ramps' key light: the strongest there is)
       if (k <= best) continue;
       best = k;
@@ -1592,16 +1593,16 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
           // light through the blades: with the sun behind them they glow, most at the thin tips
-          #if NUM_DIR_LIGHTS > 0
+          #if NUM_SUN_LIGHTS > 0
           {
-            float through = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 3.0);
-            totalEmissiveRadiance += vGrass * directionalLights[0].color * through * (0.15 + 0.5 * vT) * 0.5;
+            float through = pow(max(dot(-normalize(vViewPosition), sunLights[0].direction), 0.0), 3.0);
+            totalEmissiveRadiance += vGrass * sunLights[0].color * through * (0.15 + 0.5 * vT) * 0.5;
           }
           #endif
           totalEmissiveRadiance += vGrass * vT * vT * 0.06;`,
         );
     };
-    mat.customProgramCacheKey = () => 'bbgrass6' + spacing;
+    mat.customProgramCacheKey = () => 'bbgrass7' + spacing;
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
     // (after everything else solid, the coarse layer first)
@@ -3084,7 +3085,8 @@ export function buildArena(): ArenaView {
       pd.update(t, padT);
     },
   };
-  view.setLook(curTime, curMap);
+  // (its first look is the game's to set: dressing it as the park here built the park for everyone, even with its
+  // files not here yet)
   // Chromebook mode: nothing in here ever moves (what flies, falls or sways is moved by its own shader), so
   // where everything is gets worked out when something is added, not a hundred times a frame
   if (lean) {

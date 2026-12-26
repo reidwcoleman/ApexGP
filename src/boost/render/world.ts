@@ -5,6 +5,7 @@ import type { MapId, MapLook, TimeLook } from './looks.ts';
 import { crossing, dolphins, GROUND_MIAMI, MIAMI_GLSL, rounds } from './miami.ts';
 import { bubbles, CAUSTIC_GLSL, GROUND_JUNGLE, GROUND_REEF, GROUND_SAKURA, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
 import { spirits, type Spirit } from './spirits.ts';
+import { loadRange } from './surround.ts';
 
 /**
  * The worlds round the pitch, modelled in Blender (blender/boostmaps.py, packed to public/boost/<map>.bin):
@@ -211,38 +212,79 @@ export function useFloor(id: MapId): void {
   }, () => {});
 }
 
-/** fetch the worlds and their textures (once, before the arena is built) */
-export async function loadWorlds(base: string): Promise<void> {
-  const lean = chromebook();
-  const tl = new THREE.TextureLoader();
-  const tex = async (n: 'leaves' | 'signs' | 'road', srgb: boolean, city = '') => {
-    const t = await tl.loadAsync(`${base}${n}${city}.webp`);
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+// (a world that won't load leaves its pitch under an empty sky rather than no game at all)
+const soft = (p: Promise<unknown>, what: string) => p.catch((e) => console.warn(`[boost] ${what} did not load`, e));
+const kept = new Map<string, Promise<unknown>>();
+const once = (k: string, f: () => Promise<unknown>) => {
+  let q = kept.get(k);
+  if (!q) kept.set(k, (q = soft(f(), k)));
+  return q;
+};
+const HERE = new Set<MapId>();
+export const worldHere = (id: MapId) => HERE.has(id);
+/** what an arena is made of: its files, by name */
+function filesOf(id: MapId): string[] {
+  const lean = chromebook(), city = id === 'miami' ? '_miami' : '';
+  const f = [`${id}${lean ? '_low' : ''}.bin`];
+  if (id !== 'reef') f.push(`leaves${city}.webp`);
+  if (id === 'tokyo' || id === 'miami') f.push(`signs${city}.webp`);
+  if (id === 'miami') f.push('road_miami.webp');
+  if (id === 'tokyo') f.push(`facades${lean ? '_s' : ''}.webp`);
+  if (id === 'park') f.push(...(lean ? ['range_low.bin', 'range_low.webp'] : ['range.bin', 'range.webp', 'range_n.webp']));
+  return f;
+}
+/** fetch an arena: its models and the pictures only it needs (each once). The game sets the look again when it's here */
+export async function fetchWorld(id: MapId): Promise<void> {
+  const lean = chromebook(), base = FLOOR_BASE;
+  const pic = (n: 'leaves' | 'signs' | 'road', city = '') => once(n + city, async () => {
+    const t = await new THREE.TextureLoader().loadAsync(`${base}${n}${city}.webp`);
+    t.colorSpace = n === 'road' ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     t.anisotropy = lean ? 1 : 4;
     (city ? TEX_MIAMI : TEX)[n] = t;
-  };
-  // (the turf, seamless: see blender/boostturf.py)
-  const turf = async () => {
-    const t = await tl.loadAsync(`${base}turf.webp`);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = lean ? 1 : 8;
-    FLOORS.set('park', t);
-    WORLD_U.uTurf.value = t;
-  };
-  FLOOR_BASE = base;
-  const map = async (m: MapId) => void FILES.set(m, await packed(`${base}${m}${lean ? '_low' : ''}.bin`));
-  // (a world that won't load leaves its pitch under an empty sky rather than no game at all)
-  const soft = (p: Promise<unknown>, what: string) => p.catch((e) => console.warn(`[boost] ${what} did not load`, e));
+  });
+  const city = id === 'miami' ? '_miami' : '';
   await Promise.all([
-    ...(['park', 'tokyo', 'miami', 'sakura', 'jungle', 'reef'] as MapId[]).map((m) => soft(map(m), m)),
-    soft(tex('leaves', true), 'leaves'),
-    soft(tex('signs', true), 'signs'),
-    soft(tex('road', false), 'road'),
-    soft(turf(), 'turf'),
-    soft(new THREE.ImageLoader().loadAsync(`${base}facades${lean ? '_s' : ''}.webp`).then((i) => facades(i, TEX)), 'facades'),
-    ...(['leaves', 'signs', 'road'] as const).map((n) => soft(tex(n, n !== 'road', '_miami'), n + '_miami')),
+    once(id, async () => void FILES.set(id, await packed(`${base}${id}${lean ? '_low' : ''}.bin`))),
+    id !== 'reef' && pic('leaves', city),
+    (id === 'tokyo' || id === 'miami') && pic('signs', city),
+    id === 'miami' && pic('road', city),
+    id === 'tokyo' && once('facades', async () => facades(await new THREE.ImageLoader().loadAsync(`${base}facades${lean ? '_s' : ''}.webp`), TEX)),
+    id === 'park' && once('the mountains', () => loadRange(base, lean)),
   ]);
-  if (TEX.road) WORLD_U.uRoad.value = TEX.road;
+  HERE.add(id);
+}
+/** the other arenas brought into the browser's own store while nothing much is happening, not unpacked: picking one is quick, and none costs anything until then */
+export function fetchRest(): void {
+  const list = (['tokyo', 'miami', 'sakura', 'jungle', 'reef', 'park'] as MapId[]).filter((m) => !HERE.has(m)).flatMap(filesOf);
+  const next = (): void => {
+    const f = list.shift();
+    if (f) void fetch(FLOOR_BASE + f, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => 0).then(() => setTimeout(next, 250));
+  };
+  setTimeout(next, 4000);
+}
+
+/** the turf, the lettering, and the arenas wanted first (before the arena is built) */
+export async function loadWorlds(base: string, first: MapId[]): Promise<void> {
+  const lean = chromebook();
+  const tl = new THREE.TextureLoader();
+  FLOOR_BASE = base;
+  await Promise.all([
+    ...new Set(first)].map(fetchWorld).concat([
+    // (seamless: see blender/boostturf.py)
+    once('turf', async () => {
+      const t = await tl.loadAsync(`${base}turf.webp`);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = lean ? 1 : 8;
+      FLOORS.set('park', t);
+      WORLD_U.uTurf.value = t;
+    }) as Promise<void>,
+    once('road', async () => {
+      const t = await tl.loadAsync(`${base}road.webp`);
+      t.colorSpace = THREE.NoColorSpace;
+      t.anisotropy = lean ? 1 : 4;
+      TEX.road = WORLD_U.uRoad.value = t;
+    }) as Promise<void>,
+  ]));
 }
 
 // ------------------------------------------------------------------ the light out here
@@ -317,6 +359,11 @@ vec4 hazeAt(vec3 w, float k){
   return vec4(fc * f, 1.0 - f);
 }
 #endif
+/** leaves in the sun are a deep green, not lime (blossom, stone and paint are left as they are) */
+vec3 leafy(vec3 c, float k){
+  float y = clamp((min(c.r, c.g) - c.b) / max(c.g, 1e-3), 0.0, 1.0) * step(c.r, c.g * 1.02) * smoothstep(0.02, 0.09, c.g);
+  return c * mix(vec3(1.0), vec3(0.42, 0.63, 0.85), y * k);
+}
 float hv(float n){ return fract(sin(n * 91.345) * 47453.5453); }
 void main(){
   // (colours come as square roots, to keep the dark ones apart in eight bits)
@@ -390,14 +437,14 @@ void main(){
   vF = hazeAt(vW, W_AIR);
   #ifdef W_FLAT
   if (kind < 0.5)
-  vL = mix(vCol.rgb, vec3(0.74, 0.78, 0.84), uSnow * smoothstep(0.35, 0.75, vN.y)) * lightAt(vW, vN, mix(0.7, 1.0, smoothstep(0.0, 1.6, vW.y + 0.35)));
+  vL = mix(leafy(vCol.rgb, 0.85), vec3(0.74, 0.78, 0.84), uSnow * smoothstep(0.35, 0.75, vN.y)) * lightAt(vW, vN, mix(0.7, 1.0, smoothstep(0.0, 1.6, vW.y + 0.35)));
   else if (kind > 1.5) {
     if (kind < 2.5) {
       vL = mix(vec3(0.62, 0.66, 0.7), vec3(6.8, 6.8, 6.4), clamp(uFlood * 4.0, 0.0, 1.0));
       vF = vec4(0.0, 0.0, 0.0, 1.0);
     } else if (kind < 3.5) vL = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(vW.x * 0.03 + 1.0) * 0.6 + vN.x * 0.7 + vN.z * 0.4)) * 2.8;
     else if (kind < 6.5) vF = kind > 4.5 && kind < 5.5 ? vec4(0.0, 0.0, 0.0, 1.0) : hazeAt(vW, 0.6);
-    else if (kind < 7.5) vL = vCol.rgb * lightAt(vW, vN, mix(0.45, 1.0, smoothstep(0.0, 1.0, vW.y)));
+    else if (kind < 7.5) vL = leafy(vCol.rgb, 0.8) * lightAt(vW, vN, mix(0.45, 1.0, smoothstep(0.0, 1.0, vW.y)));
     else vL = lightAt(vW, vN, 1.0) * (kind > 8.5 && kind < 9.5 ? vCol.rgb * (0.5 + 1.1 * vCol.a) : vec3(1.0));
   } else {
     vF = hazeAt(vW, 0.5);
@@ -416,12 +463,13 @@ void main(){
     float s = max(dot(v, uSunDir), 0.0);
     vec3 tp = vec3(0.0, 13.0, 0.0) - vW;
     float d = length(tp), q = d / 58.0;
-    vL = uSunCol * wrap * mix(0.35, 1.15, ao) + mix(uGnd, uSky, 0.55 + 0.45 * vN.y) * ao + vec3(1.15, 1.1, 0.5) * uSunCol * s * s * s * 0.8 * ao
+    vL = uSunCol * wrap * mix(0.35, 1.15, ao) + mix(uGnd, uSky, 0.55 + 0.45 * vN.y) * ao + vec3(1.1, 1.1, 0.6) * uSunCol * s * s * s * 0.5 * ao
       + vec3(1.0, 0.96, 0.86) * uFlood * (0.3 + 0.7 * max(dot(vN, tp / d), 0.0)) / (1.0 + q * q * q) * ao
       + uNeon * (vec3(1.0, 0.42, 0.72) * (1.5 - 0.5 * vN.y) * 0.75 + vec3(0.2, 0.16, 0.3)) * mix(0.45, 1.0, ao);
     float sn = uSnow * smoothstep(0.1, 0.6, vN.y) * 0.85;
     vec3 white = vec3(0.7, 0.74, 0.8) * vL;
-    vL *= vCol.rgb * 1.75 * mix(vec3(0.86, 0.95, 0.85), vec3(1.14, 1.04, 0.9), r);
+    vL *= vCol.rgb * 1.5 * mix(vec3(0.8, 0.95, 0.9), vec3(1.04, 1.0, 0.9), r);
+    vL *= leafy(vCol.rgb, 1.0) / max(vCol.rgb, vec3(1e-3));
     vCol = vec4(white, sn);
   }
   #endif
@@ -450,6 +498,11 @@ const vec3 CYAN = vec3(0.08, 0.62, 1.0);
 const vec3 MAGE = vec3(1.0, 0.1, 0.52);
 const vec3 TBLUE = vec3(0.012, 0.15, 1.0);
 const vec3 TORNG = vec3(1.0, 0.17, 0.008);
+/** leaves in the sun are a deep green, not lime (blossom, stone and paint are left as they are) */
+vec3 leafy(vec3 c, float k){
+  float y = clamp((min(c.r, c.g) - c.b) / max(c.g, 1e-3), 0.0, 1.0) * step(c.r, c.g * 1.02) * smoothstep(0.02, 0.09, c.g);
+  return c * mix(vec3(1.0), vec3(0.42, 0.63, 0.85), y * k);
+}
 /** a matt surface with a gloss on it, in the light of the hour */
 vec3 lit(vec3 alb, vec3 n, float gloss, float ao){
   float ndl = max(dot(n, uSunDir), 0.0);
@@ -524,7 +577,7 @@ const FRAG: Record<string, string> = {
     clearView();
     vec3 n = normalize(vN);
     float ao = mix(0.62, 1.0, smoothstep(0.0, 1.6, vW.y + 0.35));
-    vec3 alb = snowOn(vCol.rgb * stoneAt(vCol.a, vW, n), n);
+    vec3 alb = snowOn(leafy(vCol.rgb, 0.85) * stoneAt(vCol.a, vW, n), n);
     vec3 c = lit(alb, n, vCol.a, ao);
     // (under the sea, the light from the surface wandering over everything)
     if (uSea > 0.5) c += alb * uSunCol * bbCaustic(vW.xz + vW.y * 0.6, uT) * (0.35 + 0.65 * max(n.y, 0.0)) * 1.1;
@@ -549,7 +602,7 @@ const FRAG: Record<string, string> = {
     vec4 t = textureGrad(uLeaves, vec2(0.5, 0.0) + (0.02 + 0.96 * fract(q)) * 0.5, dFdx(q) * 0.5, dFdy(q) * 0.5);
     float k = t.a * dot(t.rgb, vec3(0.4, 0.5, 0.1));
     n = normalize(n + (vec3(vn(q * 9.0), vn(q * 9.0 + 7.0), vn(q * 9.0 + 3.0)) - 0.5) * 0.7);
-    vec3 alb = vCol.rgb * mix(0.35, 1.75, k) * mix(0.75, 1.15, vn(vW.xz * 0.6));
+    vec3 alb = leafy(vCol.rgb, 0.8) * mix(0.35, 1.75, k) * mix(0.75, 1.15, vn(vW.xz * 0.6));
     vec3 c = lit(snowOn(alb, normalize(vN)), n, 0.03, mix(0.45, 1.0, smoothstep(0.0, 1.0, vW.y)));
     OUT(air(c, 1.0))`,
   leaf: /* glsl */ `
@@ -559,7 +612,8 @@ const FRAG: Record<string, string> = {
     if (t.a * (1.0 + lod * 0.28) < 0.42) discard;
     vec3 n = normalize(vN);
     float r = h1(vId + 1.0);
-    vec3 alb = vCol.rgb * t.rgb * 1.75 * mix(vec3(0.86, 0.95, 0.85), vec3(1.14, 1.04, 0.9), r);
+    vec3 alb = vCol.rgb * t.rgb * 1.5 * mix(vec3(0.8, 0.95, 0.9), vec3(1.04, 1.0, 0.9), r);
+    alb = leafy(alb, 1.0);
     float ao = vCol.a;
     alb = mix(alb, vec3(0.7, 0.74, 0.8), uSnow * smoothstep(0.1, 0.6, n.y) * 0.85);
     vec3 v = normalize(vW - cameraPosition);
@@ -567,7 +621,7 @@ const FRAG: Record<string, string> = {
     float ndl = dot(n, uSunDir);
     float wrap = clamp(ndl * 0.65 + 0.35, 0.0, 1.0);
     vec3 c = alb * (uSunCol * wrap * mix(0.35, 1.15, ao) + mix(uGnd, uSky, 0.55 + 0.45 * n.y) * ao);
-    c += alb * vec3(1.15, 1.1, 0.5) * uSunCol * pow(max(dot(v, uSunDir), 0.0), 3.0) * 0.8 * ao;
+    c += alb * vec3(1.1, 1.1, 0.6) * uSunCol * pow(max(dot(v, uSunDir), 0.0), 3.0) * 0.5 * ao;
     vec3 tp = vec3(0.0, 13.0, 0.0) - vW; float d = length(tp);
     c += alb * vec3(1.0, 0.96, 0.86) * uFlood * (0.3 + 0.7 * max(dot(n, tp / d), 0.0)) / (1.0 + pow(d / 58.0, 3.0)) * ao;
     // (blossom under the city's lamps: lit from below, glowing a little of its own)

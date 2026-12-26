@@ -5,10 +5,11 @@ import { chromebook } from '../core/chromebook';
 import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, leanLight, TRACK_U, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
-import { WORLD_U } from './render/world.ts';
+import { WORLD_U, fetchWorld, worldHere } from './render/world.ts';
 import { Wear } from './render/wear.ts';
 import { Tracks } from './render/tracks.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
+import { fetchSky } from './render/skies.ts';
 import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, weatherIn, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
@@ -322,12 +323,20 @@ export class Game {
 
   /** the arena and the time of day (the stage's light and the arena's dressing together) */
   setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherPick | string): void {
+    this.lookArgs = [map, time, weather];
     const m0 = MAPS[asMap(map)];
     const pick = asPick(weather);
     const wx = weatherIn(m0, pick === 'random' ? this.rolled : pick);
     const m = mapFor(m0, wx);
     const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
+    // (an arena not fetched yet: the one that's up stays till it comes, a moment)
+    if (!worldHere(m0.id) && this.dressed) {
+      const args = this.lookArgs;
+      void fetchWorld(m0.id).then(() => this.lookArgs === args && this.setLook(map, time, weather));
+      return;
+    }
+    this.dressed = true;
     // (the cities' floor is hard: a hit sends no ripple through it)
     this.fx.grass = !m0.city;
     this.lookKey = m.id + t.id + wx;
@@ -373,6 +382,9 @@ export class Game {
   private reflect: THREE.Texture | null = null;
   private warmed = false;
   private lookKey = '';
+  /** some arena is up */
+  private dressed = false;
+  private lookArgs: [string | undefined, string | undefined, string | undefined] = [undefined, undefined, undefined];
   private lastReset: number[] = Array(8).fill(-9);
 
   /** build cars for a roster */
@@ -1847,6 +1859,7 @@ export class Game {
         break;
       }
       case 'save':
+        if (playing) this.audio.cheer('save');
         if (playing) this.news(`Save! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'award':
@@ -1858,6 +1871,7 @@ export class Game {
         }
         break;
       case 'shot':
+        if (playing) this.audio.cheer('shot');
         if (playing) this.news(`Shot on goal · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'overtime':
@@ -2755,10 +2769,26 @@ export class Game {
   // ------------------------------------------------------------------ boot helpers
   /** compile every shader up front so the first boost / goal doesn't hitch */
   async warm(): Promise<void> {
-    // what the menu shows compiles on the GPU's own threads
-    await this.stage.compile(this.stage.scene);
+    // (the sky over the first arena, asked for when its look was set: worth a moment's wait)
+    const again = () => {
+      this.lookKey = '';
+      this.setLook(...(this.lookArgs as Parameters<Game['setLook']>));
+    };
+    const sky = this.stage.look.sky;
+    if (sky) {
+      await Promise.race([fetchSky(sky.id), new Promise((ok) => setTimeout(ok, 1500))]);
+      again();
+    }
+    this.stage.onSky = again;
+    // what the menu shows compiles on the GPU's own threads. In Chromebook mode what the cars mirror doesn't need
+    // the arena drawn first, so it goes on them before that: put on after, every paint was compiled twice over
     this.warmed = true;
-    this.capture();
+    if (this.stage.lean) {
+      this.capture();
+      this.stage.leanNow();
+    }
+    await this.stage.compile(this.stage.scene);
+    if (!this.stage.lean) this.capture();
     this.stage.render(0.016);
     this.stage.expectLit = true;
     // everything else (explosions, sparks, the other paints) compiles behind the menu, on throwaway
