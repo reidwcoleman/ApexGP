@@ -56,6 +56,8 @@ def square(k):
     lab('sidewalk', polys(unary_union([band, sw, fronts.difference(I['isles'])])).buffer(.5, join_style='mitre').buffer(-.5, join_style='mitre').simplify(.2), 1.5); lab('paver', I['paver'].simplify(.05)); lab('path', I['other'].simplify(.06))
     r0, c0 = int(big.bounds[1] - photo.Z0), int(big.bounds[0] - photo.X0); r1, c1 = r0 + int(CH + 48), c0 + int(CH + 48); a, b = max(r0, 0), max(c0, 0); veg = raster_polys(VEG[a:max(r1, 0), b:max(c1, 0)], b + photo.X0, a + photo.Z0, 1., 1.2, 24) if r1 > 0 and c1 > 0 else Polygon()
     lab('sand', I['sand'].difference(veg)); inland = polys(veg.union(I['grass']).union(polys(I['park'].difference(I['sand'])))); lab('ballast', I['ballast']); lab('grass', coarse(inland), 4); lab('dirt', I['dirt'], 20)
+    # what is left between the pavement along the kerb and the pavement along the house fronts is pavement too, not a strip of something else in its middle
+    bare = polys(rest.difference(I['blds'].buffer(.05, join_style='mitre'))); slit = polys(bare.difference(polys(bare.buffer(-2.7, join_style='mitre').buffer(2.8, join_style='mitre')))).intersection(road.buffer(11, quad_segs=3)).intersection(DENSE); lab('sidewalk', slit, .3, 0)
     # the villas stand on paved terraces in lawns, the hotels of Ocean Drive on paved forecourts: no bare concrete there
     lab('paver', unary_union([I['isles'].intersection(unary_union([I['blds'].buffer(2.6, join_style='mitre'), I['pools'].buffer(1.7, join_style='mitre')])), I['front']]), 1.5); lab('grass', I['isles'], 1.5, .05); out.append(('concrete', rest)); return out
 def main():

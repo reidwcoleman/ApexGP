@@ -8,3 +8,8 @@
 * **`tidy.py`** after `build.py`: takes photographed neck chains out of colour, relief, gloss and masks. `rebuild.sh` runs it.
 * **Bare torso** (`Sports_Male_01`) only fits its own shorts: others leave a gap at the belly.
 * **Weights in the shader must add up to exactly 1**: positions are up to 100 m from the drawing origin, so .001 too much is 10 cm. That was the floating waistband.
+* **Mended garments** (`build.py`): `mendback` closes the back of `Female_Adult_08`'s T-shirt (no cloth there under her long hair), `SHADE` takes photographed hair shadow off two shirts. New avatar with long hair: look at its top from behind with a short-haired head: `?only=people&yard=pieces&k=top&sex=f&clip=sit,kneel&yaw=2.8` (also `k=feet&alone&own`, `k=skirt`).
+* **Ankles** (`pack.mjs ankle`): shoes get a dark inside, bare legs go five centimetres on into the shoe. Without them the pavement shows between the two as a pale ring.
+* **Levels of detail** (`pack.mjs thin`): never `simplifySloppy` on clothes (holes from ten metres on); inner faces are thinned apart from the outside.
+* **Coloured lamps**: `material.tameNode` (`gfx/light.ts`) pulls neon toward warm street light on skin and hair, least at the edge of a face.
+* **Short hair**: `comb` in `material.ts` = strands from the crown down; only some hairs shine, and plain gloss is off for hair (`matt`).

@@ -25,16 +25,21 @@ type Leafy = THREE.MeshStandardNodeMaterial & { thinNode: N; sunAt?: N };
 const sheen = (m: THREE.MeshStandardNodeMaterial, f0: N) => { (m as any).setupSpecular = () => { const c = vec3(1).mul(f0); specularColor.assign(c); specularColorBlended.assign(c); specularF90.assign(float(f0).mul(9)); }; };
 /** a level of a tree goes over into the next within this share of its distance, on either side */ export const TREE_SOFT = .055;
 
-/** where a plant's vertex is at a moment: grown, leaning, in the wind */
-const sway = (time: N): N => {
-  const tf = aW.x, W = U.wind as N, ws = length(W).mul(.35).add(.35), wd = W.div(length(W).add(.01)), ph = iC.x.mul(6.283).add(iA.x.mul(.21)).add(iA.z.mul(.17)); let p: N = positionLocal.add(vec3(0, iC.w.mul(tf), 0)).mul(iA.w); p = turn(p, iQ);
+/** how wide one dot of the picture is a metre away (sys/props.ts) */ export const dotWide = uniform(.0019) as any;
+/** palms: half the width of a leaflet of this level */ const halfWide = uniform(0).onObjectUpdate(({ object }: any) => object.userData.half ?? 0) as N;
+/** a palm leaflet's corner (aW.x holds the way across it, see lib.ts) */ const isBlade = aC.w.lessThan(.002).and(aUv.y.lessThan(.031)).and(aW.x.greaterThan(.002)).and(aW.x.lessThan(.997)) as N;
+/** where a plant's vertex is at a moment: grown, leaning, in the wind. `wide`: palm leaflets are drawn at least two and a half dots wide (one dot was not enough: at speed the bright sky between them still washed the crown out) */
+const sway = (time: N, wide = false): N => {
+  const tf = select(isBlade, 1, aW.x) as N, W = U.wind as N, ws = length(W).mul(.35).add(.35), wd = W.div(length(W).add(.01)), ph = iC.x.mul(6.283).add(iA.x.mul(.21)).add(iA.z.mul(.17)); let p: N = positionLocal.add(vec3(0, iC.w.mul(tf), 0)).mul(iA.w);
+  if (wide) { const n = normalize(aN.xyz), a = aW.x.mul(255).sub(1).div(252).sub(.5).mul(6.28318), t1 = normalize(select(abs(n.y).greaterThan(.9), vec3(0, n.z, n.y.negate()), vec3(n.z.negate(), 0, n.x))), side = mod(aUv.y.mul(2048).sub(2), 20), s = step(13, side).sub(step(side, 5)), far = length(iA.xyz.add(vec3(0, positionLocal.y, 0)).sub(U.eye)), more = max(0, far.mul(dotWide).mul(1.25).sub(halfWide.mul(iA.w))); p = p.add(select(isBlade, t1.mul(cos(a)).add(cross(n, t1).mul(sin(a))).mul(s.mul(more)), vec3(0))); }
+  p = turn(p, iQ);
   const curve = pow(tf, float(1.7)), gust = sin(time.mul(.41).add(iA.x.mul(.021)).sub(iA.z.mul(.027))).mul(.45).add(.75).mul(ws), a = aW.y.mul(iA.w), fp = aW.z.mul(6.283).add(ph);
   const slow = sin(time.mul(1.05).add(ph)).mul(.5).add(.7), bob = sin(time.mul(1.9).add(fp)), side = sin(time.mul(1.37).add(fp.mul(1.7))), shiver = sin(time.mul(6.2).add(fp.mul(5)).add(positionLocal.y.mul(9)).add(positionLocal.x.mul(7)));
   const push = curve.mul(iA.w).mul(.13).mul(gust).mul(slow).add(a.mul(.14).mul(gust).mul(side.mul(.45).add(.7)));
   return p.add(vec3(wd.x.mul(push).add(cos(iC.z).mul(iC.y).mul(curve)), bob.mul(a).mul(.10).mul(gust).add(shiver.mul(aW.w).mul(.009).mul(gust)), wd.y.mul(push).add(sin(iC.z).mul(iC.y).mul(curve))).add(vec3(wd.y.negate(), 0, wd.x).mul(shiver.mul(aW.w).mul(.008).mul(gust)))).add(iA.xyz);
 };
 // the wind's own motion is told to the history only for the nearest level; further off it is less than a dot a frame
-const plantPlace = Fn((_: any, b: any) => { const p = sway(clockNow).toVar(); if (b.needsPreviousData()) { const q = vec3(p).toVar(); If(band.x.lessThan(40), () => { q.assign(sway(clockWas)); }); positionPrevious.assign(q); } return p; });
+const plantPlace = Fn((_: any, b: any) => { const p = sway(clockNow, true).toVar(); if (b.needsPreviousData()) { const q = vec3(p).toVar(); If(band.x.lessThan(40), () => { q.assign(sway(clockWas, true)); }); positionPrevious.assign(q); } return p; });
 const turned = () => varying(turn(aN.xyz.mul(2).sub(0).mul(.5), iQ)) as N;
 
 /** `solid`: nothing is cut out or faded, so the graphics card may skip what is hidden (much faster): for plants made of real blades, away from the edges of their level */

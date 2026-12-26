@@ -1,6 +1,7 @@
 # Props and plants
 `src/biscayne/sys/props.ts`, `src/biscayne/props/*`, `tools/biscayne/blender/props/*`, `public/biscayne/props/*`.
 * **Levels of a tree**: 0 (to 14 m) cards of 1.4 m with true-size leaves from `leaf2` (1024 dots a card); 1 (to 32 m) and 2 (to 58 m) larger cards of `leaf1` that carry *more, smaller* leaves, so a leaf keeps its size; then a picture from six sides (`far.webp`, 256 x 256 dots a side, shade baked in). Palms are real blades in all three levels (nothing cut out = much cheaper), picture from 100 m.
+* **Palm leaflets keep a width** (`across` in lib.ts, `wide` in mats.ts `sway`): drawn at least 2.5 dots wide, whatever the distance (costs nothing). As narrow as they are, they fell below one dot from 17 m on and at speed the bright sky washed the crown out into pale grain. aW.x of a leaflet is the way across it, not its height. `?thin=1` shows the old way.
 * **Cards are trimmed** to the leaves (`trees.py trim`): clear corners cost as much as leaves. A crown is built of separate masses (`crown_masses`), its heart is darkened (`dark`).
 * **Vertex number `aC.w`** (layer): 0 palm blades, 1 far twigs and garden plants, 2..7 trunks, 8 near twigs, 9 date palm trunk.
 * **Edges of leaves** (`mats.ts cover`): half covered is where a leaf ends, at every level of the picture (the share stays the same by itself, measured down to 32 dots); only a little noise. Smaller levels of the pictures hold black where they are clear: divide the colour by the alpha there. Cards seen from their edge lose whole leaves, not dots.

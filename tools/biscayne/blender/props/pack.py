@@ -45,7 +45,12 @@ def bark():
     lay('palm_tree_bark', lambda c: soft(grey(c, .55), 14, .72) * 1.08 + .02, bump=.35)                             # 3 royal: smooth pale concrete grey
     lay('palm_bark', lambda c: grey(c, .72) * np.array([1.62, 1.56, 1.47]), bump=1.3)                                # 4 boots and fibre
     lay('jolcham_oak_bark_01', lambda c: grey(c, .45) * np.array([1.5, 1.42, 1.38]))                                 # 5 oak
-    lay('japanese_zelkova_bark', lambda c: grey(c, .5) * np.array([.86, .70, .60]), bump=.8)                                  # 6 gumbo limbo: the peeling red 'tourist tree'
+    def gumbo(c):
+        """6 gumbo limbo, the 'tourist tree': smooth grey-green skin; thin coppery paper peels off it in places only (about a quarter), with pale ragged rims"""
+        r = np.random.default_rng(12); no = lambda sy, sx: (lambda n: n / n.std())(nd.gaussian_filter(r.normal(size=(H, W)), (sy, sx), mode='wrap')); l = c.mean(2); d = np.clip(l / nd.gaussian_filter(l, 60, mode='wrap'), .55, 1.7)[..., None]
+        skin = np.array([.50, .475, .40]) * (1 + .07 * no(50, 30) + .03 * no(3, 3))[..., None] + np.array([-.004, .004, -.007]) * no(34, 22)[..., None]; k = no(110, 24) * .72 + no(26, 7) * .5 + no(5, 3) * .2 - .72; peel = (np.clip(k / .55, 0, 1) ** .7)[..., None]; rim = np.exp(-((k - .04) / .07) ** 2)[..., None]
+        cop = np.array([.53, .375, .28]) * (1 + .10 * no(9, 20) + .05 * no(2, 6))[..., None]; o = skin + (cop - skin) * peel * .8; o = o + (np.array([.66, .57, .46]) - o) * rim * .28; return o * d ** .8
+    lay('japanese_zelkova_bark', gumbo, bump=.8)
     lay('japanese_zelkova_bark', lambda c: soft(grey(c, .75), 5, .45) * np.array([1.0, .98, .93]), bump=.6)          # 7 fig: smooth grey
     c, q = diamonds(W, H); ims.append(c); ns.append(q)                                                               # 8 (code 9) date palm: the pruned diamonds
     Image.fromarray((np.hstack(ims) * 255).astype(np.uint8)).save(OUT + '/bark.webp', quality=78, method=6); Image.fromarray((np.hstack(ns) * 255).astype(np.uint8)).resize((W * len(ns) // 2, H // 2), Image.LANCZOS).save(OUT + '/barkn.webp', quality=82, method=6); [Image.fromarray((q * 255).astype(np.uint8)).save(f'{B}/bark_{i}.png') for i, q in enumerate(ims)]; print('bark', os.path.getsize(OUT + '/bark.webp') // 1024, os.path.getsize(OUT + '/barkn.webp') // 1024, 'KB')

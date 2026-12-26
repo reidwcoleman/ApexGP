@@ -85,6 +85,53 @@ def skinmodel(L, seed):
     x = L[seed]; m = np.median(x, 0); k = np.linalg.norm((x - m) / [18, 7, 8], axis=1) < 1.3; x = x[k]; return x.mean(0), np.maximum(x.std(0), [7, 2.4, 2.8])
 # ---- prints that must go (rectangle u0 v0 u1 v1, where to borrow the weave from), and cloth made neutral so that it takes any dye
 CLEAN = {'Male_Adult_16': [((.415, .515, .585, .750), (0, -.40))], 'Male_Adult_09': [((.425, .530, .592, .680), (0, -.42)), ((.530, .775, .625, .842), (-.12, 0)), ((.075, .720, .140, .848), (0, -.13))], 'Female_Adult_08': [((.425, .475, .575, .620), (0, .13)), ((.515, .815, .540, .852), (.03, 0))], 'Sports_Male_01': [((.090, .0445, .196, .1395), 'flat'), ((.804, .0445, .910, .1395), 'flat')]}
+# the shade of long hair that was photographed on the back of a shirt: gone, the next head may have none (rectangle u0 v0 u1 v1)
+SHADE = {'Female_Adult_08': (.375, .255, .625, .392), 'Sports_Female_02': (.42, .20, .58, .279)}
+def unshade(n, c):
+    u0, v0, u1, v1 = SHADE[n]; z = c.shape[0]; S = (slice(int(v0 * z), int(v1 * z)), slice(int(u0 * z), int(u1 * z))); l = srgb2lin(c[S]); g = l @ np.array([.2126, .7152, .0722], np.float32); f = nd.gaussian_filter(g, 1.6); ref = np.percentile(f, 80); f = np.maximum(f, ref * .1); k = np.clip(ref * .93 / f, 1, 9); k = nd.gaussian_filter(k, .8); fine = g / f; fine = 1 + (fine - 1) / np.sqrt(k); l = l * (k * fine * f / np.maximum(g, 1e-4))[..., None]; c = c.copy(); e = np.where(l <= .0031308, l * 12.92, 1.055 * np.maximum(l, 1e-6) ** (1 / 2.4) - .055); w = np.minimum(1, np.minimum(np.arange(l.shape[1]), np.arange(l.shape[1])[::-1]) / 12)[None, :, None]; c[S] = np.clip(c[S] * (1 - w) + e * w, 0, 1); return c
+def mendback(n, s):
+    """the T-shirt had no back below the neck: it was hidden under long hair, and with any other head one looked into the body. The gap is closed: cloth up to a neckline, the nape above it (the shape of the bare body gives the round)"""
+    f = f'{PC}/{n}_top.binz'; a, m = bx.read(f); pos, uv, cut_, tex = a['pos'].reshape(-1, 3), a['uv'].reshape(-1, 2), a['cut'], a['tex']; b = bx.read(f'{PC}/Sports_Female_01_top.binz')[0]; t = b['idx'].reshape(-1, 3); t = t[b['tex'][t[:, 0]] != 2]; g = np.array([(i, j, 14 - i - j) for i in range(15) for j in range(15 - i)]) / 14; q = (b['pos'].reshape(-1, 3)[t][:, None] * g[None, :, :, None]).sum(2).reshape(-1, 3); q = q[(q[:, 2] < -.07) & (abs(q[:, 0]) < .1) & (q[:, 1] > 1.39)]
+    def back(x, y): k = (abs(q[:, 0] - x) < .006) & (abs(q[:, 1] - y) < .004); return np.percentile(q[k, 2], 12) if k.any() else -.12
+    used = np.unique(a['idx']); near = lambda p, tx: used[tex[used] == tx][np.linalg.norm(pos[used[tex[used] == tx]] - p, axis=1).argmin()]
+    out = {k: [v] for k, v in a.items()}; O = len(pos); tri = []
+    def sheet(rows, tx, puff, nx):
+        nonlocal O
+        G, U, Cc, I, Wg, N0 = [], [], [], [], [], []
+        for y, right in rows:  # the edge corner on +x of every row (its twin on -x mirrors it)
+            i = near([right[0], y, right[1]], tx); j = near([-right[0], y, right[1]], tx); P, Q = pos[i], pos[j]
+            M_ = pos[near([0, 1.411, -.142], 0)] if tx == 0 and y == rows[0][0] else None  # (the edge below has a corner in the middle: the new cloth must share it, or a slit opens when the back bends)
+            for k in range(nx + 1):
+                h = k / nx; p = P * (1 - h) + Q * h if M_ is None else (P * (1 - 2 * h) + M_ * 2 * h if h < .5 else M_ * (2 - 2 * h) + Q * (2 * h - 1)); e = min(h, 1 - h) * 2; z = back(p[0], p[1]) - puff; e = e ** .5 if y > rows[0][0] + 1e-6 else 0; p = p.copy(); p[2] = p[2] * (1 - e) + min(z, p[2]) * e; G.append(p); u = uv[i] * (1 - h) + uv[j] * h
+                if tx == 1: u = np.array([uv[i][0] - .055 * min(1, h * 2) if h < .5 else uv[j][0] + .055 * min(1, (1 - h) * 2), u[1]])
+                U.append(u); Cc.append(cut_[i] * (1 - h) + cut_[j] * h); I.append(i if h < .5 else j)
+        G = np.array(G); nr = len(rows); T = []
+        for r in range(nr - 1):
+            for k in range(nx): p0 = r * (nx + 1) + k; T += [(p0, p0 + 1, p0 + nx + 2), (p0, p0 + nx + 2, p0 + nx + 1)]
+        T = np.array(T); fn = np.cross(G[T[:, 1]] - G[T[:, 0]], G[T[:, 2]] - G[T[:, 0]]);
+        if fn[:, 2].sum() > 0: T = T[:, ::-1]; fn = -fn
+        N = np.zeros_like(G)
+        for c in range(3): np.add.at(N, T[:, c], fn)
+        N /= np.maximum(np.linalg.norm(N, axis=1), 1e-9)[:, None]; ed = np.array([k in (0, nx) for _ in rows for k in range(nx + 1)]); I = np.array(I); N[ed] = a['nrm'].reshape(-1, 3)[I[ed]]
+        # weights: a mixture of both edges
+        si, sw = [], []
+        for r in range(nr):
+            i, j = I[r * (nx + 1)], I[r * (nx + 1) + nx]
+            for k in range(nx + 1):
+                h = k / nx; w = np.zeros(55); m_ = near([0, 1.411, -.142], 0) if tx == 0 and r == 0 else None
+                for q_, f_ in (((i, 1 - h), (j, h)) if m_ is None else ((i, max(0, 1 - 2 * h)), (m_, 1 - abs(1 - 2 * h)), (j, max(0, 2 * h - 1)))): np.add.at(w, a['si'].reshape(-1, 4)[q_], a['sw'].reshape(-1, 4)[q_] * f_)
+                o = np.argsort(-w)[:4]; ww = w[o] / w[o].sum(); si.append(np.where(ww > 0, o, 0)); sw.append(ww)
+        tan = np.c_[np.tile([-1., 0, 0], (len(G), 1)), np.ones(len(G))]; tan[:, :3] = np.where(np.sign(uv[I[0]][0] - uv[I[nx]][0]) * np.sign(G[0, 0]) > 0, 1, -1) * np.array([1., 0, 0]); new = dict(pos=G, nrm=N, tan=tan, uv=np.array(U), si=np.array(si), sw=np.array(sw), cut=np.clip(np.round(Cc), 0, 255), ao=np.array(a['ao'])[I], tex=np.full(len(G), tx))
+        if tx == 1: new['ao'] = np.maximum(new['ao'], 190)
+        for k, v in new.items(): out[k].append(np.asarray(v).astype(a[k].dtype).reshape((-1,) + a[k].shape[1:]))
+        tri.append(T + O); O += len(G)
+    mid = lambda p, r, h: (p[0] * (1 - h) + r[0] * h, tuple(np.array(p[1]) * (1 - h) + np.array(r[1]) * h))
+    sheet([(1.411, (.084, -.139)), (1.451, (.058, -.123)), (1.467, (.040, -.116))], 0, .006, 8)
+    sheet([(1.465, (.036, -.112)), (1.474, (.034, -.105)), (1.485, (.034, -.099)), (1.496, (.033, -.096))], 1, .0, 8)
+    T = np.concatenate(tri); inner = T[:len(tri[0])]  # (and the inside of the new cloth, a shade darker)
+    n0 = len(pos); k = O - n0; add = {kk: np.concatenate(v[1:]) for kk, v in out.items() if len(v) > 1}
+    for kk in add: out[kk] = np.concatenate([a[kk], add[kk], (-add[kk] if kk == 'nrm' else (add[kk] * .4).astype(a[kk].dtype) if kk == 'ao' else add[kk])])
+    out['idx'] = np.concatenate([a['idx'], T.ravel(), (inner[:, ::-1] + k).ravel()]).astype(np.uint32); bx.write(f, {k: (v if isinstance(v, np.ndarray) else v[0]) for k, v in out.items()}, m, 5); return len(T)
 NEUTRAL = {'Male_Adult_09', 'Male_Adult_11', 'Male_Adult_16', 'Sports_Male_04', 'Sports_Male_01'}
 def clean(n, *arrs):
     out = []
@@ -145,6 +192,7 @@ def build(n, C):
     if n in TOPS:
         c, nr, g, at, cov = tex('body', 'body')
         if n in CLEAN: c, nr, g = clean(n, c, nr, g)
+        if n in SHADE: c = unshade(n, c)
         lin = srgb2lin(c); L = lab(lin); hand = cov & (at[..., 4] > .8); sm2, ss2 = skinmodel(L, hand); d = np.sqrt((((L - sm2) / ss2 / [2.2, 1.6, 1.6]) ** 2).sum(-1)); sk = np.clip((2.6 - d) / 1.0, 0, 1); y, x = at[..., 1], abs(at[..., 0]); parts = SKINPARTS.get(n, {}); Lg, Ar = at[..., 3], at[..., 5]
         ok = at[..., 4] > .6  # hands always may be skin; the rest as the table says: 'arm': bare up to |x|, 'chest': skin above y, 'leg': [y0, y1] bare, 'foot', 'all'
         if parts.get('arm'): ok |= (Ar > .5) & (x > parts['arm'])
@@ -203,6 +251,7 @@ def build(n, C):
         # the inside of the collar: without it one looks through the shirt behind the neck and sees the street
         cb = pos[b].mean(1); rb = np.linalg.norm(np.cross(cb - c0, up), axis=1); Db = (cb - c0) @ up; bodysk = nd.map_coordinates(sk, [uv[:, 1] * TEX, uv[:, 0] * TEX], order=1, mode='nearest'); col_ = (Db > -.13) & (Db < .08) & (rb < .17) & (bodysk[b].mean(1) < .5); inn = cols.copy(); inn[:, 3:6] *= -1; inn[:, -1] *= .4
         put('top', np.r_[V2, cols, cols, cols, inn], np.r_[T2[Tp], idx[chest] + O + 2 * len(cols), b + O, k + O + len(cols), b[col_][:, ::-1] + O + 3 * len(cols)], np.r_[s2, D, D, D, D], np.r_[np.ones(O, bool), np.zeros(2 * len(cols), bool), np.ones(len(cols), bool), np.zeros(len(cols), bool)], np.r_[np.ones(O), np.zeros(len(cols)), np.full(len(cols), 2), np.ones(len(cols)), np.zeros(len(cols))]); z = np.zeros(len(cols), bool)
+        if n == 'Female_Adult_08': print('back of the shirt closed with', mendback(n, s), 'triangles')
         for nm in ('legs', 'feet'):
             if (piece == nm).any(): put(nm, cols, idx[piece == nm], D, z, np.zeros(len(cols)))
         if (piece == 'hat').any(): put('hat', cols, idx[piece == 'hat'], D, z, np.full(len(cols), 2))

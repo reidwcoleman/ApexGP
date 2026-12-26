@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, vec3, vec4, float, vec2, mat4, sampler, samplerComparison, texture, cubeTexture, positionWorld, normalWorld, normalView, cameraPosition, cameraWorldMatrix, cameraViewMatrix, positionViewDirection, roughness, specularColorBlended, diffuseContribution, screenCoordinate, velocity, output, mrt, clearcoat, clearcoatRoughness, clearcoatNormalView, property, packHalf2x16, positionView } from 'three/tsl';
+import { Fn, mix, vec3, vec4, float, vec2, mat4, sampler, samplerComparison, texture, cubeTexture, positionWorld, normalWorld, normalView, cameraPosition, cameraWorldMatrix, cameraViewMatrix, positionViewDirection, roughness, specularColorBlended, diffuseContribution, screenCoordinate, velocity, output, mrt, clearcoat, clearcoatRoughness, clearcoatNormalView, property, packHalf2x16, positionView } from 'three/tsl';
 import { W, K, E } from './core';
 import { LAMPS, LAMP_BUF } from './lamps';
 void packHalf2x16; void mat4; void positionView;
@@ -38,7 +38,7 @@ fn sunSeen($E, map: texture_depth_2d_array, cs: sampler_comparison, city: textur
   var far = 1.0; if (i >= 3) { let m = (*e)[E_MAP]; let uv = (P.xz + (N.xz * 5.0 + normalize(L.xz + 1e-4) * 4.0) - m.xy) * m.zw; if (all(uv > vec2f(0.0)) && all(uv < vec2f(1.0))) { let S = textureSampleLevel(city, cityS, uv, 1, 0.0).r; far = smoothstep(S - 2.0, S + 5.0, P.y + 1.0); } if (i >= 4) { return far; } }
   let noise = ign(px, (*e)[E_MISC].x) * 6.2831853; let size = 2.0 * info.z / info.x; let rz = q.z + (0.02 + info.x * 0.9) / info.y; let step = 1.0 / (2.0 * info.z);
   /* (the looks at the map are written out in fours, not in a loop: the chip then fetches them side by side instead of waiting for each) how far away is what stands in the way */
-  let R = min(info.z * 0.06, 1.6); let ro = vec2f(cos(noise), sin(noise)); let moon = (*e)[E_SUNTOA].w > 0.99; var soft = info.x * step; if (!moon) { let br = R * step; let b4 = vec4f(${spots(4).map((p) => `textureLoad(map, vec2i((q.xy + ${turned(p)} * br) * size), i, 0)`).join(', ')});
+  let R = min(info.z * 0.06, 1.6); let ro = vec2f(cos(noise), sin(noise)); let moon = (*e)[E_SUNTOA].w > 0.99; var soft = info.x * step; if (!moon) { let br = R * step; let b4 = vec4f(${spots(4).map((p, k) => `textureLoad(map, vec2i((q.xy${k ? ` + ${turned(p)} * br` : ''}) * size), i, 0)`).join(', ')}); /* (the first one looks straight at the sun: four thrown wide of it all went through the windows of a car now and then, and shaded gloves, vents and dashboard got white specks of full sun) */
   let hit = step4(rz, b4); let n = dot(hit, vec4f(1.0)); if (n < 0.5) { return select(1.0, mix(far, 1.0, fade), i == 3); }
   let gap = dot(hit, b4 - rz) / n * info.y; soft = clamp(gap * 0.0100, info.x * 0.75, R) * step; } /* (the moon's shade has one softness everywhere) */ let P8 = q.xy;
   var s = dot(vec4f(${spots(8).filter((_, k) => k % 2 === 1).map((p) => `textureSampleCompareLevel(map, cs, P8 + ${turned(p)} * soft, i, rz)`).join(', ')}), vec4f(0.25));
@@ -46,9 +46,9 @@ fn sunSeen($E, map: texture_depth_2d_array, cs: sampler_comparison, city: textur
   if (i == 3) { s = mix(far, s, fade); } return s; }
 /* the last hand's breadth, which no map resolves: march through last frame's distances toward the light (what moves by itself is marked there and left out: its shadow would trail behind) */
 fn contact($E, dep: texture_2d<f32>, P: vec3f, N: vec3f, px: vec2f, z: f32) -> f32 {
-  if (z > 60.0) { return 1.0; } let L = (*e)[E_LIGHT].xyz; let len = min(0.10 + z * 0.02, 0.7); let j = ign(px + 3.1, (*e)[E_MISC].x); let vp = emat(e, E_PVP); let a = vp * vec4f(P + N * (0.004 + z * 0.0012), 1.0); let b = vp * vec4f(L * len, 0.0); let res = (*e)[E_RES].xy; var o = 0.0; let g0 = 0.004 + z * 0.0016; let g1 = 0.06 + len * 0.55;
+  if (z > 60.0) { return 1.0; } let L = (*e)[E_LIGHT].xyz; let len = min(0.10 + z * 0.02, 0.7); let j = ign(px + 3.1, (*e)[E_MISC].x); let vp = emat(e, E_PVP); let a = vp * vec4f(P + N * (0.004 + z * 0.0012), 1.0); let b = vp * vec4f(L * len, 0.0); let res = (*e)[E_RES].xy; var o = 0.0; /* how much deeper the next dot of the same surface lies: ground seen flat shaded itself in rows of black dots from twenty metres on */ let foot = z / ((*e)[E_PROJ1].y * res.y * 0.5) / max(abs(dot(N, normalize((*e)[E_EYE].xyz - P))), 0.02); if (foot > 0.24) { return 1.0; } let g0 = 0.004 + z * 0.0016 + foot; let g1 = 0.06 + len * 0.55;
   ${[0, 1, 2].map((g) => `{ let t = pow((vec3f(${g * 3}.0, ${g * 3 + 1}.0, ${g * 3 + 2}.0) + j) / 9.0, vec3f(1.4)); let w = a.w + b.w * t; let u = ((a.x + b.x * t) / w * 0.5 + 0.5) * res.x; let v = (0.5 - (a.y + b.y * t) / w * 0.5) * res.y; let d = vec3f(${[0, 1, 2].map((q) => `textureLoad(dep, vec2i(vec2f(u[${q}], v[${q}])), 0).r`).join(', ')}); let gap = w - d; let h = select(vec3f(0.0), 1.0 - t * t * 0.7, (d > vec3f(0.0)) & (gap > vec3f(g0)) & (gap < vec3f(g1)) & (u > vec3f(0.0)) & (v > vec3f(0.0))); o = max(o, max(h.x, max(h.y, h.z))); }`).join('\n  ')}
-  return 1.0 - o * (1.0 - smoothstep(40.0, 60.0, z)); }
+  return 1.0 - o * (1.0 - smoothstep(40.0, 60.0, z)) * (1.0 - smoothstep(0.10, 0.24, foot)); }
 `);
 /** ?cut=contact,sun,screen,mirror,lamps,uncover leaves parts of the light out, to find what costs how much */
 /** everything but the lamps. out: 0 = sky and bounce on the surface (irradiance), w = sun; 1 = mirror light for the base, w = occlusion; 2 = mirror light for the clear coat */
@@ -56,8 +56,8 @@ const AMBIENT = (o: { full: boolean; taps: number; /** the last hand's breadth o
   var out = mat4x4f(); let pl = placeAt(e, city, cityS, P, N); let L = (*e)[E_LIGHT].xyz; let Lc = (*e)[E_LIGHTCOL].rgb; let nl = dot(N, L); let G = (*e)[E_GLOW].rgb;
   /* sun */
   var sun = 1.0; let m = (*e)[E_MAP]; let cl = (P.xz - (*e)[E_CLOUD].yz * 0.0 - m.xy) * m.zw; if (all(cl > vec2f(0.0)) && all(cl < vec2f(1.0))) { sun = textureSampleLevel(city, cityS, cl, 3, 0.0).r; }
-  let vz = dot(P - (*e)[E_EYE].xyz, (*e)[E_FORWARD].xyz);
-  if (${CUT.has('sun') ? 'false && ' : ''}(nl > -0.02 || thin > 0.0)) { sun *= sunSeen(e, sm, smC, city, cityS, PS, N, px, ${o.full ? `select(${o.taps}, ${Math.max(3, o.taps >> 1)}, thin > 0.5)` : o.taps}); ${o.full ? 'if (' + (CUT.has('contact') || !o.near ? 'false && ' : '') + 'sun > 0.01 && thin < 0.5 && (*e)[E_SUNTOA].w < 0.99) { sun *= contact(e, dep, P, N, px, vz); }' : ''} } else { sun = 0.0; }
+  let vz = dot(P - (*e)[E_EYE].xyz, (*e)[E_FORWARD].xyz); /* under street lamps the moon is one part in ten: there its shade is not looked up */ let moon = select(0.0, smoothstep(2.0, 5.0, lum(pl.lamps) / max(lum(Lc), 1e-6)), (*e)[E_SUNTOA].w > 0.99);
+  if (${CUT.has('sun') ? 'false && ' : ''}moon < 1.0 && (nl > -0.02 || thin > 0.0)) { sun *= sunSeen(e, sm, smC, city, cityS, PS, N, px, ${o.full ? `select(${o.taps}, ${Math.max(3, o.taps >> 1)}, thin > 0.5)` : o.taps}); ${o.full ? 'if (' + (CUT.has('contact') || !o.near ? 'false && ' : '') + 'sun > 0.01 && thin < 0.5 && (*e)[E_SUNTOA].w < 0.99) { sun *= contact(e, dep, P, N, px, vz); }' : ''} } else if (moon < 1.0) { sun = 0.0; } if (moon > 0.0) { sun = mix(sun, 0.3 * step(0.0, nl), moon); }
   /* sky, and light thrown back by the ground and the walls */
   let up = envIrr(atlas, atlasS, vec3f(0.0, 1.0, 0.0), 0.0); let sky = envIrr(atlas, atlasS, N, 0.0); let gE = Lc * max(L.y, 0.0) * pl.lit + up * pl.v + pl.lamps * 0.9; let warm = (*e)[E_BOUNCE].rgb; let gL = gE * warm; let wL = (Lc * mix(0.30, 0.62, (*e)[E_BOUNCE].w) * max(pl.lit, 0.45 * (*e)[E_BOUNCE].w) * sat(1.0 - L.y * 0.5) + up * pl.v * 0.42 + pl.lamps * 0.35) * vec3f(0.44, 0.41, 0.37);
   let down = 0.5 - 0.5 * N.y; let shut = 1.0 - pl.v; var irr = sky * mix(pl.v, 1.0, 0.04) + gL * down * mix(1.0, 0.75, sat(pl.h / 120.0)) + wL * shut * (0.55 + 0.45 * (1.0 - abs(N.y)));
@@ -83,7 +83,7 @@ const AMBIENT = (o: { full: boolean; taps: number; /** the last hand's breadth o
     ${o.full ? `let wl = select(wc, 1.0, r > 0.35 && wc > 0.97);` : ''}
     let soft = 0.05 + r * 0.55; var rad = vec3f(0.0); ${o.full ? 'if (wl < 1.0) {' : '{'} let sk = ${o.full ? 'envSome' : 'envAt'}(atlas, atlasS, normalize(vec3f(R.x, max(R.y, 0.015), R.z)), r, 0.0${o.full ? ', dice' : ''}).rgb; let wallL = wL / PI * (0.75 + 0.5 * sat(1.0 - R.y)) + G * 0.1; let gndL = gL / PI; let low = mix(gndL, wallL, smoothstep(-0.10 - r * 0.3, 0.02 + r * 0.3, R.y)); let hs2 = mix(sinH, sinH * 0.75, r);
     rad = mix(low, sk, smoothstep(hs2 - soft, hs2 + soft, hz + 0.03)); }
-    ${o.full ? `if (wl > 0.0) { let C = (*e)[E_CUBE].xyz; var t = 34.0; if (R.y < -0.02) { t = min(t, (P.y - (C.y - 1.1)) / -R.y); } let dir = normalize(P + R * max(t, 0.2) - C); var lo = envSome(atlas, atlasS, dir, max(r, 0.15), 1.0, dice).rgb; if (r < 0.15) { let sh = textureSampleLevel(cube, cubeS, vec3f(CUBEX dir.x, dir.yz), 0.0); let sskyd = normalize(vec3f(dir.x, max(dir.y, 0.015), dir.z)); lo = mix(sh.rgb + envLevel(atlas, atlasS, sskyd, 0, 0.0).rgb * (1.0 - sh.a), lo, r / 0.15); } rad = mix(rad, lo, wl); }
+    ${o.full ? `if (wl > 0.0) { let C = (*e)[E_CUBE].xyz; var t = 34.0; if (R.y < -0.02) { t = min(t, (P.y - (C.y - 1.1)) / -R.y); } let dir = normalize(P + R * max(t, 0.2) - C); var lo = envSome(atlas, atlasS, dir, max(r, 0.15), 1.0, dice).rgb; if (r < 0.15) { var sh = textureSampleLevel(cube, cubeS, vec3f(CUBEX dir.x, dir.yz), 1.0); /* a sign or a lamp is a handful of dots in this small picture: held back at night, or it stands as hard coloured specks on paint and puddles */ sh = vec4f(sh.rgb * min(1.0, mix(12.0, select(0.9, 1.6, cc > 0.05), (*e)[E_SUNTOA].w) / max(max(sh.r, max(sh.g, sh.b)), 1e-3)), sh.a); let sskyd = normalize(vec3f(dir.x, max(dir.y, 0.015), dir.z)); lo = mix(sh.rgb + envLevel(atlas, atlasS, sskyd, 0, 0.0).rgb * (1.0 - sh.a), lo, r / 0.15); } rad = mix(rad, lo, wl); }
     if ((k == 0 && cc < 0.05) || k == 1) { let a = srs.a * (1.0 - smoothstep(0.42, 0.6, r)); rad = mix(rad, srs.rgb, a); }` : ''}
     if (k == 0) { out[1] = vec4f(rad, ao); } else { out[2] = vec4f(rad, 0.0); } }
   out[0] = vec4f(irr, sun); return out; }`.replaceAll('CUBEX', '-'), [ENV_WGSL, CITY_WGSL, SHADOW_WGSL]);
@@ -97,7 +97,7 @@ let nodes: any = null;
 const makeNodes = (t: LightTex) => { const n: any = {}; for (const [k, v] of Object.entries(t)) n[k] = (v as any).isCubeTexture ? cubeTexture(v as any) : texture(v as any); n.cityS = sampler(n.city); n.atlasS = sampler(n.atlas); n.cubeS = sampler(n.cube); n.smC = samplerComparison(n.shadow); return n; };
 
 /** what a material may say about itself beyond three's own values (set these on the material): `thinNode` vec3 = colour of the sunlight that comes through (leaves, awnings, cloth, umbrellas); `skinNode` float 0..1 = light creeps around the edge of the shade, red first */
-export interface Extra { thinNode?: any; skinNode?: any; /** where in the world the sun's shadows are asked for this dot, if not where it lies (flat pictures of trees: they would cut themselves in half) */ sunAt?: any }
+export interface Extra { thinNode?: any; skinNode?: any; /** float 0..1: how far coloured lamps (neon) lose their colour here, toward a warm street light as bright: faces and hair stay faces */ tameNode?: any; /** where in the world the sun's shadows are asked for this dot, if not where it lies (flat pictures of trees: they would cut themselves in half) */ sunAt?: any }
 export class CityLights extends (THREE as any).LightsNode {
   static get type() { return 'CityLights'; }
   constructor(private mode: 'main' | 'cube', private fn: any) { super(); }
@@ -116,7 +116,8 @@ export class CityLights extends (THREE as any).LightsNode {
     if (skin) { const nl = N.dot(Lw), w = vec3(.32, .12, .06).mul(float(skin)); r.directDiffuse.addAssign(sunE.mul(diffuseContribution).mul(nl.add(w).div(w.add(1)).max(0).sub(nl.max(0)).max(0)).mul(1 / Math.PI)); }
     x.irradiance.addAssign(o.element(0).xyz.add(thin ? o.element(0).xyz.mul(vec3(thin)).mul(.35) : vec3(0))); x.radiance.addAssign(o.element(1).xyz); x.iblIrradiance.addAssign(vec3(0)); if (coat) lm.clearcoatRadiance.addAssign(o.element(2).xyz); if (main) x.ambientOcclusion.mulAssign(o.element(1).w.mul(.5).add(.5)); // (the diffuse part already has it; mirrors get half)
     if (CUT.has('lamps')) return; const l = LAMPS({ e: E, lp: LAMP_BUF, grid: nodes.grid, P: positionWorld, N, V, rough: thin ? (roughness as any).max(.55) : roughness, f0: specularColorBlended, Nc, rc, cc, wrap: skin ? float(skin).mul(.25) : float(0) }).toVar('lampSum');
-    r.directDiffuse.addAssign(l.element(0).xyz.mul(diffuseContribution).mul(1 / Math.PI)); r.directSpecular.addAssign(l.element(1).xyz); if (coat) lm.clearcoatSpecularDirect.addAssign(l.element(2).xyz);
+    const tame = (v: any, k: number) => { if (!mat.tameNode) return v; const a = vec3(v).toVar(), hi = a.r.max(a.g).max(a.b), lo = a.r.min(a.g).min(a.b), sat = hi.sub(lo).div(hi.max(1e-6)).smoothstep(.35, .75); return mix(a, vec3(1.13, .985, .76).mul(a.dot(vec3(.2126, .7152, .0722))), sat.mul(float(mat.tameNode)).mul(k)); };
+    r.directDiffuse.addAssign(tame(l.element(0).xyz, 1).mul(diffuseContribution).mul(1 / Math.PI)); r.directSpecular.addAssign(tame(l.element(1).xyz, .6)); if (coat) lm.clearcoatSpecularDirect.addAssign(l.element(2).xyz);
   }
 }
 export class CityLighting extends (THREE as any).Lighting {

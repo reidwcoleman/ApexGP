@@ -3,7 +3,7 @@ import sys, os, json, numpy as np
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..')); sys.path[:0] = [ROOT + '/tools/biscayne', ROOT + '/tools/biscayne/geo']; import bx
 from scipy.spatial import cKDTree
 from shapely.geometry import Point, Polygon; from shapely.strtree import STRtree; import shapely
-G = ROOT + '/public/biscayne/geo/'; rng = np.random.default_rng(12); T, _ = bx.read(G + 'things.binz'); N, nm = bx.read(G + 'net.binz'); M = json.load(open(G + 'map.json')); B, _ = bx.read(G + 'buildings.binz')
+G = os.environ.get('GEO_OUT', ROOT + '/public/biscayne/geo/'); rng = np.random.default_rng(12); T, _ = bx.read(G + 'things.binz'); N, nm = bx.read(G + 'net.binz'); M = json.load(open(G + 'map.json')); B, _ = bx.read(G + 'buildings.binz')
 Z = [(z['id'], Polygon(z['poly']).buffer(0)) for z in M['zones']]; zone = lambda x, z: next((i for i, p in Z if p.contains(Point(x, z))), '')
 houses = STRtree([Polygon(B['pts'][a:b]).buffer(0) for a, b in zip(B['start'][:-1], B['start'][1:])]); lp = N['lp']; ls = N['ls'].astype(int); lanes = [lp[a:b] for a, b in zip(ls[:-1], ls[1:])]; allp = np.concatenate(lanes); LT = cKDTree(allp[:, [0, 2]]); lw = np.repeat(N['width'], np.diff(ls)); taken = cKDTree(np.concatenate([v[:, [0, 2]] for k, v in T.items() if len(v) and k not in ('ac_roof', 'yacht', 'boat', 'pool', 'bush')])); out = {}; mine = []
 def free(x, z, r=.8, road=.5, house=.5):
@@ -107,4 +107,4 @@ for r in T['signal']:
             if free(x, z, r=1.2, road=1.3, house=.7): put('cabinet', x, r[1], z, r[3]); seen.append((r[0], r[2])); break
         else: continue
         break
-out = {k: np.array(v, 'f4') for k, v in out.items()}; out['wire'] = np.array(wires, 'f4').reshape(-1, 6); bx.write(ROOT + '/public/biscayne/props/extra.binz', out, {}); print({k: len(v) for k, v in out.items()}, os.path.getsize(ROOT + '/public/biscayne/props/extra.binz') // 1024, 'KB')
+out = {k: np.array(v, 'f4') for k, v in out.items()}; out['wire'] = np.array(wires, 'f4').reshape(-1, 6); bx.write(os.environ.get('PROPS_OUT', ROOT + '/public/biscayne/props/') + 'extra.binz', out, {}); print({k: len(v) for k, v in out.items()}, os.path.getsize(os.environ.get('PROPS_OUT', ROOT + '/public/biscayne/props/') + 'extra.binz') // 1024, 'KB')

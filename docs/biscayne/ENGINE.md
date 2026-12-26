@@ -74,5 +74,14 @@ Qualities (inner size; widest finished picture): low .6, 1280 dots, no mirrors, 
 * **Golden hour**: `BOUNCE.w` = how golden (more light from sunlit walls), `screen.tint` warm; a little cooler in the blue hour.
 * **Ground far off at a flat angle** (beyond 45-90 m) gets no screen shade: it crawled on the bay. Far water has roughness .57 and so no single mirror rays.
 
+## Edges, mirrors, night (Dec 26, last pass)
+* **A rim of a mover's colour** stayed on the ground behind him as rows of dots: the dot had lain under the 3 x 3 brush of his edge in the last frame and did not any more, so nothing threw its old colour away. `taaJoin` now asks the same nine-dot square of the last frame (`oc`, with the last frame's nudge) for his mark, and for anything much nearer while the camera moves.
+* **Where only one picture is there** (`n` under 5.5, edges of movers): `onePic`, sixteen dots under a brush that lies along the edge. No stairs, no mixing by chance.
+* **Black dots on flat ground from 20 m on** were contact shade: the next dot of the same road lies half a metre deeper. `contact` allows for that (`foot`) and ends where a dot covers more than its reach.
+* **Mirrors**: what is over 1.5 to 7 m away comes out of the last finished picture (`glow.d0`), held at 3.5 by night. The surroundings' picture is read one level softer and held at .9 (wet ground) or 1.6 (paint) by night: that was the cyan and pink specks. Highlights of lamps end at 5 and 2.6.
+* **Far mirror of water**: three fixed rays and a soft picture instead of one ray by chance.
+* **Night costs**: a lamp that gives a dot under .0025, shines on its back, or a faint one on a rough thing is left out; under street lamps the moon's shade is not looked up; by moonlight one shadow map a frame. Leaving lamps out of a cell by their *share* gives hard edges at the cells: only an absolute limit works (`LEAST`).
+* To see how a repair of the joining does, let several versions run side by side on the same frames (own pair of targets each, `BB.eng.screen.P.taa[k].render` wrapped) and end `BB.tick` with one long step (.075 s): that is what a hitch looks like.
+
 ## Measuring
 `tools/biscayne/heavy.sh gpu node tools/biscayne/perf.mjs "hour=17.6&q=high" '["ocean_drive_10","brickell_ave+rain","ocean_drive_10+night"]' fps,bench,who,groups` (all words: see its head). `glide:Brickell Avenue` carries the car down a street at 45 m/s and counts long frames (use `auto=0`). `same` compares the picture with and without leaving things out. Compare versions on a still place (`traffic=0&crowd=0`, no autopilot): with traffic two loads differ by 2 ms.
