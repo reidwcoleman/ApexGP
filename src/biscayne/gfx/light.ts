@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, vec3, vec4, float, vec2, mat4, sampler, samplerComparison, texture, cubeTexture, positionWorld, normalWorld, normalView, cameraPosition, cameraWorldMatrix, cameraViewMatrix, positionViewDirection, roughness, specularColorBlended, diffuseContribution, screenCoordinate, velocity, output, mrt, clearcoat, clearcoatRoughness, clearcoatNormalView, property, packHalf2x16, positionView } from 'three/tsl';
 import { W, K, E } from './core';
-import { LAMPS } from './lamps';
+import { LAMPS, LAMP_BUF } from './lamps';
 void packHalf2x16; void mat4; void positionView;
 /** One light for the whole city, used by every lit material through the renderer's lighting (nobody has to do anything): sun with shadows, sky with the city's own occlusion, bounce, mirrors, lamps.
  *  Screen-space light (short-range occlusion and bounce, mirrors on the road) comes from the last frame, looked up where this piece of surface was then: so it is mixed in properly, before the material reflects it. */
@@ -10,10 +10,14 @@ void packHalf2x16; void mat4; void positionView;
 export const ATLAS = { w: 528, h: 400 };
 export const ENV_WGSL = K(`
 const AT = array<vec3f, 6>(vec3f(0.0, 0.0, 256.0), vec3f(0.0, 264.0, 128.0), vec3f(136.0, 264.0, 64.0), vec3f(208.0, 264.0, 32.0), vec3f(208.0, 304.0, 16.0), vec3f(232.0, 304.0, 16.0));
-fn envLevel(t: texture_2d<f32>, s: sampler, d: vec3f, l: i32, col: f32) -> vec4f { var A = AT; let a = A[l]; let u = envEnc(d) * a.z + 4.0 + a.xy + vec2f(col * 264.0, 0.0); return textureSampleLevel(t, s, u / vec2f(528.0, 400.0), 0.0); }
+/* place and size of a level's picture (worked out, not looked up in a list: a list with a running number lives in slow memory) */
+fn envTile(l: i32) -> vec3f { let z = exp2(8.0 - f32(min(l, 4))); return select(select(select(vec3f(select(208.0, 232.0, l == 5), 304.0, z), vec3f(208.0, 264.0, z), l == 3), vec3f(136.0, 264.0, z), l == 2), vec3f(0.0, select(0.0, 264.0, l == 1), z), l < 2); }
+fn envLevel(t: texture_2d<f32>, s: sampler, d: vec3f, l: i32, col: f32) -> vec4f { let a = envTile(l); let u = envEnc(d) * a.z + 4.0 + a.xy + vec2f(col * 264.0, 0.0); return textureSampleLevel(t, s, u / vec2f(528.0, 400.0), 0.0); }
 fn envLod(r: f32) -> f32 { if (r < 0.15) { return r / 0.15; } if (r < 0.35) { return 1.0 + (r - 0.15) / 0.2; } if (r < 0.6) { return 2.0 + (r - 0.35) / 0.25; } return min(4.0, 3.0 + (r - 0.6) / 0.4); }
 fn envRough(l: i32) -> f32 { return array<f32, 5>(0.0, 0.15, 0.35, 0.6, 1.0)[l]; }
 fn envAt(t: texture_2d<f32>, s: sampler, d: vec3f, r: f32, col: f32) -> vec4f { let l = envLod(r); let i = i32(floor(l)); let a = envLevel(t, s, d, i, col); if (l - f32(i) < 0.01) { return a; } return mix(a, envLevel(t, s, d, i + 1, col), l - f32(i)); }
+/* rough: one of two neighbouring levels by the noise of the frame (one look instead of two; the joined frames mix them) */
+fn envSome(t: texture_2d<f32>, s: sampler, d: vec3f, r: f32, col: f32, n: f32) -> vec4f { if (r < 0.35) { return envAt(t, s, d, r, col); } return envLevel(t, s, d, i32(min(4.0, floor(envLod(r) + n))), col); }
 fn envIrr(t: texture_2d<f32>, s: sampler, d: vec3f, col: f32) -> vec3f { return envLevel(t, s, d, 5, col).rgb; }
 `);
 const CITY_WGSL = K(`
@@ -22,35 +26,38 @@ fn openAt(v: vec4f, h: f32) -> f32 { if (h < 8.0) { return mix(v.x, v.y, sat((h 
 fn placeAt($E, c: texture_2d_array<f32>, s: sampler, P: vec3f, N: vec3f) -> Place { var o: Place; let m = (*e)[E_MAP]; let uv = (P.xz + N.xz * 6.0 - m.xy) * m.zw; o.h = max(P.y - 1.5, 0.0); if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { o.v = 1.0; o.vSide = 1.0; o.lit = 1.0; o.sh = -99.0; return o; }
   let v = textureSampleLevel(c, s, uv, 0, 0.0); let i = textureSampleLevel(c, s, uv, 1, 0.0); o.v = openAt(v, o.h); o.vSide = o.v; o.lit = i.g; o.roof = i.b; o.lamps = textureSampleLevel(c, s, uv, 2, 0.0).rgb * (*e)[E_LIGHTCOL].w; return o; }
 `);
+const CUT = new Set((new URLSearchParams(location.search).get('cut') ?? '').split(','));
+/** n places spread evenly over a disc of radius 1 */
+const spots = (n: number): [number, number][] => Array.from({ length: n }, (_, k) => { const a = k * 2.399963, r = Math.sqrt((k + .5) / n); return [Math.cos(a) * r, Math.sin(a) * r]; }), turned = (p: [number, number]) => `vec2f(ro.x * ${p[0].toFixed(5)} - ro.y * ${p[1].toFixed(5)}, ro.y * ${p[0].toFixed(5)} + ro.x * ${p[1].toFixed(5)})`.replaceAll('- ro.y * -', '+ ro.y * ').replaceAll('+ ro.x * -', '- ro.x * ');
 const SHADOW_WGSL = K(`
+fn step4(z: f32, d: vec4f) -> vec4f { return select(vec4f(0.0), vec4f(1.0), d > vec4f(z)); }
 /* 0 = in shadow, 1 = in the sun. Edge softness grows with the distance to what casts it, as the sun is a disc */
 fn sunSeen($E, map: texture_depth_2d_array, cs: sampler_comparison, city: texture_2d_array<f32>, cityS: sampler, P: vec3f, N: vec3f, px: vec2f, most: i32) -> f32 {
   let L = (*e)[E_LIGHT].xyz; let nl = dot(N, L); var i = 0; var q = vec3f(0.0); var info = vec4f(0.0); var fade = 1.0;
   for (; i < 4; i++) { let k = E_C0 + u32(i) * 4u; info = (*e)[k + 3u]; if (info.w < 0.5) { i = 4; break; } let p = vec4f(P + N * info.x * (0.8 + 2.2 * (1.0 - sat(nl))), 1.0); q = vec3f(dot((*e)[k], p), dot((*e)[k + 1u], p), dot((*e)[k + 2u], p)); let ed = max(abs(q.x - 0.5), abs(q.y - 0.5)); let m = 0.47; if (ed < m) { fade = 1.0 - smoothstep(m - 0.05, m, ed); if (i < 3 && ign(px + 7.3, (*e)[E_MISC].x) > fade) { continue; } break; } }
   var far = 1.0; if (i >= 3) { let m = (*e)[E_MAP]; let uv = (P.xz + (N.xz * 5.0 + normalize(L.xz + 1e-4) * 4.0) - m.xy) * m.zw; if (all(uv > vec2f(0.0)) && all(uv < vec2f(1.0))) { let S = textureSampleLevel(city, cityS, uv, 1, 0.0).r; far = smoothstep(S - 2.0, S + 5.0, P.y + 1.0); } if (i >= 4) { return far; } }
-  let taps = select(most, max(3, most / 2), i >= 2); let noise = ign(px, (*e)[E_MISC].x) * 6.2831853; let size = 2.0 * info.z / info.x; let rz = q.z + (0.02 + info.x * 0.9) / info.y; let step = 1.0 / (2.0 * info.z);
-  /* how far away is what stands in the way */
-  let R = min(info.z * 0.06, 1.6); var sum = 0.0; var n = 0.0; let blockers = max(3, taps / 2);
-  for (var k = 0; k < blockers; k++) { let a = noise + f32(k) * 2.399963; let r = sqrt((f32(k) + 0.5) / f32(blockers)) * R * step; let c = vec2i((q.xy + vec2f(cos(a), sin(a)) * r) * size); let d = textureLoad(map, c, i, 0); if (d > rz) { sum += d - rz; n += 1.0; } }
-  if (n < 0.5) { return select(1.0, mix(far, 1.0, fade), i == 3); }
-  let gap = sum / n * info.y; let soft = clamp(gap * 0.0100, info.x * 0.75, R) * step; var s = 0.0;
-  for (var k = 0; k < taps; k++) { let a = noise + f32(k) * 2.399963; let r = sqrt((f32(k) + 0.5) / f32(taps)) * soft; s += textureSampleCompareLevel(map, cs, q.xy + vec2f(cos(a), sin(a)) * r, i, rz); }
-  s /= f32(taps); if (i == 3) { s = mix(far, s, fade); } return s; }
+  let noise = ign(px, (*e)[E_MISC].x) * 6.2831853; let size = 2.0 * info.z / info.x; let rz = q.z + (0.02 + info.x * 0.9) / info.y; let step = 1.0 / (2.0 * info.z);
+  /* (the looks at the map are written out in fours, not in a loop: the chip then fetches them side by side instead of waiting for each) how far away is what stands in the way */
+  let R = min(info.z * 0.06, 1.6); let ro = vec2f(cos(noise), sin(noise)); let moon = (*e)[E_SUNTOA].w > 0.99; var soft = info.x * step; if (!moon) { let br = R * step; let b4 = vec4f(${spots(4).map((p) => `textureLoad(map, vec2i((q.xy + ${turned(p)} * br) * size), i, 0)`).join(', ')});
+  let hit = step4(rz, b4); let n = dot(hit, vec4f(1.0)); if (n < 0.5) { return select(1.0, mix(far, 1.0, fade), i == 3); }
+  let gap = dot(hit, b4 - rz) / n * info.y; soft = clamp(gap * 0.0100, info.x * 0.75, R) * step; } /* (the moon's shade has one softness everywhere) */ let P8 = q.xy;
+  var s = dot(vec4f(${spots(8).filter((_, k) => k % 2 === 1).map((p) => `textureSampleCompareLevel(map, cs, P8 + ${turned(p)} * soft, i, rz)`).join(', ')}), vec4f(0.25));
+  /* four agree: done. Else it is an edge: four more */ if (most > 4 && i < 2 && !moon && s > 0.02 && s < 0.98) { s = s * 0.5 + dot(vec4f(${spots(8).filter((_, k) => k % 2 === 0).map((p) => `textureSampleCompareLevel(map, cs, P8 + ${turned(p)} * soft, i, rz)`).join(', ')}), vec4f(0.125)); }
+  if (i == 3) { s = mix(far, s, fade); } return s; }
 /* the last hand's breadth, which no map resolves: march through last frame's distances toward the light (what moves by itself is marked there and left out: its shadow would trail behind) */
 fn contact($E, dep: texture_2d<f32>, P: vec3f, N: vec3f, px: vec2f, z: f32) -> f32 {
-  if (z > 60.0) { return 1.0; } let L = (*e)[E_LIGHT].xyz; let len = min(0.10 + z * 0.02, 0.7); let j = ign(px + 3.1, (*e)[E_MISC].x); let vp = emat(e, E_PVP); let a = vp * vec4f(P + N * (0.004 + z * 0.0012), 1.0); let b = vp * vec4f(L * len, 0.0); let res = (*e)[E_RES].xy; var o = 0.0;
-  for (var i = 0; i < 9; i++) { let t = pow((f32(i) + j) / 9.0, 1.4); let c = a + b * t; let u = vec2f(c.x / c.w, -c.y / c.w) * 0.5 + 0.5; if (any(u <= vec2f(0.0)) || any(u >= vec2f(1.0))) { break; } let d = textureLoad(dep, vec2i(u * res), 0).r; let gap = c.w - d; if (d > 0.0 && gap > 0.004 + z * 0.0016 && gap < 0.06 + len * 0.55) { o = 1.0 - t * t * 0.7; break; } }
+  if (z > 60.0) { return 1.0; } let L = (*e)[E_LIGHT].xyz; let len = min(0.10 + z * 0.02, 0.7); let j = ign(px + 3.1, (*e)[E_MISC].x); let vp = emat(e, E_PVP); let a = vp * vec4f(P + N * (0.004 + z * 0.0012), 1.0); let b = vp * vec4f(L * len, 0.0); let res = (*e)[E_RES].xy; var o = 0.0; let g0 = 0.004 + z * 0.0016; let g1 = 0.06 + len * 0.55;
+  ${[0, 1, 2].map((g) => `{ let t = pow((vec3f(${g * 3}.0, ${g * 3 + 1}.0, ${g * 3 + 2}.0) + j) / 9.0, vec3f(1.4)); let w = a.w + b.w * t; let u = ((a.x + b.x * t) / w * 0.5 + 0.5) * res.x; let v = (0.5 - (a.y + b.y * t) / w * 0.5) * res.y; let d = vec3f(${[0, 1, 2].map((q) => `textureLoad(dep, vec2i(vec2f(u[${q}], v[${q}])), 0).r`).join(', ')}); let gap = w - d; let h = select(vec3f(0.0), 1.0 - t * t * 0.7, (d > vec3f(0.0)) & (gap > vec3f(g0)) & (gap < vec3f(g1)) & (u > vec3f(0.0)) & (v > vec3f(0.0))); o = max(o, max(h.x, max(h.y, h.z))); }`).join('\n  ')}
   return 1.0 - o * (1.0 - smoothstep(40.0, 60.0, z)); }
 `);
 /** ?cut=contact,sun,screen,mirror,lamps,uncover leaves parts of the light out, to find what costs how much */
-const CUT = new Set((new URLSearchParams(location.search).get('cut') ?? '').split(','));
 /** everything but the lamps. out: 0 = sky and bounce on the surface (irradiance), w = sun; 1 = mirror light for the base, w = occlusion; 2 = mirror light for the clear coat */
 const AMBIENT = (o: { full: boolean; taps: number; /** the last hand's breadth of shadow */ near?: boolean; /** occlusion, bounce and mirrors from the picture */ screen?: boolean }) => W(`fn cityLight${o.full ? 'Main' + o.taps : 'Cube'}($E, city: texture_2d_array<f32>, cityS: sampler, atlas: texture_2d<f32>, atlasS: sampler, sm: texture_depth_2d_array, smC: sampler_comparison${o.full ? ', cube: texture_cube<f32>, cubeS: sampler, dep: texture_2d<f32>, gi: texture_2d<f32>, ssr: texture_2d<f32>, hd: texture_2d<f32>' : ''}, P: vec3f, N: vec3f, V: vec3f, rough: f32, Nc: vec3f, rc: f32, cc: f32, px: vec2f, vel: vec2f, thin: f32) -> mat4x4f {
   var out = mat4x4f(); let pl = placeAt(e, city, cityS, P, N); let L = (*e)[E_LIGHT].xyz; let Lc = (*e)[E_LIGHTCOL].rgb; let nl = dot(N, L); let G = (*e)[E_GLOW].rgb;
   /* sun */
   var sun = 1.0; let m = (*e)[E_MAP]; let cl = (P.xz - (*e)[E_CLOUD].yz * 0.0 - m.xy) * m.zw; if (all(cl > vec2f(0.0)) && all(cl < vec2f(1.0))) { sun = textureSampleLevel(city, cityS, cl, 3, 0.0).r; }
   let vz = dot(P - (*e)[E_EYE].xyz, (*e)[E_FORWARD].xyz);
-  if (${CUT.has('sun') ? 'false && ' : ''}(nl > -0.02 || thin > 0.0)) { sun *= sunSeen(e, sm, smC, city, cityS, P, N, px, ${o.full ? `select(${o.taps}, ${Math.max(3, o.taps >> 1)}, thin > 0.5)` : o.taps}); ${o.full ? 'if (' + (CUT.has('contact') || !o.near ? 'false && ' : '') + 'sun > 0.01 && thin < 0.5) { sun *= contact(e, dep, P, N, px, vz); }' : ''} } else { sun = 0.0; }
+  if (${CUT.has('sun') ? 'false && ' : ''}(nl > -0.02 || thin > 0.0)) { sun *= sunSeen(e, sm, smC, city, cityS, P, N, px, ${o.full ? `select(${o.taps}, ${Math.max(3, o.taps >> 1)}, thin > 0.5)` : o.taps}); ${o.full ? 'if (' + (CUT.has('contact') || !o.near ? 'false && ' : '') + 'sun > 0.01 && thin < 0.5 && (*e)[E_SUNTOA].w < 0.99) { sun *= contact(e, dep, P, N, px, vz); }' : ''} } else { sun = 0.0; }
   /* sky, and light thrown back by the ground and the walls */
   let up = envIrr(atlas, atlasS, vec3f(0.0, 1.0, 0.0), 0.0); let sky = envIrr(atlas, atlasS, N, 0.0); let gE = Lc * max(L.y, 0.0) * pl.lit + up * pl.v + pl.lamps * 0.9; let warm = (*e)[E_BOUNCE].rgb; let gL = gE * warm; let wL = (Lc * 0.30 * pl.lit * sat(1.0 - L.y * 0.5) + up * pl.v * 0.42 + pl.lamps * 0.35) * vec3f(0.44, 0.41, 0.37);
   let down = 0.5 - 0.5 * N.y; let shut = 1.0 - pl.v; var irr = sky * mix(pl.v, 1.0, 0.04) + gL * down * mix(1.0, 0.75, sat(pl.h / 120.0)) + wL * shut * (0.55 + 0.45 * (1.0 - abs(N.y)));
@@ -60,19 +67,23 @@ const AMBIENT = (o: { full: boolean; taps: number; /** the last hand's breadth o
   ${o.full && o.screen ? `
   /* last frame's screen light at the place where this point was: four half-size dots, weighed by whether they show the same surface */
   let hs = (*e)[E_HALF].xy; let uv0 = (px + (*e)[E_JIT].xy * vec2f(-0.5, 0.5) * (*e)[E_RES].xy) * (*e)[E_RES].zw - vel * vec2f(0.5, -0.5); let g = uv0 * hs - 0.5; let g0 = floor(g); let fr = g - g0; let zp = -(emat(e, E_PVIEW) * vec4f(P, 1.0)).z; let hp = emat(e, E_PVP) * vec4f(P, 1.0); let goes = length((uv0 - vec2f(hp.x, -hp.y) / hp.w * 0.5 - 0.5) * (*e)[E_RES].xy) > 1.2; /* does this piece move by itself? */
-  var wt = array<f32, 4>((1.0 - fr.x) * (1.0 - fr.y), fr.x * (1.0 - fr.y), (1.0 - fr.x) * fr.y, fr.x * fr.y); var W0 = 0.0; var gis = vec4f(0.0); var srs = vec4f(0.0); let glossy = min(rough, select(1.0, rc, cc > 0.05)) < 0.6;
-  if (${CUT.has('screen') ? 'false && ' : ''}thin < 0.5 && all(uv0 > vec2f(0.0)) && all(uv0 < vec2f(1.0))) { let tol = 0.014 + 2.4 / ((*e)[E_PROJ1].y * hs.y * max(abs(dot(N, V)), 0.03)); let spot = px * (*e)[E_RES].zw; /* the road right behind the player's car: its shade travels with the car, so it is looked up on the screen and not on the road */ let tail = ${!CUT.has('uncover')} && !goes && vz < 7.5 && abs(spot.x - 0.5) < 0.23 && spot.y > 0.76; for (var i = select(0, 4, tail); i < 4; i++) { let c = clamp(vec2i(g0) + vec2i(i & 1, i >> 1), vec2i(0), vec2i(hs) - 1); let d = textureLoad(hd, c, 0).r; let df = abs(d - select(zp, vz, goes)) / (max(vz, 0.1) * tol); let w = (wt[i] + 0.02) * exp(-df * df)${CUT.has('uncover') ? '' : ' * select(0.01, 1.0, (textureLoad(dep, c * 2 + 1, 0).r < 0.0) == goes)'}; if (w > 1e-4) { W0 += w; gis += textureLoad(gi, c, 0) * w; if (glossy) { srs += textureLoad(ssr, c, 0) * w; } } }
-    /* just uncovered (road behind the car): what the same place on the screen had, if it lay as far away. Behind something that travels with the camera that is the right shade */
-    if (${!CUT.has('uncover')} && W0 < 0.03) { let c1 = vec2i(px * (*e)[E_RES].zw * hs); for (var i = 0; i < 5; i++) { let c = clamp(c1 + array<vec2i, 5>(vec2i(0), vec2i(0, 1), vec2i(1, 0), vec2i(-1, 0), vec2i(0, 3))[i], vec2i(0), vec2i(hs) - 1); let df = (textureLoad(hd, c, 0).r - vz) / (max(vz, 0.1) * tol * 1.5); let w = 0.3 * exp(-df * df) * select(0.05, 1.0, (textureLoad(dep, c * 2 + 1, 0).r < 0.0) == goes); if (w > 1e-3) { W0 += w; gis += textureLoad(gi, c, 0) * w; if (glossy) { srs += textureLoad(ssr, c, 0) * w; } } } } }
+  var W0 = 0.0; var gis = vec4f(0.0); var srs = vec4f(0.0); let glossy = min(rough, select(1.0, rc, cc > 0.05)) < 0.6;
+  if (${CUT.has('screen') ? 'false && ' : ''}thin < 0.5 && all(uv0 > vec2f(0.0)) && all(uv0 < vec2f(1.0))) { let tol = 0.014 + 2.4 / ((*e)[E_PROJ1].y * hs.y * max(abs(dot(N, V)), 0.03)); let spot = px * (*e)[E_RES].zw; /* the road right behind the player's car: its shade travels with the car, so it is looked up on the screen and not on the road */ let tail = ${!CUT.has('uncover')} && !goes && vz < 7.5 && abs(spot.x - 0.5) < 0.23 && spot.y > 0.76; let one = clamp(vec2i(floor(g + vec2f(ign(px + 5.9, (*e)[E_MISC].x), ign(px + 47.3, (*e)[E_MISC].x)))), vec2i(0), vec2i(hs) - 1); let far1 = select(zp, vz, goes);
+    if (${!CUT.has('one')} && !tail) { let d1 = textureLoad(hd, one, 0).r; let m1 = textureLoad(dep, one * 2 + 1, 0).r; let g1 = textureLoad(gi, one, 0); let r1 = textureLoad(ssr, one, 0); if (abs(d1 - far1) < max(vz, 0.1) * tol * 0.8 && (m1 < 0.0) == goes) { W0 = 1.0; gis = g1; srs = select(vec4f(0.0), r1, glossy); } }
+    /* (that is nearly always so: the joined frames make the mean of the four. Else all of them are weighed; and where none fits, just uncovered (road behind the car): what the same place on the screen had, if it lay as far away. Behind something that travels with the camera that is the right shade) */
+    if (W0 == 0.0) { let c1 = vec2i(spot * hs); let z0 = max(vz, 0.1) * tol; for (var i = select(0, 4, tail); i < ${CUT.has('uncover') ? 4 : 7}; i++) { if (i == 4 && W0 > 0.03) { break; } let own = i < 4; let c = clamp(select(c1 + vec2i(select(0, 1, i == 5), select(0, 3, i == 6)), vec2i(g0) + vec2i(i & 1, i >> 1), own), vec2i(0), vec2i(hs) - 1); let d = textureLoad(hd, c, 0).r; let m = textureLoad(dep, c * 2 + 1, 0).r; let g1 = textureLoad(gi, c, 0); let r1 = textureLoad(ssr, c, 0);
+      let df = (d - select(vz, far1, own)) / (z0 * select(1.5, 1.0, own)); let w = select(0.4, select(1.0 - fr.x, fr.x, (i & 1) == 1) * select(1.0 - fr.y, fr.y, i > 1) + 0.02, own) * exp(-df * df) * select(0.02, 1.0, (m < 0.0) == goes); if (w > 1e-3) { W0 += w; gis += g1 * w; srs += r1 * w; } } if (!glossy) { srs = vec4f(0.0); } } }
   if (W0 > 0.02) { gis /= W0; srs /= W0; ao = pow(gis.a, 1.25); irr = irr * ao + gis.rgb; } else { srs = vec4f(0.0); }
   ` : ''}
   /* mirrors (leaves hardly have any: their sheen is the light around them) */
   if (thin > 0.5) { out[1] = vec4f(irr / PI, ao); out[0] = vec4f(irr, sun); return out; }
   let sinH = clamp(1.0 - pl.v, 0.0, 0.97); let dcube = distance(P, (*e)[E_CUBE].xyz); let wc = (*e)[E_CUBE].w * (1.0 - smoothstep(28.0, 75.0, dcube));
+  let dice = ign(px + 21.7, (*e)[E_MISC].x);
   for (var k = 0; k < ${CUT.has('mirror') ? 0 : 2}; k++) { if (k == 1 && cc < 0.02) { break; } let n = select(Nc, N, k == 0); let r = select(rc, rough, k == 0); var R = reflect(-V, n); R = normalize(mix(R, n, r * r * r * r * 0.7)); let hz = R.y + 0.02;
-    let soft = 0.05 + r * 0.55; var sk = envAt(atlas, atlasS, normalize(vec3f(R.x, max(R.y, 0.015), R.z)), r, 0.0).rgb; let wallL = wL / PI * (0.75 + 0.5 * sat(1.0 - R.y)) + G * 0.1; let gndL = gL / PI; let low = mix(gndL, wallL, smoothstep(-0.10 - r * 0.3, 0.02 + r * 0.3, R.y)); let hs2 = mix(sinH, sinH * 0.75, r);
-    var rad = mix(low, sk, smoothstep(hs2 - soft, hs2 + soft, hz + 0.03));
-    ${o.full ? `if (wc > 0.0) { let C = (*e)[E_CUBE].xyz; var t = 34.0; if (R.y < -0.02) { t = min(t, (P.y - (C.y - 1.1)) / -R.y); } let dir = normalize(P + R * max(t, 0.2) - C); var lo = envAt(atlas, atlasS, dir, max(r, 0.15), 1.0).rgb; if (r < 0.15) { let sh = textureSampleLevel(cube, cubeS, vec3f(CUBEX dir.x, dir.yz), 0.0); let sskyd = normalize(vec3f(dir.x, max(dir.y, 0.015), dir.z)); lo = mix(sh.rgb + envLevel(atlas, atlasS, sskyd, 0, 0.0).rgb * (1.0 - sh.a), lo, r / 0.15); } rad = mix(rad, lo, wc); }
+    ${o.full ? `let wl = select(wc, 1.0, r > 0.35 && wc > 0.97);` : ''}
+    let soft = 0.05 + r * 0.55; var rad = vec3f(0.0); ${o.full ? 'if (wl < 1.0) {' : '{'} let sk = ${o.full ? 'envSome' : 'envAt'}(atlas, atlasS, normalize(vec3f(R.x, max(R.y, 0.015), R.z)), r, 0.0${o.full ? ', dice' : ''}).rgb; let wallL = wL / PI * (0.75 + 0.5 * sat(1.0 - R.y)) + G * 0.1; let gndL = gL / PI; let low = mix(gndL, wallL, smoothstep(-0.10 - r * 0.3, 0.02 + r * 0.3, R.y)); let hs2 = mix(sinH, sinH * 0.75, r);
+    rad = mix(low, sk, smoothstep(hs2 - soft, hs2 + soft, hz + 0.03)); }
+    ${o.full ? `if (wl > 0.0) { let C = (*e)[E_CUBE].xyz; var t = 34.0; if (R.y < -0.02) { t = min(t, (P.y - (C.y - 1.1)) / -R.y); } let dir = normalize(P + R * max(t, 0.2) - C); var lo = envSome(atlas, atlasS, dir, max(r, 0.15), 1.0, dice).rgb; if (r < 0.15) { let sh = textureSampleLevel(cube, cubeS, vec3f(CUBEX dir.x, dir.yz), 0.0); let sskyd = normalize(vec3f(dir.x, max(dir.y, 0.015), dir.z)); lo = mix(sh.rgb + envLevel(atlas, atlasS, sskyd, 0, 0.0).rgb * (1.0 - sh.a), lo, r / 0.15); } rad = mix(rad, lo, wl); }
     if ((k == 0 && cc < 0.05) || k == 1) { let a = srs.a * (1.0 - smoothstep(0.42, 0.6, r)); rad = mix(rad, srs.rgb, a); }` : ''}
     if (k == 0) { out[1] = vec4f(rad, ao); } else { out[2] = vec4f(rad, 0.0); } }
   out[0] = vec4f(irr, sun); return out; }`.replaceAll('CUBEX', '-'), [ENV_WGSL, CITY_WGSL, SHADOW_WGSL]);
@@ -81,7 +92,7 @@ const AMBIENT = (o: { full: boolean; taps: number; /** the last hand's breadth o
 const HAZE = W(`fn cityHaze($E, atlas: texture_2d<f32>, atlasS: sampler, col: vec4f, P: vec3f, eye: vec3f) -> vec4f { let v = P - eye; let d = length(v); let r = v / max(d, 1e-3); let H = (*e)[E_FOG].w; let y0 = max(eye.y, 0.0); let dy = r.y * d; var dens = exp(-y0 / H); if (abs(dy) > 1.0) { dens = dens * (1.0 - exp(-dy / H)) * H / dy; }
   let od = (*e)[E_FOG].rgb * d * dens; let T = exp(-od); let a = envLevel(atlas, atlasS, normalize(vec3f(r.x, max(r.y, 0.035), r.z)), 1, 0.0).rgb; return vec4f(col.rgb * T + a * (1.0 - T), col.a); }`, [ENV_WGSL]);
 
-export interface LightTex { city: THREE.Texture; atlas: THREE.Texture; shadow: THREE.DepthTexture; cube: THREE.CubeTexture; depth: THREE.Texture; gi: THREE.Texture; ssr: THREE.Texture; hd: THREE.Texture; lamps: THREE.Texture; grid: THREE.Texture }
+export interface LightTex { city: THREE.Texture; atlas: THREE.Texture; shadow: THREE.DepthTexture; cube: THREE.CubeTexture; depth: THREE.Texture; gi: THREE.Texture; ssr: THREE.Texture; hd: THREE.Texture; grid: THREE.Texture }
 let nodes: any = null;
 const makeNodes = (t: LightTex) => { const n: any = {}; for (const [k, v] of Object.entries(t)) n[k] = (v as any).isCubeTexture ? cubeTexture(v as any) : texture(v as any); n.cityS = sampler(n.city); n.atlasS = sampler(n.atlas); n.cubeS = sampler(n.cube); n.smC = samplerComparison(n.shadow); return n; };
 
@@ -104,7 +115,7 @@ export class CityLights extends (THREE as any).LightsNode {
     if (thin) r.directDiffuse.addAssign(sunE.mul(vec3(thin)).mul(N.dot(Lw).negate().max(0)).mul(1 / Math.PI));
     if (skin) { const nl = N.dot(Lw), w = vec3(.32, .12, .06).mul(float(skin)); r.directDiffuse.addAssign(sunE.mul(diffuseContribution).mul(nl.add(w).div(w.add(1)).max(0).sub(nl.max(0)).max(0)).mul(1 / Math.PI)); }
     x.irradiance.addAssign(o.element(0).xyz.add(thin ? o.element(0).xyz.mul(vec3(thin)).mul(.35) : vec3(0))); x.radiance.addAssign(o.element(1).xyz); x.iblIrradiance.addAssign(vec3(0)); if (coat) lm.clearcoatRadiance.addAssign(o.element(2).xyz); if (main) x.ambientOcclusion.mulAssign(o.element(1).w.mul(.5).add(.5)); // (the diffuse part already has it; mirrors get half)
-    if (CUT.has('lamps')) return; const l = LAMPS({ e: E, dat: nodes.lamps, grid: nodes.grid, P: positionWorld, N, V, rough: thin ? (roughness as any).max(.55) : roughness, f0: specularColorBlended, Nc, rc, cc, wrap: skin ? float(skin).mul(.25) : float(0) }).toVar('lampSum');
+    if (CUT.has('lamps')) return; const l = LAMPS({ e: E, lp: LAMP_BUF, grid: nodes.grid, P: positionWorld, N, V, rough: thin ? (roughness as any).max(.55) : roughness, f0: specularColorBlended, Nc, rc, cc, wrap: skin ? float(skin).mul(.25) : float(0) }).toVar('lampSum');
     r.directDiffuse.addAssign(l.element(0).xyz.mul(diffuseContribution).mul(1 / Math.PI)); r.directSpecular.addAssign(l.element(1).xyz); if (coat) lm.clearcoatSpecularDirect.addAssign(l.element(2).xyz);
   }
 }

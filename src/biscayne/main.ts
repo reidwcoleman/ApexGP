@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Ctx, System, Quality } from './ctx';
+import { ROOT } from './bx';
 import { makeGround, makeLamps, makeMovers, makeSolids } from './shared';
 import { makeEngine, rendererOptions } from './engine';
 /** Starts the parts, runs the frame. `?only=ground,buildings` starts just those; a part that fails is reported and left out, the rest go on. */
@@ -17,7 +18,13 @@ const eng = await makeEngine(ctx); ctx.sys.engine = eng; const fit = () => { cam
 const only = q.get('only')?.split(','), live: System[] = [], failed: Record<string, string> = {}, want = PARTS.filter(([n]) => (only ? only.includes(n) : n[0] !== '_')).sort((a, b) => (ORDER.indexOf(a[0]) + 99) % 99 - (ORDER.indexOf(b[0]) + 99) % 99);
 /** `?cam=x,y,z,lx,ly,lz[,fov]` holds the camera still for pictures: nothing may move it while `ctx.sys.freeCam` is set */
 const cam = nums('cam'); const hold = (v: number[]) => { ctx.sys.freeCam = v; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]); if (v[6]) { camera.fov = v[6]; camera.updateProjectionMatrix(); } ctx.focus.x = v[0]; ctx.focus.y = v[1]; ctx.focus.z = v[2]; }; if (cam) hold(cam); else { camera.position.set(at[0], 3, at[1] + 8); camera.lookAt(at[0], 1.5, at[1]); }
-for (const [n, go] of want) { try { const m = await go(), s: System = m.default; await s.init(ctx); ctx.sys[n] = s; live.push(s); ctx.progress('part:' + n, 1); } catch (e) { failed[n] = String((e as Error)?.stack ?? e).slice(0, 600); console.error(`[${n}] did not start:`, e); } }
+/** the world is loaded round the place where the game begins, not round the middle of the bay: ground and houses are ready when the car is put down */
+if (!only && !cam && !q.has('at')) { const HOME = [2937, -358]; let [x, z] = HOME; if (q.has('place')) await fetch(ROOT + 'geo/map.json').then((r) => r.json()).then((m) => { const p = m.places.find((o: any) => o.id === q.get('place')); if (p) [x, z] = [p.x, p.z]; }).catch(() => {}); ctx.focus.x = x; ctx.focus.z = z; }
+/** what a part needs before it can start; those that need nothing load side by side (most of the wait is unpacking pictures, which other cores do) */
+const NEEDS: Record<string, string[]> = { ground: [], cars: [], people: [], water: ['ground'], buildings: ['ground'], props: ['ground'] }, code = new Map(want.map(([n, go]) => [n, go()])), up = new Map<string, Promise<void>>(), order: Record<string, System> = {};
+for (const m of code.values()) m.catch(() => {}); /* (told below) */
+for (const [i, [n]] of want.entries()) { const wait = NEEDS[n] ?? want.slice(0, i).map((w) => w[0]); up.set(n, (async () => { await Promise.all(wait.map((w) => up.get(w))); try { const m = await code.get(n), s: System = m.default; await s.init(ctx); ctx.sys[n] = s; order[n] = s; ctx.progress('part:' + n, 1); } catch (e) { failed[n] = String((e as Error)?.stack ?? e).slice(0, 600); console.error(`[${n}] did not start:`, e); } })()); }
+await Promise.all(up.values()); for (const [n] of want) if (order[n]) live.push(order[n]);
 let last = performance.now(), t = 0, frames = 0; const ms: number[] = []; let paused = false;
 const step = (dt: number) => { t += dt; movers.turn(); for (const s of live) if (s.update) { try { s.update(dt, t); } catch (e) { failed[s.name] = String((e as Error)?.stack ?? e).slice(0, 600); console.error(`[${s.name}] stopped:`, e); live.splice(live.indexOf(s), 1); break; } } if (ctx.sys.freeCam) hold(ctx.sys.freeCam); };
 renderer.setAnimationLoop((now: number) => { const real = Math.min(.1, Math.max(.001, (now - last) / 1000)); ms.push(now - last); if (ms.length > 240) ms.shift(); last = now; if (paused) return; const a = performance.now(); step(real * (ctx.sys.timeScale ?? 1)); eng.frame(real, t); cpu = cpu * .95 + (performance.now() - a) * .05; if (++frames === 3) void drawn().then(() => { document.body.dataset.ready = '1'; }); });

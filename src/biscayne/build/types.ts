@@ -15,7 +15,7 @@ export type RGB = [number, number, number];
 /** paint: layer, colour (sRGB 0..255), glow at night 0..255, polish 0..255 (0 = as scanned) */
 export interface Paint { l: number; c: RGB; e?: number; g?: number }
 export interface Building { i: number; /** x0,z0,x1,z1.. world metres, counter-clockwise from above */ p: number[]; base: number; h: number; floors: number; type: number; seed: number; zone: number; roof: RGB; front: number[]; gap: number[]; /** top of a lower house standing against the wall */ low?: number[]; name?: string; /** cell */ cell: [number, number]; cx: number; cz: number }
-export interface MeshData { /** x0,y0,z0,x1,y1,z1 */ box: number[]; pos: Float32Array; nrm: Int8Array; col: Uint8Array; uv: Int16Array; dat: Uint8Array; ext?: Uint8Array; cell?: Uint8Array; idx: Uint32Array }
+export interface MeshData { /** x0,y0,z0,x1,y1,z1 */ box: number[]; pos: Float32Array; nrm: Int8Array; col: Uint8Array; uv: Int16Array; dat: Uint8Array; ext?: Uint8Array; cell?: Uint8Array; idx: Uint32Array; /** pieces: start, count, house, wall nx, nz, distance (see Buf.mark) and their boxes */ parts: Float64Array; boxes: Float32Array }
 /** a lamp for ctx.lamps: x,y,z, r,g,b, power (candela), reach, then the way out of the wall (0,0 = shines all round: neon colours its own wall) */
 export type LampRow = [number, number, number, number, number, number, number, number, number, number];
 export interface Piece { solid: MeshData | null; glass: MeshData | null; sign: MeshData | null; /** clear glass rails */ rail: MeshData | null; lamps: LampRow[]; posts: number[]; ms: number }

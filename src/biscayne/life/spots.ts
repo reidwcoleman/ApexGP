@@ -29,7 +29,7 @@ export function taken(s: SpotKind, zone: string, h: number, rain: number): numbe
 export function dress(s: SpotKind, zone: string, h: number, r: number): Place {
   if (s === 'waiter' || s === 'valet') return 'business';
   if (s === 'lounger' || s === 'towel' || s === 'sand' || s === 'water') return 'beach'; if (s === 'party' || s === 'queue') return 'party'; const night = h > 19 || h < 4, day = h > 9 && h < 18;
-  if (isOffice(zone)) return h > 7 && h < 19 && r < .5 ? 'business' : night && r < .4 ? 'party' : 'street'; if (zone === 'ocean_drive') return day && r < .3 ? 'beach' : night && r < .5 ? 'party' : 'street'; return night && r < .25 ? 'party' : day && r < .1 && /south/.test(zone) ? 'beach' : 'street';
+  if (isOffice(zone)) return h > 6.2 && h < 19.5 && r < .6 ? 'business' : night && r < .4 ? 'party' : 'street'; if (zone === 'ocean_drive') return day && r < .3 ? 'beach' : night && r < .5 ? 'party' : 'street'; return night && r < .25 ? 'party' : day && r < .1 && /south/.test(zone) ? 'beach' : 'street';
 }
 /** what they do there: a clip for the body, sometimes one for the arms, something in the hand */
 export function doing(s: Spot, r: () => number): { clip: ClipName; upper?: ClipName; held?: Held } {

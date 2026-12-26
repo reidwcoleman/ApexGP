@@ -24,12 +24,12 @@ export class Net {
   /** keep this much farther right than the middle: the lane of the other direction lies too close (known once `conflicts` was asked) */ readonly shift: Float32Array; /** 1 = a lane that runs back over itself or has a hairpin nobody can drive: used only when there is no other way */ readonly knot: Uint8Array;
   /** short lanes that only join two others (the road gets wider or narrower there) */ readonly joint: Uint8Array; /** lanes that may only be entered with leave: turns, and whatever follows a lamp or a stop sign */ readonly gate: Uint8Array;
   private cells = new Map<number, number[]>(); private conf = new Map<number, Conflict[]>(); private stampOf: Uint32Array; private stamp = 0;
-  private signals: { groups: number[]; cycle: [number, number[]][]; offset: number; total: number }[]; private sigOf = new Map<number, number>();
+  private signals: { groups: number[]; cycle: [number, number[]][]; offset: number; total: number }[]; private sigOf = new Map<number, number>(); private sx: Float32Array;
   readonly walks: Walks;
 
   constructor(b: Bx) {
     const a = b.a as any; this.lp = a.lp; this.ls = a.ls; this.kind = a.kind; this.speed = a.speed; this.left = a.left; this.right = a.right; this.cls = a.cls; this.road = a.road; this.width = a.width; this.ns = a.ns; this.nx = a.nx; this.sig = a.sig.slice(); this.stop = a.stop.slice(); this.ys = a.ys; this.yx = a.yx;
-    const n = this.n = this.kind.length, lp = this.lp; this.streets = b.meta.streets; this.cum = new Float32Array(lp.length / 3); this.len = new Float32Array(n); this.vp = new Float32Array(lp.length / 3); this.from = new Int32Array(n).fill(-1); this.bend = new Float32Array(n); this.loop = new Uint8Array(n); for (const l of b.meta.loops) this.loop[l] = 1; this.stampOf = new Uint32Array(n);
+    this.sx = a.sx; const n = this.n = this.kind.length, lp = this.lp; this.streets = b.meta.streets; this.cum = new Float32Array(lp.length / 3); this.len = new Float32Array(n); this.vp = new Float32Array(lp.length / 3); this.from = new Int32Array(n).fill(-1); this.bend = new Float32Array(n); this.loop = new Uint8Array(n); for (const l of b.meta.loops) this.loop[l] = 1; this.stampOf = new Uint32Array(n);
     for (let l = 0; l < n; l++) {
       const p0 = this.ls[l], p1 = this.ls[l + 1]; let s = 0;
       for (let p = p0; p < p1; p++) { if (p > p0) s += Math.hypot(lp[p * 3] - lp[p * 3 - 3], lp[p * 3 + 2] - lp[p * 3 - 1]); this.cum[p] = s; }
@@ -104,6 +104,12 @@ export class Net {
     const [d, on] = s.cycle[k]; if (on.includes(g)) { this.left_ = d - q; return GREEN; }
     if (!on.length) { const was = s.cycle[(k + s.cycle.length - 1) % s.cycle.length]; if (was[1].includes(g) && q < 3.6) { this.left_ = 3.6 - q; return YELLOW; } } this.left_ = 0; return RED;
   }
+  /** which signal a group belongs to (-1 none), and what it is doing: phase number, seconds into it, seconds left of it */
+  centre(i: number): [number, number] { return [this.sx[i * 3], this.sx[i * 3 + 2]]; }
+  signalOf(g: number) { return this.sigOf.get(g) ?? -1; }
+  phase(i: number, t: number) { const s = this.signals[i]; let q = (t + s.offset) % s.total, k = 0; while (q >= s.cycle[k][0]) { q -= s.cycle[k][0]; k = (k + 1) % s.cycle.length; } return { k, at: q, left: s.cycle[k][0] - q, cycle: s.cycle }; }
+  /** the signal's clock jumps ahead (a green nobody needs is cut short, a phase nobody waits for is left out) */
+  hasten(i: number, sec: number) { const s = this.signals[i]; s.offset = (s.offset + sec + s.total) % s.total; }
   /** seconds a group will still show red (0 = not red) */
   redFor(g: number, t: number): number { for (let k = 0; k < 90; k += 1) if (this.light(g, t + k) !== RED) return k; return 90; }
 }

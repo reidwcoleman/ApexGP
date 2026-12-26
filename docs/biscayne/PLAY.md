@@ -1,0 +1,11 @@
+# Driving, cameras, sound, screens
+`src/biscayne/sys/{player,audio,hud}.ts`, `src/biscayne/play/*`, `tools/biscayne/{drive_test,play_test,title_test,load_test}.mjs`, `tools/biscayne/first_picture.sh`, `tools/biscayne/audio/*`.
+* **The machine** `play/sim.ts`: checked without a browser by `node tools/biscayne/drive_test.mjs [real|keys|feel|kerb|walls|bridge|routes|wander]` (seconds each). A climb of one in ten is slope, not a kerb: only what rises faster thumps.
+* **Cameras** `play/cameras.ts`: the chase eye looks over low cars behind it (rises up to 2.1 m), comes nearer for tall ones, walls and poles, stays under decks (`lid`), swings aside when the car is backed up to a wall. `play_test.mjs deck` and `tour` count the frames in which the eye was inside or behind something.
+* **Title** `play/title_paths.ts`: the flights as numbers. After any change: `node tools/biscayne/title_test.mjs` (every tree, wall and post), then `tools/biscayne/first_picture.sh`, because the loading screen shows the first frame of the first flight.
+* **While the city is loaded elsewhere** (garage, skyline shot) the car's physics stand still (`away` in player.ts): there is no ground under it then.
+* **Lifts** `play/rides.ts`: somebody waves at the kerb; stop beside them. Three wishes: soon, show, calm. The first one of a new player always waits in sight on the same street and wants a show. `?lifts=1` keeps them with the autopilot.
+* **Photo mode** gives hour and weather back when it closes.
+* **Loading** `main.ts NEEDS`: ground, cars and people load side by side; the world is loaded round the starting place from the beginning. `load_test.mjs` prints what takes how long (`NET=20` = a 20 Mbit/s line, `V=1` = every file).
+* **Memory**: a mesh that is thrown away needs `geometry.dispose()` *and* `mesh.dispatchEvent({ type: 'dispose' })`. Without the second three.js keeps it for as long as its (shared) material lives: that was 78 MB for every jump across the city.
+* **Sound**: `node tools/biscayne/audio/engine.mjs <dir>` then `hear.py <dir>` gives the engines in numbers (harsh should stay under 6 %, tones between the firing notes 5 to 30 %). `play_test.mjs sound` measures the whole mix after the limiter in twelve situations; no peak may reach 1.

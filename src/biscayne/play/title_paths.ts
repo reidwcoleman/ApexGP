@@ -10,6 +10,6 @@ export const SHOTS: Shot[] = [
     // over the middle of the street, between the palms and the hotels, sinking to the car's nose; then slowly round it
     const k = ease(t / 9), q = 1 - k, a = .50 + .16 * Math.sin((t - 9) * .11), d = 6.9, end = from(c, Math.cos(a) * d + .2, Math.sin(a) * d, .78 + .16 * Math.sin((t - 9) * .07)), top = from(c, 150, 1.2, 30), mid = from(c, 42, 1.0, 3.6), p = top.map((v, i) => v * q * q + mid[i] * 2 * q * k + end[i] * k * k); return { p, to: mix(from(c, -60, 0, 9), from(c, .2, 0, .62), Math.min(1, k * 1.25)), fov: 34 + 18 * q, aside: .2 * k };
   } },
-  { name: 'the skyline over the bay at dusk', hour: 18.42, arrive: 0, length: 17, focus: [-2250, 1100], at(t) { const k = t / 17, p = mix([-1650, 3.4, 1470], [-1990, 7.5, 1010], k); return { p, to: mix([-3150, 105, 1330], [-3150, 92, 760], k), fov: 44, aside: .1 }; } },
-  { name: 'neon on Ocean Drive', hour: 20.6, arrive: 0, length: 17, at(t, c) { const k = t / 17; return { p: from(c, 74 - 36 * k, .4, 1.9 + .5 * k), to: from(c, 20 - 36 * k, -15, 7.5), fov: 50, aside: .06 }; } },
+  { name: 'the skyline over the bay at dusk', hour: 18.74, arrive: 0, length: 17, focus: [-2250, 1100], at(t) { const k = t / 17, p = mix([-1650, 3.4, 1470], [-1990, 7.5, 1010], k); return { p, to: mix([-3150, 105, 1330], [-3150, 92, 760], k), fov: 44, aside: .1 }; } },
+  { name: 'neon on Ocean Drive', hour: 20.6, arrive: 0, length: 17, at(t, c) { const k = t / 17; return { p: from(c, 74 - 36 * k, .4, 3.7 + .3 * k) /* (over the roofs of the cars that go by) */, to: from(c, 20 - 36 * k, -15, 7.2), fov: 50, aside: .06 }; } },
 ];

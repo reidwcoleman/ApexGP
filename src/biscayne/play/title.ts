@@ -12,7 +12,7 @@ export class Title {
   camera(dt: number) {
     const s = SHOTS[this.shot], cam = this.c.camera, base = this.p.sim, here = this.p.screen === 'title'; if (here || this.t < s.arrive) this.t += Math.min(dt, .05);
     if (here && this.t > s.length && !this.p.fade) { const n = (this.shot + 1) % SHOTS.length; this.p.black(async () => { if (this.p.screen !== 'title') return; this.set(n); this.p.follow(); await new Promise((r) => setTimeout(r, SHOTS[n].focus || s.focus ? 900 : 250)); }); }
-    const f: Frame = s.at(this.t, Math.hypot(base.x - HOME.x, base.z - HOME.z) < 40 ? { x: base.x, y: base.y, z: base.z, yaw: base.yaw } : HOME), wide = cam.aspect > 1.2 ? 1 : 0; cam.position.set(f.p[0] + vnoise(this.t * .5, 1) * .02, f.p[1] + vnoise(this.t * .6, 9) * .02, f.p[2]); this.look.set(f.to[0], f.to[1], f.to[2]);
+    const f: Frame = s.at(this.t, Math.hypot(base.x - HOME.x, base.z - HOME.z) < 40 ? { x: base.x, y: base.y, z: base.z, yaw: base.yaw } : HOME), wide = cam.aspect > 1.2 ? Math.min(1, (cam.aspect - .9) / .85) : 0; cam.position.set(f.p[0] + vnoise(this.t * .5, 1) * .02, f.p[1] + vnoise(this.t * .6, 9) * .02, f.p[2]); this.look.set(f.to[0], f.to[1], f.to[2]);
     // the name is on the left: what matters stands right of the middle
     const d = Math.hypot(f.to[0] - f.p[0], f.to[2] - f.p[2]) || 1, off = wide * f.aside * d; this.look.x += (f.to[2] - f.p[2]) / d * off; this.look.z -= (f.to[0] - f.p[0]) / d * off; if (!wide) this.look.y += .55 * f.aside * 4; cam.up.set(0, 1, 0); cam.lookAt(this.look); if (Math.abs(cam.fov - f.fov) > .01 || cam.near !== .12) { cam.fov = f.fov; cam.near = .12; cam.updateProjectionMatrix(); }
   }

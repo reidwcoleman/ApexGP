@@ -489,8 +489,9 @@ export class CarSim {
       if (sA > 0.05 && sA < 0.4) side -= 1;
       if (sB > 0.05 && sB < 0.4) side += 1;
       const up = y - (Number.isNaN(q.gy) ? y : q.gy);
-      if (up > 0.008 && up / dt > 1.5) {
-        const v1 = Math.min(1, up / 0.03) * (0.15 + Math.min(1, sp / 24));
+      const edge = up - Math.abs(u) * dt * 0.1; /* (what a climb of one in ten would give is slope, not an edge) */
+      if (edge > 0.008 && edge / dt > 1.5) {
+        const v1 = Math.min(1, edge / 0.03) * (0.15 + Math.min(1, sp / 24));
         if (v1 > this.kerb) {
           this.kerb = v1;
           this.kerbAt = wheels.indexOf(q);

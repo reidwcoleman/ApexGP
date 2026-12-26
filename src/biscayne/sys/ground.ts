@@ -27,7 +27,7 @@ function raise(t: Tile, o: TileOut) {
   t.queue.push(() => { for (const m of t.meshes) m.visible = true; t.state = 'up'; mark(t, 255); });
 }
 function mark(t: Tile, v: number) { (state.image.data as Uint8Array)[(t.iz + 32) * 64 + t.ix + 32] = v; state.needsUpdate = true; }
-function drop(t: Tile) { mark(t, 0); for (const m of t.meshes) { s.group.remove(m); m.geometry.dispose(); } (s.c.ground as any).remove(t.key); tiles.delete(t.key); }
+function drop(t: Tile) { mark(t, 0); for (const m of t.meshes) { s.group.remove(m); m.geometry.dispose(); m.dispatchEvent({ type: 'dispose' } as never); /* (see sys/buildings.ts drop) */ } (s.c.ground as any).remove(t.key); tiles.delete(t.key); }
 const gap = (ix: number, iz: number, x: number, z: number) => Math.hypot(Math.max(0, ix * T - x, x - ix * T - T), Math.max(0, iz * T - z, z - iz * T - T));
 
 /** which tiles are wanted: nearest first, looking a little ahead of a fast car */

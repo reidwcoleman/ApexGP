@@ -10,7 +10,7 @@ import { patterns } from './patterns';
 import { Gather } from './gather';
 import { LAYER } from '../gfx/shadows';
 /** PEOPLE. All of them are five draws (bodies near and far, hair near and far, shadows): gather.ts */
-const MAX = 400, LEVEL = [2.4, 11, 34, 340], /** so far faces move and skin has pores */ FACE = 4.6, NEARMAX = 12, FADE = .28;
+const MAX = 400, LEVEL = [2.4, 10, 32, 340], /** so far faces move and skin has pores */ FACE = 4.6, NEARMAX = 12, FADE = .28;
 interface Draw { mesh: THREE.Mesh }
 class People implements PeopleSystem, System {
   /** for measuring: the finest level left out */ coarse = 0; name = 'people'; all = new Set<PersonView>(); max = MAX; bodies: PeopleSystem['bodies'] = []; clips = {} as PeopleSystem['clips'];
