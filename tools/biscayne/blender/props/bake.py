@@ -4,11 +4,13 @@ from kit import *
 import json, glob, shoot
 names = sorted(os.path.basename(f)[:-4] for f in glob.glob(BUILD + '/*.npz') if os.path.basename(f).startswith(('palm_', 'tree_'))); G, info = {}, {}; CW, CH = 256, 256
 for k, n in enumerate(names):
-    z = np.load(f'{BUILD}/{n}.npz'); p, nn, t, c, w, f, a = [z[x + '0'].astype(float) for x in 'pntcwfa']; f = f.astype(int); lay = np.round(c[:, 3] * 255).astype(int); hw = np.hypot(p[:, 0], p[:, 2]).max() * 1.02; H = p[:, 1].max() * 1.01; col, row = k % 2 * 6, k // 2; info[n] = [col, row, round(float(hw), 3), round(float(H), 3)]
+    z = np.load(f'{BUILD}/{n}.npz'); lv = '2' if n.startswith('tree_') else '0'; p, nn, t, c, w, f, a = [z[x + lv].astype(float) for x in 'pntcwfa'];  # (broad trees: the level that stands there just before the picture takes over, so the crown keeps its outline)
+    f = f.astype(int); lay = np.round(c[:, 3] * 255).astype(int); hw = np.hypot(p[:, 0], p[:, 2]).max() * 1.02; H = p[:, 1].max() * 1.01; col, row = k % 2 * 6, k // 2; info[n] = [col, row, round(float(hw), 3), round(float(H), 3)]
     for i in range(6):
-        an = i / 6 * 2 * math.pi; d, r = V(math.sin(an), 0, math.cos(an)), V(math.cos(an), 0, -math.sin(an)); P = np.stack([(col + i + .5 + (p @ r) / hw * .5) * CW, (8 - row - 1 + p[:, 1] / H) * CH, p @ d * 1.0], 1); N = np.stack([nn @ r, nn[:, 1], nn @ d], 1); P[:, 2] *= CH / H
+        an = i / 6 * 2 * math.pi; d, r = V(math.sin(an), 0, math.cos(an)), V(math.cos(an), 0, -math.sin(an)); P = np.stack([(col + i + .5 + (p @ r) / hw * .5) * CW, (8 - row - 1 + p[:, 1] / H) * CH, p @ d * 1.0], 1); N = np.stack([nn @ r, nn[:, 1], nn @ d], 1); P[:, 2] *= CH / H; P[:, 1] = np.maximum(P[:, 1], (7 - row) * CH + .6)   # (what is under the ground stays out of the row below; the trunk above it stays whole)
         for l in np.unique(lay):
-            m = (lay[f[:, 0]] == l) & (P[f][:, :, 1].min(1) > (7 - row) * CH - 6); fl = f[m]; u, inv = np.unique(fl, return_inverse=True)
+            fn = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]]); thin = (np.abs(fn @ d) < np.linalg.norm(fn, axis=1) * .24) & (l in (1, 8))   # (sprays seen from their edge would stand out as needles: mats.ts leaves them out as well)
+            m = ~thin & (lay[f[:, 0]] == l); fl = f[m]; u, inv = np.unique(fl, return_inverse=True)
             if len(u): G.setdefault(l, []).append((P[u], N[u], t[u], c[u, :3] * np.sqrt(a[u] * .45 + .55)[:, None], inv.reshape(-1, 3), np.full(len(u), float(l < 2 or l == 8))))
 gs = []
 for l, L in G.items():

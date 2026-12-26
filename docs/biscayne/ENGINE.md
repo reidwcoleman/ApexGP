@@ -33,7 +33,7 @@ Lamps on walls should have `dir: [nx, 0, nz, -0.1]` (away from the wall), or the
 Standing lamps without an `on` function also feed the city's light map (far streets, glow between walls); lamps with `on` do not. Narrow strong lamps (cos > .8, over 2500 cd) get a beam in the damp air by themselves.
 
 ## Units
-`U.unit` = scene irradiance for one lux; it follows the sun's altitude (4.4e-5 at noon, 2e-3 at sunset, 0.055 at night), so a scene value of 1 always is "about as bright as a well-lit pale wall". Sun at noon about 5, clear sky about 1.2 (irradiance). Eye adaptation then moves the picture by at most a stop or so. The sun stands as over Miami in late February: sunrise 6:55, noon 12:35, sunset 18:20; lamps come on between 17:55 and 19:00 (`env.night` 0..1).
+`U.unit` = scene irradiance for one lux; it follows the sun's altitude (4.4e-5 at noon, 2e-3 at sunset, 0.055 at night), so a scene value of 1 always is "about as bright as a well-lit pale wall". Sun at noon about 5, clear sky about 1.2 (irradiance). Eye adaptation then moves the picture by at most a stop or so. The sun goes the way it goes in late March, due west in the evening, so golden light comes straight through the cross streets of the beach: up at 6:54, down at 18:12. Dawn and dusk run at half speed (`turn()` in `atmos.ts`): golden till 18.2, blue hour round 19, dark at 19.4; `env.night` 0..1 follows.
 `env`: `hour`, `cloud` (0 .1 clear with a few heaps, .25 usual, .6 much, 1 overcast), `rain`, `wet`, `wind`. After a jump of the hour the clouds take about a dozen frames to follow.
 
 ## How a frame is made (`gfx/`)
@@ -63,6 +63,16 @@ Qualities (inner size; widest finished picture): low .6, 1280 dots, no mirrors, 
 * **Horizon**: how high the houses reach in 1024 directions, by distance (counted anew every 1.4 m, .3 ms). `eng.horizon.hidden(x, z, halfWidth, top)` = true when houses surely hide it. Used for houses, their pieces and squares of props. Shadows never ask it. `?whole=1` or `BB.eng.parts.off = true` draws everything, `BB.eng.horizon.on = false` hides nothing behind houses.
 * `scene.matrixWorldAutoUpdate` is off: `frame()` works out all places once instead of six times. Whoever renders the scene outside `frame()` with new objects calls `scene.updateMatrixWorld()` first.
 * **Shader rules that paid off on the M1**: looks at pictures written out side by side (vec4 of four) beat loops with a running count; no local arrays with a running index (they go to slow memory); lists read in a loop belong in a uniform buffer (`LAMP_BUF`), not in a float picture; an extra pass that reads the shadow maps costs about 1 ms however small it is. Rolling dice between two pictures shows as a dot pattern when they differ much.
+
+## Light and edges, second pass (Dec 26, night)
+* **"Moves by itself" has one measure**: more than one dot a frame (`lastZ` writes it, `taaJoin` and `cityLight` ask it), with a band around it in which either answer is right. When writer and reader had different limits (0.4 and 1.25 dots), every slow walker lost his old frames in every frame: that was the stair-stepped, black-blocked crowd.
+* **Lamp lists**: a full cell (24) drops its faintest lamp. When it dropped whoever came last, light and wet mirrors ended at the borders of the 8 m cells.
+* **Narrow lamps** (`dir[3]` over .8) are headlamps: wide, flat, soft on all sides, a tenth above the horizon, no burnt patch close by. Anything else that shines narrowly takes `dir[3]` up to .8.
+* **Small bright things in the surroundings' picture** are held at 2 (blurred levels) and in the bounce at .45 by night: a green traffic light over the car used to colour the street, cars and faces teal.
+* **Rain at night** is lit by the lamps (`DROP_LIGHT`): drops shine before a lamp; a second fall to 42 m is drawn only at night. 0.2 to 0.4 ms, in rain only.
+* **Clouds**: every quarter hour of the clock has its own sky after a jump of the hour (`Clouds.other`); the picture of the sky is read with a smooth curve (four looks).
+* **Golden hour**: `BOUNCE.w` = how golden (more light from sunlit walls), `screen.tint` warm; a little cooler in the blue hour.
+* **Ground far off at a flat angle** (beyond 45-90 m) gets no screen shade: it crawled on the bay. Far water has roughness .57 and so no single mirror rays.
 
 ## Measuring
 `tools/biscayne/heavy.sh gpu node tools/biscayne/perf.mjs "hour=17.6&q=high" '["ocean_drive_10","brickell_ave+rain","ocean_drive_10+night"]' fps,bench,who,groups` (all words: see its head). `glide:Brickell Avenue` carries the car down a street at 45 m/s and counts long frames (use `auto=0`). `same` compares the picture with and without leaving things out. Compare versions on a still place (`traffic=0&crowd=0`, no autopilot): with traffic two loads differ by 2 ms.

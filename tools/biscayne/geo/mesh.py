@@ -120,8 +120,9 @@ def main():
     def mounds(V):
         h = np.zeros(len(V)); i = np.flatnonzero(shapely.contains_xy(dunes, *V.T)); p = V[i]; k = np.clip((nd_(p, 12.) - .3) / 6.5, 0, 1); h[i] = k * k * (3 - 2 * k) * np.clip(.95 + wav(p, (.32, .11, .23, 0), (.24, -.31, .17, 2), (.16, .52, .43, 4)), .25, 1.7)
         i = np.flatnonzero(shapely.contains_xy(sands, *V.T)); p = V[i]; k = np.clip((ns_(p, 20.) - .5) / 9, 0, 1) * np.clip((dshore(p) - 9) / 14, 0, 1); h[i] = k * wav(p, (.07, .14, .09, 1), (.055, -.21, .27, 0), (.045, .38, -.16, 3), (.03, .5, .61, 5)); return h
+    Y = load('yards'); isl, sep, drive = Y['isl'].simplify(.02), Y['sep'], Y['drive']; ring = lambda g: polys(g.difference(g.buffer(-.15, join_style='mitre')))          # kerbed islands in car parks, paved drives
     beachy = polys(unary_union([g for n, g in plan if n in ('sand', 'grass', 'concrete', 'path', 'paver')] + [seabed])).intersection(shore.buffer(95))
-    geoms = [g for _, g in plan] + [road, svc, lots, mouth, flare, seabed, inner.boundary.intersection(level.union(solids))] + [shapely.unary_union(rl).difference(level).difference(flush)] + [c.intersection(beachy) for c in contours] + [net_(dunes, 3.4), net_(sands, 7.)]
+    geoms = [g for _, g in plan] + [isl, sep, ring(isl), ring(sep), polys(drive.intersection(svc)), road, svc, lots, mouth, flare, seabed, inner.boundary.intersection(level.union(solids))] + [shapely.unary_union(rl).difference(level).difference(flush)] + [c.intersection(beachy) for c in contours] + [net_(dunes, 3.4), net_(sands, 7.)]
     for s, d in S.items():
         if d['solid'].is_empty: continue
         geoms += [d['solid'], d['road'].boundary.intersection(d['solid']), rail[s].boundary.intersection(d['solid']), cross_lines(d['line'], .6).intersection(d['solid'])]
@@ -140,7 +141,7 @@ def main():
     for s_, d in S.items():
         if d['solid'].is_empty: continue
         label(rail[s_].intersection(d['solid']), 3, 12 + s_ * 3); label(d['road'].intersection(d['solid']), 0, 10 + s_ * 3); label(d['solid'], 2, 11 + s_ * 3)
-    label(road, 0, 0); label(svc, 0, 1); label(lots, 6, 1); PK = dict(kerb=3, median=14, pool=10, court=13, sidewalk=2, paver=7, path=13, sand=5, grass=4, concrete=1, ballast=9, dirt=9)
+    label(road, 0, 0); [(label(ring(g), 3, k), label(g, 14, k)) for g, k in ((sep, 3), (isl, 4)) if not g.is_empty]; label(drive.intersection(svc), 7, 1); label(svc, 0, 1); label(lots, 6, 1); PK = dict(kerb=3, median=14, pool=10, court=13, sidewalk=2, paver=7, path=13, sand=5, grass=4, concrete=1, ballast=9, dirt=9)
     for nm, g in plan: label(g, PK[nm], 2 if nm == 'pool' else 1)
     label(seabed, 5, 1); say('unlabelled on land', shapely.contains_xy(R['land'], *c[todo].T).sum() if todo.any() else 0)
     wet = (kind == 5) & (dshore(c) < 7) | (kind == 5) & ~shapely.contains_xy(R['land'], *c.T); kind[wet] = 11
@@ -152,6 +153,7 @@ def main():
         if cl == 0: return base[vi] - KERB + crown[vi]
         if cl == 1: return base[vi] - (KERB - .012) * dr[vi]
         if cl == 2: return base[vi] - .22
+        if cl in (3, 4): return base[vi] + (.075 if cl == 3 else .13)
         s_ = (cl - 10) // 3; w = (cl - 10) % 3; e = lift[s_](p); return L[vi] + e + (-KERB + crown[vi] if w == 0 else 0 if w == 1 else np.clip(e * 1.6, 0.012, RAIL))
     M = assemble(V, F, K, kind, cls, height, len(names), lambda a, b: -2.6); tiles = {names[i]: m for i, m in enumerate(M)}; say('ground done')
     save('ground', (tiles, full, rail))

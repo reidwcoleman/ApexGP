@@ -3,7 +3,7 @@ import type { Ctx } from '../ctx';
 import { KIND } from '../ctx';
 import { loadBx } from '../bx';
 import { LAYER } from '../gfx/shadows';
-import { loadKit, WRAP, type Kit } from '../ground/kit';
+import { loadKit, sharpen, WRAP, type Kit } from '../ground/kit';
 import { decalMat, farMat, hardMat, paintMat, roadMat, softMat } from '../ground/mats';
 import { Skids } from '../ground/skids';
 import { MAP, T, type MapsOut, type Piece, type TileOut } from '../ground/types';
@@ -61,7 +61,7 @@ export default { name: 'ground',
   async init(c: Ctx) {
     s.c = c; c.camera.layers.enable(LAYER.main); /* (the plain engine does not do it) */ s.group = new THREE.Group(); s.group.name = 'ground'; c.scene.add(s.group); let n = 0; const tick = () => c.progress('ground', Math.min(.8, ++n / 32)); state = new THREE.DataTexture(new Uint8Array(64 * 64), 64, 64, THREE.RedFormat); state.minFilter = state.magFilter = THREE.NearestFilter; state.needsUpdate = true;
     for (let i = 0; i < 2; i++) { const w = new Worker(new URL('../ground/worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { const f = wait.get(e.data.id); wait.delete(e.data.id); if (e.data.error) console.error('[ground worker]', e.data.error); f?.(e.data.out ?? null); }; w.onerror = (e) => console.error('[ground worker]', e.message); w.postMessage({ base: document.baseURI }); workers.push(w); }
-    const kit = s.kit = await loadKit(tick); for (const [ix, iz] of kit.tiles) have.add(`${ix}_${iz}`); s.mats = { road: roadMat(kit), hard: hardMat(kit), soft: softMat(kit), paint: paintMat(kit), decals: decalMat(kit), shade: new THREE.MeshStandardNodeMaterial() }; for (const t of [kit.mapA, kit.mapB]) (c.renderer as any).initTexture(t);
+    const kit = s.kit = await loadKit(tick); sharpen(kit, c.renderer); for (const [ix, iz] of kit.tiles) have.add(`${ix}_${iz}`); s.mats = { road: roadMat(kit), hard: hardMat(kit), soft: softMat(kit), paint: paintMat(kit), decals: decalMat(kit), shade: new THREE.MeshStandardNodeMaterial() }; for (const t of [kit.mapA, kit.mapB]) (c.renderer as any).initTexture(t);
     s.skids = new Skids(c, kit, s.group); await far(kit); const solid = await ask<{ walls: Float32Array; posts: Float32Array }>('walls'); if (solid) { c.solids.addWalls('geo', solid.walls); c.solids.addPosts('geo', solid.posts); }
     // the first streets stand before the game begins
     const t0 = performance.now(); while (performance.now() - t0 < 12000) { step(99); if (!missing(300) && mapsLeft === 0) break; await new Promise((r) => setTimeout(r, 15)); } try { await c.sys.engine?.warm?.([s.group]); } catch { /* (the plain engine has nothing to build ahead) */ } c.progress('ground', 1); },

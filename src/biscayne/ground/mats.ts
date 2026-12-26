@@ -21,15 +21,15 @@ export const kindTone = (() => { let a: N, b: N; return { tone: (k: N): N => (a 
 const afar = (T: ReturnType<typeof tools>, k: N, bias = 0): N => { const a = T.photo(bias).toVar(), q = a.div(kindTone.photo(k)), l = lum(q); return mix(kindTone.tone(k).mul(mix(vec3(l), q, .75).clamp(.45, 1.55)), a.mul(a).mul(.62), .5); };
 const FAR0 = 110, FAR1 = 540;
 
-interface Look { c: N; r: N; /** the surface, bumps and all, and the plain plane it lies on (world) */ n: N; flat: N; T: ReturnType<typeof tools>; /** 0 glazed .. 1 thirsty: how much it darkens when wet */ porosity: number | N; /** how readily water stands on it */ puddle?: number | N; /** height of the bumps 0..1 */ h?: N; /** 0..1 water that lies there anyway */ pool?: N }
+interface Look { c: N; r: N; /** the surface, bumps and all, and the plain plane it lies on (world) */ n: N; flat: N; T: ReturnType<typeof tools>; /** 0 glazed .. 1 thirsty: how much it darkens when wet */ porosity: number | N; /** how readily water stands on it */ puddle?: number | N; /** height of the bumps 0..1 */ h?: N; /** 0..1 water that lies there anyway */ pool?: N; /** 0..1 blades: water runs down between them, wet grass is dark and never a mirror */ blades?: N }
 /** works the surface out once (inside one function, so that branches are allowed), puts rain on it and hands colour, roughness and normal to the material.
  *  The rain is that of gfx/surface.ts wetSurface(), written again here because that one asks the material for its normal, which is only being made */
 function finish(m: THREE.MeshStandardNodeMaterial, body: () => Look) {
   const all = Fn(() => { const o = body(), { P, noise } = o.T, cc = vec3(o.c).toVar(), rr = float(o.r).toVar(), nn = vec3(o.n).toVar(), por = float(o.porosity).toVar(), pu = float(o.puddle ?? 0).toVar(), hh = float(o.h ?? .5).toVar(), up = smoothstep(.9, .985, o.flat.y).toVar();
     If(U.wet.greaterThan(.004), () => {
       const w = U.wet.mul(mix(float(.55), float(1), o.flat.y.clamp(0, 1))).toVar(), a = noise(38, .17), b = noise(9.7, .53), level = a.r.mul(.62).add(b.g.mul(.28)).add(noise(2.1).b.mul(.1)), lim = mix(float(.94), float(.42), U.wet.mul(pu).clamp(0, 1)), pool = smoothstep(lim, lim.add(.11), level).mul(smoothstep(.02, .25, U.wet)).mul(up).mul(step(.01, pu)).add(smoothstep(.45, .85, hh.oneMinus()).mul(U.wet).mul(up).mul(.3)).clamp(0, 1).toVar();
-      const wetc = cc.mul(mix(float(1), mix(float(.82), float(.40), por), w)), l = lum(wetc), c1 = mix(vec3(l), wetc, w.mul(por).mul(.18).add(1)).toVar(); cc.assign(mix(c1, c1.mul(.7), pool).max(0)); const film = mix(rr, rr.mul(.40).max(.14).add(noise(.37).r.sub(.5).mul(.10)), w); rr.assign(mix(film, float(.025), pool));
-      const rip = ripples(P).mul(pool.mul(.5).add(.035)).mul(up).mul(smoothstep(.02, .2, U.rain)); nn.assign(normalize(mix(nn, o.flat, w.mul(up).mul(por).mul(.62)))); nn.assign(normalize(mix(nn, vec3(0, 1, 0), pool.mul(.96)).add(vec3(rip.x, 0, rip.y).mul(.35)))); });
+      const wetc = cc.mul(mix(float(1), mix(float(.82), float(.40), por), w)), l = lum(wetc), c1 = mix(vec3(l), wetc, w.mul(por).mul(.18).add(1)).toVar(); cc.assign(mix(c1, c1.mul(.7), pool).max(0)); if (o.blades) pool.mulAssign(float(o.blades).oneMinus()); const film = mix(rr, rr.mul(o.blades ? mix(float(.40), float(.88), o.blades) : .40).max(.14).add(noise(.37).r.sub(.5).mul(.10)), w); rr.assign(mix(film, float(.025), pool));
+      const rip = ripples(P).mul(pool.mul(.5).add(.035)).mul(up).mul(smoothstep(.02, .2, U.rain)); nn.assign(normalize(mix(nn, o.flat, w.mul(up).mul(por).mul(o.blades ? float(o.blades).oneMinus().mul(.62) : .62)))); nn.assign(normalize(mix(nn, vec3(0, 1, 0), pool.mul(.96)).add(vec3(rip.x, 0, rip.y).mul(.35)))); });
     if (o.pool) nn.assign(normalize(mix(nn, vec3(0, 1, 0), o.pool))); return mat3(cc, toView(nn), vec3(rr, 0, 0)); })().toVar() as N;
   m.colorNode = vec4(all.element(0), 1); m.normalNode = normalize(all.element(1)); m.roughnessNode = clamp(all.element(2).x, .03, 1);
 }
@@ -136,7 +136,7 @@ export function softMat(k: Kit) {
     c.assign(mix(mix(green, dry, k0), mix(vec3(.47, .425, .345), vec3(.575, .53, .445), n2.b.mul(.5).add(.27)).mul(w.c.mul(.25).add(.75)), sandy)); c.assign(mix(c, c.mul(vec3(1.35, 1.12, 1.0)), dune.mul(sandy.oneMinus()).mul(.7))); c.mulAssign(mix(mix(float(.82), float(1.16), n3.g), 1, sandy)); r.assign(mix(float(.86), .95, k0)); b2.assign(mix(g.n.mul(1.1), w.n, k0)); h.assign(mix(g.h, w.h, k0));
   });
   b2.mulAssign(smoothstep(90, 14, eye).mul(.75).add(.25)); c.assign(mix(c, afar(T, K, 1), smoothstep(FAR0, FAR1, eye))); const n = normalize(Ng.add(vec3(b2.x, 0, b2.y)));
-  void W; return { T, flat: Ng, c, r, n, porosity: select(isSand, .75, .4), puddle: select(isSand, 0, .25), pool: film.mul(.75) }; }); m.name = 'ground soft'; return m;
+  void W; return { T, flat: Ng, c, r, n, porosity: select(isSand, .75, .4), puddle: select(isSand, 0, .25), pool: film.mul(.75), blades: select(K.equal(KIND.grass).or(K.equal(KIND.median)), 1, 0) }; }); m.name = 'ground soft'; return m;
 }
 
 /** thermoplastic markings: thick, chipped where wheels run, the stones showing through */
@@ -167,7 +167,7 @@ export function decalMat(k: Kit) {
 export function farMat(k: Kit, state: THREE.DataTexture | null) {
   const m = new THREE.MeshStandardNodeMaterial(), info = attribute('info', 'vec4') as N, K = varying(info.x.mul(255)).add(.5).floor() as N; if (state) { const s = textureLoad(state, ivec2(info.yz.mul(255).add(.5))) as N; m.positionNode = select(s.r.greaterThan(.5), vec3(0, -900, 0), positionLocal); }
   if (!state) { m.colorNode = varying(kindTone.tone(info.x.mul(255).add(.5))); m.roughness = .9; m.name = 'ground mirror'; return m; }
-  m.colorNode = Fn(() => { const T = tools(k); return afar(T, K).mul(U.wet.mul(-.42).add(1)); })(); m.roughnessNode = mix(float(.9), .35, U.wet); m.name = 'ground far'; return m;
+  m.colorNode = Fn(() => { const T = tools(k); return afar(T, K).mul(U.wet.mul(-.42).add(1)); })(); m.roughnessNode = mix(float(.9), select(K.equal(KIND.grass).or(K.equal(KIND.median)), .82, .35), U.wet); m.name = 'ground far'; return m;
 }
 
 /** rubber on the road and furrows in the sand. `info`: strength, half width coordinate, age, sand */

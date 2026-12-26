@@ -3,6 +3,7 @@ import * as TSL from 'three/tsl';
 import { U } from '../uniforms';
 import { bend, dustAt, face2, hash3, rainDrops } from './mats';
 import { detailTile } from './detail';
+import { splinters } from './damage';
 import type { Paint, PaintKind } from './api';
 import { W } from '../gfx/core';
 import { ENV_WGSL, lightNodes } from '../gfx/light';
@@ -14,7 +15,7 @@ export const PAINTKIND: Record<PaintKind, [number, number, number, number]> = { 
   solid: [0, .5, 1, .01], metallic: [.86, .36, 1, .01], pearl: [.42, .4, 1, .01], matt: [.45, .46, .4, .42], chrome: [1, .1, 1, .02] };
 export interface PaintU { base: any; edge: any; /** metal, rough, coat, coat rough */ kind: any; flake: any }
 export function paintUniforms(p: Paint): PaintU & { set(p: Paint): void } { const u = { base: uniform(new THREE.Color()), edge: uniform(new THREE.Color()), kind: uniform(new THREE.Vector4()), flake: uniform(0), set(p: Paint) { u.base.value.setHex(p.base); u.edge.value.setHex(p.edge ?? p.base); u.kind.value.set(...PAINTKIND[p.kind]); u.flake.value = p.flake ?? 0; } }; u.set(p); return u; }
-export interface PaintIn { P: any; N: any; ao: any; toView: (n: any) => any; dirt: any; u: PaintU; /** 0..1 bare metal and scuffs from crashes at this place */ scar?: any; /** second colour (roof) mask 0..1 */ alt?: any; altColor?: any; cheap?: boolean; /** how to tell the inside of the sheet; default: which way the triangle faces */ back?: any; /** picture on the sides: rgba over the paint */ livery?: any }
+export interface PaintIn { P: any; N: any; ao: any; toView: (n: any) => any; dirt: any; u: PaintU; /** 0..1 bare metal and scuffs from crashes at this place */ scar?: any; /** 0..1 on the back of a fold */ crease?: any; /** second colour (roof) mask 0..1 */ alt?: any; altColor?: any; cheap?: boolean; /** how to tell the inside of the sheet; default: which way the triangle faces */ back?: any; /** picture on the sides: rgba over the paint */ livery?: any }
 export function paint(s: PaintIn) {
   const N = normalize(s.N), P = s.P, back = s.back ?? frontFacing.not(), near = saturate(float(1.5).sub(fwidth(P.x.add(P.y).add(P.z)).mul(1100)));
   const Nv = s.toView(N), nv = saturate(abs(dot(Nv, positionViewDirection))); const d = dustAt(P, N, s.dirt);
@@ -29,7 +30,10 @@ export function paint(s: PaintIn) {
       const g = texture(detailTile(), face2(P, N).mul(2.1)), g2 = texture(detailTile(), face2(P, N).mul(2.1).add(vec2(.004, 0))), g3 = texture(detailTile(), face2(P, N).mul(2.1).add(vec2(0, .004))); cn.assign(bend(N, vec2(g2.b.sub(g.b), g3.b.sub(g.b)).mul(near).mul(.045)));
       If(U.wet.greaterThan(.02), () => { const up = N.y.max(0), w = rainDrops(face2(P, N), up.oneMinus(), U.wet.mul(.8)); cn.assign(bend(cn, w.xy.mul(near.mul(.8).add(.1)))); ro.assign(mix(ro, .25, U.wet.mul(.5))); });
     }
-    if (s.scar !== undefined) { const k = s.scar, g = texture(detailTile(), vec2(P.z.add(P.x).mul(.31), P.y.mul(2.6))), g2 = texture(detailTile(), vec2(P.z.sub(P.x).mul(1.1).add(.3), P.y.mul(5.3))), line = smoothstep(.55, .66, g.b.mul(.6).add(g2.b.mul(.4)).add(k.mul(.22))).mul(smoothstep(.12, .5, k)).mul(.85); col.assign(mix(col, mix(vec3(.24, .24, .235), vec3(.05), smoothstep(.42, .62, g2.b)), line)); me.assign(mix(me, .5, line)); ro.assign(mix(ro, .6, line)); cc.mulAssign(line.oneMinus()); cr.assign(mix(cr, .35, saturate(k.mul(.8)))); }
+    if (s.scar !== undefined) { // what a blow leaves on the paint: long scratches the way things slid along, chips with hard edges down to the grey primer and on to bare steel, first of all along the backs of the folds; rubbed-in black from whatever it was
+      const k = s.scar, q = face2(P, N), side = N.y.abs().lessThan(.7), w = select(side, q, q.yx), T = (x: any) => texture(detailTile(), x), n1 = T(q.mul(3.3)).b, n2 = T(q.mul(12.7).add(.37)).b, st = T(vec2(w.x.mul(.5), w.y.mul(4.7))).b, st2 = T(vec2(w.x.mul(.027).add(.6), w.y.mul(1.9))).a, c = n1.mul(.42).add(n2.mul(.26)).add(st.mul(.32)).add(k.mul(.36)).add((s.crease ?? float(0)).mul(.30)), e = clamp(fwidth(c), .008, .2);
+      const bare = smoothstep(e.negate(), e, c.sub(.93)), steel = smoothstep(e.negate(), e, c.sub(1.02)), fine = smoothstep(.80, .95, st2).mul(smoothstep(.05, .4, k)).mul(.55).mul(near.mul(.7).add(.3)), rub = smoothstep(.45, .75, st.mul(.6).add(n1.mul(.4))).mul(k).mul(k).mul(.55);
+      col.assign(mix(col, vec3(.02), rub)); cc.mulAssign(rub.mul(.8).oneMinus()); col.assign(mix(col, vec3(.46, .45, .43), fine)); ro.assign(mix(ro, .55, fine)); col.assign(mix(col, vec3(.36, .355, .34), bare)); me.assign(mix(me, 0, bare)); ro.assign(mix(ro, .7, bare)); col.assign(mix(col, mix(vec3(.38, .38, .39), vec3(.60, .60, .61), st2), steel)); me.assign(mix(me, 1, steel)); ro.assign(mix(ro, mix(float(.48), float(.28), st2), steel)); cc.mulAssign(max(bare, fine).oneMinus()); cr.assign(mix(cr, .12, k.mul(.5))); }
     col.assign(mix(col, vec3(.2, .17, .135), d)); ro.assign(mix(ro, .85, d)); me.mulAssign(d.oneMinus()); cc.mulAssign(d.mul(.85).oneMinus()); cr.assign(mix(cr, .3, d));
     // from behind, sheet metal is the dark lining of the cabin
     If(back, () => { col.assign(vec3(.014, .014, .015)); ro.assign(.95); me.assign(0); cc.assign(0); nr.assign(N.negate()); cn.assign(N.negate()); }); // (and it faces the other way: the sun does not reach it)
@@ -37,7 +41,7 @@ export function paint(s: PaintIn) {
   })();
   return { color: main, rough: ro, metal: me, normal: s.toView(nr), coat: cc, coatRough: cr, coatNormal: s.toView(cn), ao };
 }
-export interface GlassIn { P: any; N: any; id: any; toView: (n: any) => any; dirt: any; /** 0..1 how dark the windows are */ tint: any; /** 0..1 rain left by the wipers */ water?: any; crack?: any; glow?: any; cheap?: boolean }
+export interface GlassIn { P: any; N: any; id: any; toView: (n: any) => any; dirt: any; /** 0..1 how dark the windows are */ tint: any; /** 0..1 rain left by the wipers */ water?: any; crack?: any; glow?: any; cheap?: boolean; /** 1 = this lamp is smashed */ broken?: any }
 /** thin glass drawn as light added over what is behind: rgb is only what it mirrors, alpha what it swallows. Needs blending ONE, ONE_MINUS_SRC_ALPHA (see glassBlend) */
 export function glass(s: GlassIn, ids: { clear: number; redglass: number; amber: number }) {
   const N = normalize(s.N), P = s.P, near = saturate(float(1.5).sub(fwidth(P.x.add(P.y).add(P.z)).mul(1100))), nr = vec3(0).toVar('gN'), al = float(0).toVar('gA'), ro = float(.02).toVar('gR'), col = vec3(0).toVar('gC');
@@ -47,6 +51,7 @@ export function glass(s: GlassIn, ids: { clear: number; redglass: number; amber:
     const d = dustAt(P, N, s.dirt).mul(.6); col.assign(mix(col, vec3(.2, .17, .135), d)); al.assign(max(al, d.mul(.8))); ro.assign(mix(ro, .5, d));
     if (!s.cheap) If(U.wet.greaterThan(.02), () => { const w = rainDrops(face2(P, N), N.y.max(0).oneMinus(), U.wet.mul(.95).mul(s.water ?? 1)); nr.assign(bend(N, w.xy.mul(near))); al.addAssign(w.z.mul(.10)); });
     if (s.crack !== undefined) { const k = s.crack; col.assign(mix(col, vec3(.55, .58, .6), k)); al.assign(max(al, k.mul(.75))); ro.assign(mix(ro, .3, k)); nr.assign(normalize(nr.add(hash3(floor(P.mul(60))).sub(.5).mul(k.mul(.5))))); }
+    if (s.broken) If(s.broken.greaterThan(.5).and(lampGlass.or(red).or(amb)), () => { const b = splinters(face2(P, N)); al.assign(mix(max(al, b.y.mul(.45)), float(0), b.x)); col.assign(mix(col, vec3(.45, .48, .5), b.y.mul(.6))); nr.assign(bend(N, b.zw.mul(.45))); }); // most of it lies on the road
     return vec4(col, 1);
   })();
   return { color: main, alpha: al, rough: ro, normal: s.toView(nr) };

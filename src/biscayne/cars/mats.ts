@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { U } from '../uniforms';
 import { detailTile, tyreSide } from './detail';
+import { splinters } from './damage';
 const { Fn, If, attribute, float, vec2, vec3, vec4, varying, normalize, mix, smoothstep, clamp, abs, max, min, pow, dot, fract, floor, sin, cos, atan, length, fwidth, select, texture, uniformArray, positionViewDirection, frontFacing, step, exp, sign, saturate, cross, positionPrevious } = TSL as any; // (its types do not follow the shader code)
 /** What a car is made of. Every vertex carries a number: kit.MATS in tools/biscayne/blender/cars/kit.py has the same list. One material draws them all ("solid"); paint and glass have their own. */
 export const MATS = 'paint paint2 glass clear chrome satin dark gloss plastic rubber tyre rim disc caliper carbon leather suede reflector low high drl brake tail left right reverse plate gen genm tex grille cloth screen sirenR sirenB skin mirror redglass amber under texpaint glow stitch rim2 lens decal rev icon'.split(' ');
@@ -35,7 +36,7 @@ export const rainDrops = Fn(([uv, steep, amount]: any) => {
 /** road dust: more near the ground, in clouds. 0..1 */
 export const dustAt = (P: any, N: any, dirt: any) => { const n = texture(D(), face2(P, N).mul(.55)).b; return saturate(smoothstep(.75, .05, P.y).mul(.8).add(N.y.max(0).mul(.35)).add(n.sub(.5).mul(.9))).mul(dirt); };
 
-export interface SolidIn { id: any; ao: any; /** place in the car, metres */ P: any; /** unit normal in the car's frame */ N: any; col: any; uv: any; /** car frame -> view */ toView: (n: any) => any; /** rgb glow of a lamp material */ glow: (id: any) => any; dirt: any; /** wheel frame: place from the hub (x across), and [tyre radius, rim radius, half width] */ hub?: { P: any; dim: any; /** normal in the wheel's own frame, if N is not */ N?: any; on?: any }; caliper?: any; rim?: any; trim?: any; heat?: any; plate?: (uv: any) => any; tex?: (uv: any, page: any) => any; screen?: (uv: any) => any; /** what a mirror shows here: rgb light, a = 1 when there is a picture */ mirror?: (P: any) => any; /** cheap = far or many: no fine relief */ cheap?: boolean }
+export interface SolidIn { id: any; ao: any; /** place in the car, metres */ P: any; /** unit normal in the car's frame */ N: any; col: any; uv: any; /** car frame -> view */ toView: (n: any) => any; /** rgb glow of a lamp material */ glow: (id: any) => any; dirt: any; /** wheel frame: place from the hub (x across), and [tyre radius, rim radius, half width] */ hub?: { P: any; dim: any; /** normal in the wheel's own frame, if N is not */ N?: any; on?: any }; caliper?: any; rim?: any; trim?: any; heat?: any; plate?: (uv: any) => any; tex?: (uv: any, page: any) => any; screen?: (uv: any) => any; /** what a mirror shows here: rgb light, a = 1 when there is a picture */ mirror?: (P: any) => any; /** cheap = far or many: no fine relief */ cheap?: boolean; /** 1 = a lamp here is smashed */ broken?: any }
 /** colour, roughness, metal, normal (car frame), glow and shade for everything that is neither paint nor glass */
 export function solid(s: SolidIn) {
   const col = vec3(0).toVar('cCol'), ro = float(.5).toVar('cRo'), me = float(0).toVar('cMe'), nr = vec3(0, 1, 0).toVar('cNr'), em = vec3(0).toVar('cEm'), coat = float(0).toVar('cCoat'), oc = float(1).toVar('cOc');
@@ -72,6 +73,7 @@ export function solid(s: SolidIn) {
       If(is('brake', 'tail', 'left', 'right', 'redglass', 'reverse'), () => { const uv = face2(P, N).mul(260), c = fract(uv).sub(.5); nr.assign(bend(N, c.mul(near).mul(.22))); });
     }
     If(is('left', 'right'), () => { col.assign(select(P.z.lessThan(0), vec3(.2, .004, .003), col)); });
+    if (s.broken) If(s.broken.greaterThan(.5).and(is('low', 'high', 'drl', 'reflector', 'tail', 'brake', 'left', 'right', 'reverse', 'lens')), () => { const b = splinters(face2(P, N)); col.assign(mix(col.mul(.45), vec3(.008), b.x)); ro.assign(mix(ro.add(.15), float(.8), b.x)); me.mulAssign(b.x.oneMinus()); nr.assign(bend(N, b.zw.mul(.5).mul(b.x.oneMinus()))); oc.mulAssign(b.x.mul(.6).oneMinus()); });
     if (s.plate) If(is('plate'), () => { col.assign(s.plate!(s.uv)); });
     if (s.tex) If(is('tex', 'texpaint'), () => { const t = s.tex!(s.uv, s.col.r); col.assign(t.rgb); ro.assign(t.a); });
     if (s.mirror) If(is('mirror'), () => { const m = seen; em.assign(m.rgb.mul(m.a)); col.mulAssign(m.a.oneMinus().mul(.98).add(.02)); me.mulAssign(m.a.oneMinus()); });

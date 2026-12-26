@@ -77,18 +77,26 @@ def crown_masses(rng, n, c, r, k, low=-.62, size=.36, flat=.62):
     P = np.concatenate(P); P = P[rng.permutation(len(P))[:n]]; return np.asarray(c) + P * np.asarray(r)
 def tree(name, seed, H, W, fork, r0, lay, leaf, ncard, size, tint=(1, 1, 1), limbs_n=4, roots=0, npts=520, vk=.6, flat=0., btint=(1, 1, 1), lean=.15, open_=.45, far=None, masses=11, msize=.4, dark=.5, nl=(1, .36, .17), sl=(1, 1.5, 2.05)):
     rng = np.random.default_rng(seed); c = V(0, fork + (H - fork) * .52, 0); rr = V(W / 2, (H - fork) * .56, W / 2); pts = crown_masses(rng, npts, c, rr, masses, size=msize); ph = rng.random() * 6; base = [V(lean * math.sin(q * 2 + ph) * q, q * fork, lean * math.cos(q * 1.7 + ph) * q) for q in np.linspace(0, 1, 6)]; base[0][1] = -.3; lines = [base]
-    if roots:  # a banyan stands on many trunks: roots let down from the limbs
-        for i in range(roots): a = i / roots * 6.283 + rng.normal(0, .2); q = W * rng.uniform(.10, .27); x, z = math.cos(a) * q, math.sin(a) * q; lines.append([V(x, -.3, z), V(x * .98, fork * .5, z * .98), V(x * .9, fork * 1.05, z * .9), V(x * .85, fork * 1.5, z * .85)])
     N, par = grow(rng, lines, pts); kids = np.zeros(len(N), int); np.add.at(kids, par[par >= 0], 1); R = np.full(len(N), .008); ar = np.zeros(len(N))
     for i in range(len(N) - 1, -1, -1):
         if kids[i] == 0: ar[i] = .0085 ** 2.25
         R[i] = ar[i] ** (1 / 2.25)
         if par[i] >= 0: ar[par[i]] += ar[i]
     k = r0 / R.max(); R = np.where(R * k > .02, R * k, np.maximum(R, R * k)); R[0] = R[1] * 1.5
-    if roots: st = np.where(par < 0)[0]; sub = np.arange(len(N)); [R.__setitem__(slice(a, a + 4), R[a:a + 4].clip(.04, .06 + .10 * rng.random() ** 2)) for a in st[1:]]
+    props = []   # a banyan: the trunk is a bundle of grown-together roots, and more of them stand under the limbs. Each one ends inside wood at the top and in the ground at the foot, whatever the level
+    if roots:
+        r3 = np.random.default_rng(seed + 31); at = lambda y: np.array([np.interp(y, [p[1] for p in base], [p[k] for p in base]) for k in range(3)])
+        for i in range(8): a = i / 8 * 6.283 + r3.normal(0, .18); q = r3.uniform(.42, .78); rr0 = r3.uniform(.13, .25); top = fork * r3.uniform(.86, 1.02); props.append((np.array([at(y) * V(1, 0, 1) + V(math.cos(a + tw) * o, y, math.sin(a + tw) * o) for y, o, tw in ((-.3, q * 1.35, 0), (.25, q * 1.02, .05), (top * .45, q * .72, .16), (top * .8, q * .5, .26), (top, r0 * .3, .3))]), np.array([1.7, 1.15, .95, .9, .75]) * rr0))
+        far_ = [i for i in range(len(N)) if R[i] > .062 and N[i][1] > fork * 1.02 and 1.7 < math.hypot(N[i][0], N[i][2]) < W * .33]; r3.shuffle(far_); took = []
+        for i in far_:
+            p = N[i]
+            if len(took) >= roots or any(math.hypot(*(p - q)[[0, 2]]) < 1.15 for q in took): continue
+            took.append(p); rr0 = min(R[i] * .8, r3.uniform(.032, .085)); j = r3.normal(0, .10, (4, 2)); h = p[1]; props.append((np.array([(p[0] + j[0, 0], -.3, p[2] + j[0, 1]), (p[0] + j[0, 0], .2, p[2] + j[0, 1]), (p[0] + j[1, 0], h * .4, p[2] + j[1, 1]), (p[0] + j[2, 0] * .5, h * .8, p[2] + j[2, 1] * .5), tuple(p)]), np.array([2., 1.25, 1., 1., 1.35]) * rr0))
     pass; tips = np.where(kids == 0)[0]; near = np.array([i for i in range(len(N)) if R[i] < .035 and N[i][1] > fork * .9], int); out = []
     for lod in (0, 1, 2):
-        m = Mesh(lod); r2 = np.random.default_rng(seed + 9); limbs(m, N, par, R, lay, H, btint, vk, [.014, .035, .07][lod] * (1.6 if roots and lod else 1)); n = int(ncard * nl[lod]); tp = tips[N[tips][:, 1] > fork * 1.55] if roots else tips; pool = np.r_[tp, near[N[near][:, 1] > fork * 1.55]] if roots else np.r_[tips, near] if len(near) else tips; pick = r2.permutation(pool); pick = np.resize(pick, n); d = unit(N[pick] - N[np.maximum(par[pick], 0)] + unit(N[pick] - c) * .35); q = np.linalg.norm((N[pick] - c) / rr, axis=1) + (N[pick][:, 1] - c[1]) / rr[1] * .22; dp = 1 - dark * np.clip((.92 - q) / .5, 0, 1); cards(m, N[pick] - d * .1, d, c - V(0, rr[1] * .35, 0), leaf if lod == 0 else far or leaf, size * sl[lod], r2, tint, deep=dp, per=1); out.append(m)
+        m = Mesh(lod); r2 = np.random.default_rng(seed + 9); limbs(m, N, par, R, lay, H, btint, vk, [.014, .035, .07][lod]); n = int(ncard * nl[lod]); tp = tips[N[tips][:, 1] > fork * 1.55] if roots else tips; pool = np.r_[tp, near[N[near][:, 1] > fork * 1.55]] if roots else np.r_[tips, near] if len(near) else tips; pick = r2.permutation(pool); pick = np.resize(pick, n); d = unit(N[pick] - N[np.maximum(par[pick], 0)] + unit(N[pick] - c) * .35); q = np.linalg.norm((N[pick] - c) / rr, axis=1) + (N[pick][:, 1] - c[1]) / rr[1] * .22; dp = 1 - dark * np.clip((.92 - q) / .5, 0, 1); g = .8 * .82 * size * (sl[lod] - 1); cards(m, N[pick] - d * .1 - unit(d + unit(N[pick] - c)) * g, d, c - V(0, rr[1] * .35, 0), leaf if lod == 0 else far or leaf, size * sl[lod], r2, tint, deep=dp, per=1)
+        for P, q in props: m.lay = lay; m.tube(P, q, 9, False, w=np.stack([np.clip(P[:, 1] / 8, 0, 1)] + [np.zeros(len(P))] * 3, 1), up=V(1, 0, .01)); t = m.t[-1]; rx = q.max(); m.t[-1] = np.stack([t[:, 0] / rx / 6.2832, t[:, 1] * vk], 1); m.c[-1][:, :3] = np.asarray(btint)
+        out.append(m)
     save(name, out, dict(H=H, kind='plant'), rays=12, reach=2.2, floor=False, power=.75)
 
 def shrub(name, seed, H, W, leaf, n, size, tint=(1, 1, 1), box=None, stems=6, arch=0., far=None):
@@ -104,7 +112,7 @@ def shrub(name, seed, H, W, leaf, n, size, tint=(1, 1, 1), box=None, stems=6, ar
             for (p, o), tn in zip(S, D): cards(m, [p], [tn], p - o * 9, leaf_, sz, rng, tint, round_=.55, sway=.1, bend=.1, flat=o)
         else: cards(m, np.array(S), np.array(D), c, leaf_, sz, rng, tint, round_=.5, sway=.35)
         if box:
-            L, B = box; m.lay = palms and 0; g = m; sx, sy = palms.STRIP['green']; m.mat((.36, .4, .32)); b = .09; v = len(m.p); m.box((0, H * .46, 0), (L, H * .92, B - b * 2), 0); m.t[-1] = m.t[-1] * 0 + [(sx + 200) / 2048, (sy + 6) / 2048]; m.w[-1][:] = 0
+            L, B = box; m.lay = palms and 0; g = m; sx, sy = palms.STRIP['green']; m.mat((.36, .4, .32)); b = .09; v = len(m.p); m.box((0, H * .46, 0), (L * .8, H * .92, B - b * 2), 0); m.t[-1] = m.t[-1] * 0 + [(sx + 200) / 2048, (sy + 6) / 2048]; m.w[-1][:] = 0
         elif lod < 2:
             m.lay = 7
             for i in range(stems): a = i / stems * 6.283 + rng.normal(0, .3); q = np.linspace(0, 1, 4); L = m.lod; m.lod = 0; m.tube(np.stack([np.cos(a) * W * .28 * q ** 1.4, -.05 + H * .62 * q, np.sin(a) * W * .28 * q ** 1.4], 1), .016 * (1 - q * .6) * (W / 1.5), 4, False, w=(0, .1, 0, 0)); m.lod = L; m.c[-1][:, :3] = V(.8, .68, .55)
@@ -142,10 +150,10 @@ def garden(want):
         save('plant_agave', out, dict(kind='plant'), rays=16, reach=.5)
 if __name__ == '__main__':
     only = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; want = lambda n: not only or any(n.startswith(o) for o in only); os.makedirs(BUILD, exist_ok=True)
-    TR = {'tree_oak_a': dict(seed=3, H=9.5, W=12.5, fork=2.7, r0=.27, lay=5, leaf='oak_n', far=['oak_f', 'oak_g'], ncard=470, size=1.45, npts=560, masses=15, msize=.38), 'tree_oak_b': dict(seed=14, H=8, W=9.5, fork=2.4, r0=.2, lay=5, leaf='oak_n', far=['oak_g', 'oak_f'], ncard=330, size=1.4, npts=420, masses=12, msize=.41, lean=.35), 'tree_gumbo': dict(seed=8, H=10, W=9, fork=2.8, r0=.25, lay=6, leaf='gumbo_n', far='gumbo_f', ncard=330, size=1.45, npts=420, masses=12, msize=.38, lean=.3, dark=.35), 'tree_fig': dict(seed=5, H=11, W=16, fork=3.0, r0=.46, lay=7, leaf='ficus_n', far='ficus_f', ncard=760, size=1.75, roots=14, npts=760, masses=15, msize=.38), 'tree_seagrape': dict(seed=6, H=4.0, W=4.6, fork=.7, r0=.085, lay=7, leaf='grape_n', far='grape_f', ncard=300, size=.95, npts=230, masses=9, msize=.42, nl=(1, .55, .34), sl=(1, 1.22, 1.5), dark=.6)}
+    TR = {'tree_oak_a': dict(seed=3, H=9.5, W=12.5, fork=2.7, r0=.27, lay=5, leaf='oak_n', far=['oak_f', 'oak_g'], ncard=470, size=1.45, npts=560, masses=15, msize=.38), 'tree_oak_b': dict(seed=14, H=8, W=9.5, fork=2.4, r0=.2, lay=5, leaf='oak_n', far=['oak_g', 'oak_f'], ncard=330, size=1.4, npts=420, masses=12, msize=.41, lean=.35), 'tree_gumbo': dict(seed=8, H=10, W=9, fork=2.8, r0=.25, lay=6, leaf='gumbo_n', far='gumbo_f', ncard=330, size=1.45, npts=420, masses=12, msize=.38, lean=.3, dark=.35), 'tree_fig': dict(seed=5, H=11, W=16, fork=3.0, r0=.52, lay=7, leaf='ficus_n', far='ficus_f', ncard=760, size=1.75, roots=7, npts=760, masses=15, msize=.38), 'tree_seagrape': dict(seed=6, H=4.0, W=4.6, fork=.7, r0=.085, lay=7, leaf='grape_n', far='grape_f', ncard=300, size=.95, npts=230, masses=9, msize=.42, nl=(1, .55, .34), sl=(1, 1.22, 1.5), dark=.6)}
     for n, a in TR.items():
         if want(n): tree(n, **a)
-    SH = {'bush_bougain': dict(seed=2, H=2.0, W=2.5, leaf='bougain', n=130, size=.8, arch=.5), 'bush_hibiscus': dict(seed=3, H=1.6, W=1.6, leaf='hibiscus', n=70, size=.75), 'bush_ixora': dict(seed=4, H=.85, W=1.1, leaf='ixora', n=60, size=.5), 'bush_seagrape': dict(seed=5, H=1.5, W=2.0, leaf='grape_n', far='grape_f', n=95, size=.85), 'bush_green': dict(seed=6, H=1.2, W=1.4, leaf='hedge', n=90, size=.55), 'bush_liriope': dict(seed=7, H=.42, W=.6, leaf='liriope', n=14, size=.5, stems=0), 'bush_seaoats': dict(seed=8, H=.9, W=.9, leaf='seaoats', n=8, size=1.05, stems=0), 'hedge_a': dict(seed=9, H=1.15, W=0, leaf='hedge', n=130, size=.62, box=(2, .8)), 'hedge_b': dict(seed=10, H=.62, W=0, leaf='ficus_n', far='ficus_f', n=84, size=.6, box=(2, .6))}
+    SH = {'bush_bougain': dict(seed=2, H=2.0, W=2.5, leaf='bougain', n=130, size=.8, arch=.5), 'bush_hibiscus': dict(seed=3, H=1.6, W=1.6, leaf='hibiscus', n=70, size=.75), 'bush_ixora': dict(seed=4, H=.85, W=1.1, leaf='ixora', n=60, size=.5), 'bush_seagrape': dict(seed=5, H=1.5, W=2.0, leaf='grape_n', far='grape_f', n=95, size=.85), 'bush_green': dict(seed=6, H=1.2, W=1.4, leaf='hedge', n=90, size=.55), 'bush_liriope': dict(seed=7, H=.42, W=.6, leaf='liriope', n=14, size=.5, stems=0), 'bush_seaoats': dict(seed=8, H=.9, W=.9, leaf='seaoats', n=8, size=1.05, stems=0), 'hedge_a': dict(seed=9, H=1.15, W=0, leaf='hedge', n=130, size=.62, box=(2, .8), tint=(.86, .84, .86)), 'hedge_b': dict(seed=10, H=.62, W=0, leaf='ficus_n', far='ficus_f', n=84, size=.6, box=(2, .6), tint=(.86, .84, .86))}
     for n, a in SH.items():
         if want(n): shrub(n, **a)
     garden(want)

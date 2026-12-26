@@ -55,17 +55,27 @@ def build(id):
         for sg in (1, -1):
             for s in (W[a][0], W[a][1], TY.tyre(W[a][2], W[a][3], W[a][4], 48, False)): q = K.moved(s, np.diag([1, 1, 1]) if sg > 0 else np.diag([-1, 1, -1]), (sg * cen[a][0], cen[a][1], cen[a][2] - zc)); q = dict(q, part=np.full(len(q['P']), 1, np.uint8)); full.append(q)
     whole = K.join(full); print('ALL', len(whole['P']), {K.MATS[m]: int(n) for m, n in zip(*np.unique(bd['mat'], return_counts=True))}, flush=True); return C, info, bd, W, cen, zc, whole
+LO = '--lo' in sys.argv # only the coarser levels, the finest stays as it is
 PAINT = {K.M['paint'], K.M['paint2']}; GROUPS = [PAINT, set(range(len(K.MATS))) - PAINT - K.GLASS, K.GLASS]
+SMOOTH = [K.M[m] for m in ('gloss', 'carbon', 'glass')]; LAMPS = [K.M[m] for m in ('clear', 'reflector', 'low', 'high', 'drl', 'brake', 'tail', 'left', 'right', 'redglass', 'amber')]
+def lesser(bd, n, crumb, hi):
+    """a coarser body, n = triangles for (paint, black lacquer and glass, lamps, the rest). Smooth sheets by themselves: there a big face must not hang on a corner of a panel gap and take its turned normal (that showed as dents), so they are simplified by their normals first; lamps keep every small part; the rest by place only"""
+    out, errs, left = [], [], np.ones(len(bd['P']), bool); f = lambda w: (lambda s, m: K.simplify(s, m, w))
+    for mats, m, w, one in ((list(PAINT), n[0], 1.8, True), (SMOOTH, n[1], 1.2, True), (LAMPS, n[2], .35, False)):
+        if not m: continue
+        k = np.isin(bd['mat'], mats); left &= ~k; t = K.take(bd, k); q = (t['mat'] == K.M['reflector']) & (t['P'][..., 2].max(1) < 0); t['P'][q] += t['N'][q] * .004 # (the bowls of the tail lamps lie on black that is about to move by a millimetre)
+        p, e = K.budget(K.unite(t) if one else t, m, 0, .0003, hi=hi, f=f(w)); p, e = (p, e) if len(p['P']) <= m * 1.1 else K.budget(t, m, 0, f=K.coarse, hi=hi); out.append(p); errs.append(e)
+    r, e = K.budget(K.take(bd, left), n[3], crumb, f=K.coarse, hi=hi); print('   paint, lacquer, lamps, rest:', [len(p['P']) for p in out + [r]], ['%.1f mm' % (q * 1000) for q in errs + [e]]); return K.straight(K.join(out + [r])), max(errs + [e])
 def run(id):
     C, info, bd, W, cen, zc, whole = build(id); sh = K.Shade(whole['P'], False, whole['mat']); v = sh.seen(bd, ('paint', 'glass', 'clear', 'plate')); print(id, 'hidden faces', int((~v).sum())); bd = K.take(bd, v); whole = K.take(whole, sh.seen(whole)); sh = K.Shade(whole['P'], True, whole['mat']); bd = K.shaded(bd, sh); sc = 3.2; hi, lo = {}, {}
     for a in 'FR': spin, still, *r = W[a]; ws = K.Shade(np.concatenate([spin['P'], still['P']]), False); W[a] = (K.take(spin, ws.seen(spin)), K.take(still, ws.seen(still)), *r)
-    for lv, (nb, nw, ns) in enumerate([(135000, 15000, 3000), (42000, 3000, 600), (11500, 700, 60)]):
-        F = K.coarse if lv else K.simplify; b, e = K.budget(K.alike(bd) if lv == 2 else bd, nb, (0, .012, .03)[lv], f=F, hi=(.0008, .006, .02)[lv]); T = hi if lv == 0 else lo; T[f'body{lv}'] = K.pack(b, sc, None if lv == 0 else sh, .8, GROUPS); print(id, 'body', lv, len(b['P']), 'error %.2f mm' % (e * 1000), flush=True)
+    for lv, (nb, nw, ns) in enumerate([(135000, 15000, 3000), ((15000, 7500, 4500, 5500), 3000, 600), ((4600, 0, 0, 5000), 700, 60)]):
+        F = K.coarse if lv else K.simplify; b, e = lesser(K.alike(bd) if lv == 2 else bd, nb, (0, .012, .03)[lv], (.0008, .006, .02)[lv]) if lv else ((bd, 0) if LO else K.budget(bd, nb, 0, f=F, hi=.0008)); T = hi if lv == 0 else lo; T[f'body{lv}'] = K.pack(b, sc, None if lv == 0 else sh, .8, GROUPS); print(id, 'body', lv, len(b['P']), 'error %.2f mm' % (e * 1000), flush=True)
         for a in 'FR':
             spin, still, r, rin, w, rimx = W[a]; ty = TY.tyre(r, rin, w, (112, 56, 28)[lv], lv == 0); s, e = K.budget(K.alike(spin) if lv == 2 else spin, nw, (0, .004, .01)[lv], f=F, hi=(.0008, .004, .02)[lv]); s = K.join([s, ty, TY.tube(rin + .004, rin + .004, -w * .42, w * .42, (64, 32, 16)[lv], 'dark')]); ws = K.Shade(np.concatenate([s['P'], still['P']]), False); T[f'wheel{a}{lv}'] = K.pack(s, .5, ws, .25, GROUPS); q, _ = K.budget(still, ns, f=F, hi=.03); T[f'cal{a}{lv}'] = K.pack(q, .5, ws, .25, GROUPS)
     f, e = K.budget(K.alike(whole), 3300, .12, hi=.06, f=K.coarse, shell=True); lo['far'] = K.pack(f, sc, sh, .8, GROUPS); print('far', len(f['P']), e)
     info['lamps'] = {k: lampspots(bd, m) for k, m in (('head', 'low'), ('tail', 'tail'))}; m = dict(info, wheels={a: [cen[a][0], cen[a][1], cen[a][2] - zc] for a in 'FR'})
-    K.save(f'{K.OUT}/{id}_hi.binz', hi, m); K.save(f'{K.OUT}/{id}.binz', lo, m); json.dump(m, open(f'{K.SRC}/{id}.json', 'w'), indent=1); print(json.dumps({k: v for k, v in m.items()}))
+    LO or K.save(f'{K.OUT}/{id}_hi.binz', hi, m); K.save(f'{K.OUT}/{id}.binz', lo, m); json.dump(m, open(f'{K.SRC}/{id}.json', 'w'), indent=1); print(json.dumps({k: v for k, v in m.items()}))
 def lampspots(s, m):
     c = s['P'][s['mat'] == K.M[m]].mean(1)
     if not len(c): return []

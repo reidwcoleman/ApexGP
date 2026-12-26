@@ -27,10 +27,10 @@ def main():
     json.dump(dict(origin=[LAT0, LON0], bounds=[round(b, 2) for b in B], tile=T, tiles=tiles, streets=streets, zones=zones, places=places), open(OUT + 'map.json', 'w'), separators=(',', ':'))
     aerial(tiles); skyvis(); s = {f: os.path.getsize(OUT + f) for f in os.listdir(OUT)}; ae = sum(v for f, v in s.items() if f.startswith('aer')); print('places', len(places), 'aerial MB %.1f' % (ae / 1e6), 'all else MB %.1f' % ((sum(s.values()) - ae) / 1e6), {f: round(v / 1e6, 2) for f, v in s.items() if v > 3e5})
 def aerial(tiles):
-    A = photo.rgb(); r0, c0 = photo.px(B[0], B[1]); r1, c1 = photo.px(B[2], B[3]); w = 4096; h = round(w * (B[3] - B[1]) / (B[2] - B[0])); Image.fromarray(np.array(A[r0:r1:2, c0:c1:2])).resize((w, h), Image.LANCZOS).save(OUT + 'aerial_0.webp', quality=80, method=6)
+    A = photo.rgb(); r0, c0 = photo.px(B[0], B[1]); r1, c1 = photo.px(B[2], B[3]); w = 4096; h = round(w * (B[3] - B[1]) / (B[2] - B[0])); Image.fromarray(np.array(A[r0:r1:2, c0:c1:2])).resize((w, h), Image.LANCZOS).save(OUT + 'aerial_0.webp', quality=74, method=6)
     BD = load('buildings'); have = {tuple(np.floor(np.array(g.centroid.coords[0]) / 1024).astype(int)) for g in BD['G']}
     for ix, iz in have:
-        r0, c0 = photo.px(ix * 1024, iz * 1024); im = np.zeros((2048, 2048, 3), 'u1'); a, b = max(iz * 1024, B[1]), min(iz * 1024 + 1024, B[3]); c, d = max(ix * 1024, B[0]), min(ix * 1024 + 1024, B[2]); r1, c1 = photo.px(c, a); r2, c2 = photo.px(d, b); im[r1 - (iz * 1024 - photo.Z0) * 2:, c1 - (ix * 1024 - photo.X0) * 2:][:r2 - r1, :c2 - c1] = A[r1:r2, c1:c2]; Image.fromarray(im).resize((1024, 1024), Image.LANCZOS).save(f'{OUT}aer_{ix}_{iz}.webp', quality=62, method=6)
+        r0, c0 = photo.px(ix * 1024, iz * 1024); im = np.zeros((2048, 2048, 3), 'u1'); a, b = max(iz * 1024, B[1]), min(iz * 1024 + 1024, B[3]); c, d = max(ix * 1024, B[0]), min(ix * 1024 + 1024, B[2]); r1, c1 = photo.px(c, a); r2, c2 = photo.px(d, b); im[r1 - (iz * 1024 - photo.Z0) * 2:, c1 - (ix * 1024 - photo.X0) * 2:][:r2 - r1, :c2 - c1] = A[r1:r2, c1:c2]; Image.fromarray(im).resize((1024, 1024), Image.LANCZOS).save(f'{OUT}aer_{ix}_{iz}.webp', quality=54, method=6)
 def skyvis():
     """how much sky one sees at four heights: 24 directions marched through a height map of the houses"""
     from PIL import ImageDraw

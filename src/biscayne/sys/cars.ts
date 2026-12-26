@@ -5,15 +5,20 @@ import { LIGHT, PAINTS, SPECS, type CarOpts, type CarView, type CarsApi, type He
 import { loadHero, makeHero } from '../cars/hero';
 import { Many } from '../cars/fleet';
 import { detailTile } from '../cars/detail';
+import { settle } from '../cars/debris';
+import { afterwards, pause } from '../packs';
 const { Fn, vec3, positionWorld, mix, smoothstep, abs, float, texture } = TSL as any;
 /** All vehicles. `ctx.sys.cars.make('fulgor', { paint: 'giallo' })`, `ctx.sys.cars.fleet.add('sedan')`: see cars/api.ts.
  *  Turntable: ?only=cars&car=fulgor&paint=giallo[&turn=1][&lights=2][&fleet=1] */
-let c: Ctx; const live = new Set<any>(), heroes: HeroId[] = ['fulgor', 'marea', 'brisa'];
+let c: Ctx; const live = new Set<any>(), heroes: HeroId[] = ['fulgor', 'marea', 'brisa'], there = new Set<HeroId>();
+/** the player's own car is loaded first, the other two when the drive has begun or the garage asks */
+const have = async (h: HeroId, aside = false) => { if (!there.has(h)) await loadHero(h, aside); there.add(h); };
+const mine = (q: URLSearchParams): HeroId[] => { let kept = ''; try { kept = JSON.parse(localStorage.getItem('biscayne.v1') ?? '{}').car; } catch { /* (nothing kept) */ } const w = q.get('car'); return q.get('only') || w === 'all' || w?.includes(',') ? heroes : [heroes.find((h) => h === w) ?? heroes.find((h) => h === kept) ?? 'fulgor']; };
 const sys: System & CarsApi & Record<string, any> = {
-  name: 'cars', SPECS, PAINTS, LIGHT, heroes, fleet: null as any,
+  name: 'cars', SPECS, PAINTS, LIGHT, heroes, fleet: null as any, /** can `make` be asked for it yet? */ ready: (id: HeroId) => there.has(id), /** loads what is missing of the player's cars */ have: (id?: HeroId) => Promise.all((id ? [id] : heroes).map((h) => have(h))),
   make(id: HeroId, o: CarOpts = {}): CarView { const v = makeHero(c, id, o); live.add(v); const r = v.remove; v.remove = () => { live.delete(v); r(); }; return v; },
-  async init(ctx) { c = ctx; const q = ctx.q; let k = 0; const many = sys.fleet = new Many(ctx), just = q.get('fleet')?.split(','); await Promise.all([...heroes.map(async (h) => { await loadHero(h); c.progress('cars', ++k / 6); }), q.get('fleet') === '0' ? null : many.load((f) => c.progress('cars', .5 + f / 2), just && just[0] !== '1' ? just : undefined)]); if (q.get('only') === 'cars' || q.has('car')) turntable(q); },
-  update(dt) { let rear = false; for (const v of live) { v.frame(dt); rear ||= !!v.rear && v.group.visible; } (sys.fleet as Many).rear = rear; if (sys.turn) sys.turn(dt); if (sys.drive) sys.drive(dt); (sys.fleet as Many).update(); },
+  async init(ctx) { c = ctx; const q = ctx.q; let k = 0; const many = sys.fleet = new Many(ctx), just = q.get('fleet')?.split(','); const now = mine(q); for (const h of heroes) if (!now.includes(h)) afterwards(() => pause(400).then(() => have(h, true))); await Promise.all([...now.map(async (h) => { await have(h); c.progress('cars', ++k / 6); }), q.get('fleet') === '0' ? null : many.load((f) => c.progress('cars', .5 + f / 2), just && just[0] !== '1' ? just : undefined)]); if (q.get('only') === 'cars' || q.has('car')) turntable(q); },
+  update(dt) { let rear = false; for (const v of live) { v.frame(dt); rear ||= !!v.rear && v.group.visible; } (sys.fleet as Many).rear = rear; settle(dt); if (sys.turn) sys.turn(dt); if (sys.drive) sys.drive(dt); (sys.fleet as Many).update(); },
   stats() { return { cars: live.size, fleet: sys.fleet.count, shown: (sys.fleet as Many).shown }; },
 };
 /** a floor and one car, for looking */

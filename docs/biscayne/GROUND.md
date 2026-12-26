@@ -25,3 +25,4 @@
 * `polygonOffsetFactor` on paint and decals must stay near 0: a slope offset moves the depth by a dot's worth of road, and the contact shade then darkens every second dot of the paint (it looked like black mesh over the green lane). 4-13 mm of real height is enough.
 * A webp with alpha 0 loses its colours: `water.webp` is written with alpha >= 3 and `exact=True`, else the bay is made of streaks.
 * Water costs per dot: anisotropy of the wave picture is 2, waves finer than a dot are not looked up but counted as roughness, the sea bed deeper than 26 cm is not drawn. Beach from above: 5.8 ms -> 3.8 ms, channel 5.1 -> 3.3 (of which the engine's light is about 2.5).
+* `blades: 1` in a `Look` (grass): wet it gets darker, never glossy, and holds no puddles.

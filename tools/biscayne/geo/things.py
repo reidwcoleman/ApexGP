@@ -128,13 +128,12 @@ def main():
             if not len(s): continue
             q = at(e['p'][:, :2], s); u = at(e['p'][:, :2], s + .5) - at(e['p'][:, :2], s - .5); u /= np.hypot(*u.T)[:, None]; n = np.c_[-u[:, 1], u[:, 0]] * sg; w = np.interp(s, e['Ws'], e['W'][1 if sg > 0 else 0]); d = u if e['one'] or sg > 0 else -u; p = q + n * (w - 1.12 - rnd.uniform(0, .12, len(s)))[:, None]; h = np.interp(s, cum(e['p']), e['e']); m = h < .01
             for l_ in lsf[:1]: S.many('parked', p[m], yaw_of(d[m]) + rnd.normal(0, .012, m.sum()), 1, rnd.integers(0, 60000, m.sum()), r=1.6, road_ok=True, off_house=.6)
-    lots = RG['lots']; shapely.prepare(lots); ais = [w for w in ways if w['t'].get('service') == 'parking_aisle' and len(w['p']) > 1]
-    for w in ais:
-        p = smooth_line(w['p'], 4); L = cum(p)[-1]; s = np.arange(2.5, L - 1.5, 2.75)
-        if not len(s): continue
-        q = at(p, s); u = at(p, s + .3) - at(p, s - .3); u /= np.maximum(np.hypot(*u.T), 1e-6)[:, None]
-        for sg in (1, -1):
-            n = np.c_[-u[:, 1], u[:, 0]] * sg; m = rnd.random(len(s)) < .72; c = q + n * 5.6; m &= shapely.contains_xy(lots, *(q + n * 3.4).T) & shapely.contains_xy(lots, *(q + n * 7.6).T); f = rnd.random(len(s)) < .8; S.many('parked', c[m], (yaw_of(n) + np.where(f, 0, np.pi))[m], 1, rnd.integers(0, 60000, m.sum()), r=1.25, road_ok=True, off_house=1.2)
+    Y = load('yards')          # car parks: palms on the kerbed islands, cars only in the painted bays
+    S.many('palm_royal', Y['sep_pts'], rnd.uniform(0, 6.28, len(Y['sep_pts'])), rnd.uniform(.85, 1.05, len(Y['sep_pts'])), r=.7, road_ok=True, off_house=1.2); ip = Y['isl_pts'][::2]; iz = zo(ip)
+    for k in ('palm_sabal', 'palm_royal', 'palm_coconut'): m = np.array([(('palm_coconut' if z in beach else 'palm_royal') if h < .45 else 'palm_sabal') == k for z, h in zip(iz, np.sin(ip[:, 0] * .11 + ip[:, 1] * .07) * .5 + .5)]); S.many(k, ip[m], rnd.uniform(0, 6.28, m.sum()), rnd.uniform(.75, .95, m.sum()), r=.6, road_ok=True, off_house=1.2)
+    for r in Y['rows']:
+        o, u, n = r[:2], r[2:4], r[4:6]; c = o + u * (np.arange(int(r[6])) + .5)[:, None] * 2.6 + n * 2.72; m = rnd.random(len(c)) < .66; k = int(m.sum()); S.many('parked', c[m], yaw_of(n) + np.where(rnd.random(k) < .8, 0, np.pi), 1, rnd.integers(0, 60000, k), r=1.2, road_ok=True, off_house=.5)
+    lots = RG['lots']; shapely.prepare(lots)
     # ---- street furniture
     bs = np.array([n['p'] for n in nodes if n['t'].get('highway') == 'bus_stop' and n['t'].get('shelter') != 'no']); g = S.rd.nearest(shapely.points(bs)); q = shapely.get_coordinates(shapely.line_interpolate_point(S.rd.geometries[g], shapely.line_locate_point(S.rd.geometries[g], shapely.points(bs)))); d = bs - q; d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]; d = np.where(shapely.contains_xy(S.level, *bs.T)[:, None], -d, d); S.many('busstop', q + d * 2.2, yaw_of(-d), r=1.9, off_road=1.)
     for k, o in (('bench', 'bench'), ('waste_basket', 'bin')): v = np.array([n['p'] for n in nodes if n['t'].get('amenity') == k]); S.many(o, v, rnd.choice([0, np.pi / 2, np.pi, -np.pi / 2], len(v)), r=.6, off_road=.4)
@@ -176,7 +175,7 @@ def main():
         s = np.arange(4, cum(p)[-1] - 4, 3.2)
         if len(s): q = at(p, s); u = at(p, s + .3) - at(p, s - .3); n = np.c_[-u[:, 1], u[:, 0]] / np.maximum(np.hypot(*u.T), 1e-6)[:, None]; [S.many('cafe', [a + b * o], rnd.uniform(0, 6), 1, None, r=1.1, off_house=1) and S.many('umbrella', [a + b * o], 0, 1, rnd.random(), r=0) for k, (a, b) in enumerate(zip(q, n)) for o in (-3.6, 3.6) if (k % 12) < 7]; [S.many('planter', [a + b * o], 0, 1, None, r=.7) for k, (a, b) in enumerate(zip(q, n)) for o in (-1., 1.) if k % 12 == 9]
     # ---- boats
-    pier = [w for w in ways if w['t'].get('man_made') == 'pier']; docks = polys(unary_union([area(w) if area(w) is not None and area(w).area > 3 else LineString(w['p']).buffer(1.1, cap_style='flat') for w in pier])); dt = STRtree(segs(docks)); berth = 0
+    pier = [w for w in ways if w['t'].get('man_made') == 'pier']; docks = polys(unary_union([area(w) if area(w) is not None and area(w).area > 3 else LineString(w['p']).buffer(1.1, cap_style='flat') for w in pier] + load('yards')['docks'])); dt = STRtree(segs(docks)); berth = 0
     ashore = polys(unary_union([p for p in parts(docks) if p.distance(LAND) < 4])); shapely.prepare(ashore)          # (breakwaters out in the bay have no berths)
     for g in dt.geometries:
         if not ashore.intersects(g): continue
@@ -208,13 +207,20 @@ def main():
     for w in ways:
         b = w['t'].get('barrier')
         if b in ('fence', 'wall', 'hedge') and len(w['p']) > 1: s = np.arange(1.5, cum(w['p'])[-1], 3.); q = at(w['p'], s); d = at(w['p'], s + .4) - at(w['p'], s - .4); S.many('hedge' if b == 'hedge' else 'fence', q, yaw_of(np.c_[-d[:, 1], d[:, 0]]), 3., .1 if b == 'fence' else .5, r=.3, off_road=.4) if len(s) else 0
-    for i, e in enumerate(E):        # clipped hedges in front of the villas
-        if ez[i] in isles and e['cls'] == 4 and e['e'].max() == 0:
-            for sg in (1, -1): p, y, s = along(e, sg, 3., 3.6, 6, 6); m = (s // 21).astype(int) % 5 != 2; S.many('hedge', p[m], y[m], 3., None, r=1.2, off_road=1.4, off_house=1.)
+    for c, out in [(c, 0.) for c in Y['hedges']] + [(c, 1.) for c, k, v in Y['walls'] if k == 1]:        # clipped hedges in front of the villas, and behind the railings
+        L = cum(c)[-1]
+        if L < 2.4: continue
+        n_ = max(1, round(L / 3.)); s = (np.arange(n_) + .5) * L / n_; q = at(c, s); d = at(c, np.minimum(s + .4, L)) - at(c, np.maximum(s - .4, 0)); d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]; n = np.c_[-d[:, 1], d[:, 0]]
+        if out: n = np.where((S.road.distance(shapely.points(q + n)) > S.road.distance(shapely.points(q - n)))[:, None], n, -n); q = q + n * .75
+        S.many('hedge', q, yaw_of(n), L / n_, None, r=1.1, off_road=.9, off_house=.3)
+    for c, k, v in Y['walls']:          # colour before the walls: a bush here and there
+        if k == 0 and v % 5 < 2 and cum(c)[-1] > 5: q = at(c, np.array([.3, .5, .85]) * cum(c)[-1]); d = at(c, np.array([.35, .55, .9]) * cum(c)[-1]) - q; d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]; n = np.c_[-d[:, 1], d[:, 0]]; n = np.where((S.road.distance(shapely.points(q + n)) > S.road.distance(shapely.points(q - n)))[:, None], -n, n); S.many('bush', q + n * .75, rnd.uniform(0, 6.28, 3), rnd.uniform(.8, 1.2, 3), None, r=.7, off_road=1., off_house=.2)
+    pr = np.array([p[:2] for p in Y['palms']]); S.many('palm_royal', pr, rnd.uniform(0, 6.28, len(pr)), rnd.uniform(.9, 1.06, len(pr)), None, r=.9, off_road=.6, off_house=.7)
     for i, e in enumerate(E):
         if e['cls'] == 0 and e['e'].max() > 3 and e['L'] > 150: p, y, s = along(e, 1, 260, 16, 60, 60); S.many('billboard', p, y + .5, 1, None, r=3, off_road=2.5, off_house=3)
     for w in ways:
         if w['t'].get('leisure') == 'swimming_pool' and area(w) is not None and area(w).area > 8: a = area(w); c = a.representative_point(); T_['pool'].append((c.x, land_h(c.x, c.y) - .22, c.y, 0, np.sqrt(a.area), rnd.random()))
+    for a in Y['pools']: c = a.centroid; T_['pool'].append((c.x, land_h(c.x, c.y) - .22, c.y, 0, np.sqrt(a.area), rnd.random()))
     for w in ways:
         if w['t'].get('amenity') in ('school', 'courthouse', 'police', 'townhall', 'library', 'cruise_terminal') and area(w) is not None: b = area(w).bounds; S.many('flag', [(b[0] - 3, b[3] + 3)], 0, r=.3, off_road=1)
     cn = np.array([w['p'].mean(0) for w in ways if w['t'].get('highway') == 'construction']); S.many('cone', np.concatenate([cn + rnd.normal(0, 3, cn.shape) for _ in range(4)]), 0, r=.3)
@@ -296,8 +302,9 @@ def trees(S, zo):
                 pk = (lay == nd.maximum_filter(lay, size)) & (lay > th) & (veg > .55); rr, cc = np.nonzero(pk); k = (rr + a >= r0) & (rr + a < r0 + 2000) & (cc + b >= c0) & (cc + b < c0 + 2000); rr, cc = rr[k], cc[k]; keep.append(np.c_[(cc + b) / 2 + photo.X0, (rr + a) / 2 + photo.Z0, np.full(len(rr), size), lay[rr, cc], dens[rr, cc], v[rr, cc]])
     k = np.concatenate(keep); ok = shapely.contains_xy(LAND, k[:, 0], k[:, 1]); k = k[ok]; k = k[np.lexsort((-k[:, 3], -k[:, 2]))]; p = shift(k[:, :2]); z = zo(p); sd = shapely.contains_xy(near_sand, *p.T); r = rnd.random(len(p)); own = row(p); print('crowns seen', len(k))
     lawn = next(g for n, g in plan if n == 'grass'); shapely.prepare(lawn); bare = (z == 'port') & ~shapely.contains_xy(lawn, *k[:, :2].T)          # blue containers look green to the infrared band
+    st_ = STRtree([LineString(e['p'][:, :2]) for i, e in enumerate(E) if e['cls'] in (3, 4) and zo(at(e['p'][:, :2], [e['L'] / 2]))[0] in isles[:4]]); g_ = shapely.points(p); lane_ = np.zeros(len(p), bool); lane_[st_.query(g_, predicate='dwithin', distance=11.)[0]] = True          # (the avenues of the islands belong to their palms)
     for i in range(len(k)):
-        if bare[i]: continue
+        if bare[i] or lane_[i] and r[i] < .75: continue
         big = k[i, 2] > 10; dense = k[i, 4]; palm = not big and dense < .62 or big and dense < .3; beachy = z[i] in beach
         if palm is False and beachy and sd[i] and r[i] < .35: palm = True
         s = own[i] if palm and own[i] and r[i] < .9 else kind(z[i], palm, big and dense > .75, r[i], bool(sd[i]) and beachy); sc = rnd.uniform(.8, 1.2) if palm else np.clip(k[i, 3] / 40, .7, 1.3) * (1. if big else .7)

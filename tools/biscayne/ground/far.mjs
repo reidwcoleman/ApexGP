@@ -1,9 +1,9 @@
 /** The whole city's ground in few triangles, for everything beyond the full tiles: public/biscayne/ground/far.binz.  Kerbs melt into the ground, tile borders stay corner for corner, so a full tile and its simple neighbours meet without a gap.
  *  tools/biscayne/heavy.sh cpu node tools/biscayne/ground/far.mjs */
 import fs from 'node:fs'; import { execFileSync } from 'node:child_process'; import { MeshoptSimplifier as S } from 'meshoptimizer/simplifier'; import { read, write } from '../bx.mjs';
-await S.ready; const G = process.env.GEO_OUT ?? 'public/biscayne/geo/', D = process.env.GROUND_OUT ?? 'public/biscayne/ground/', tiles = JSON.parse(fs.readFileSync(G + 'map.json')).tiles, ERR = +(process.env.ERR ?? .22), P = [], K = [], I = [], T = []; let n = 0, was = 0; const start = [0];
+await S.ready; const G = process.env.GEO_OUT ?? 'public/biscayne/geo/', D = process.env.GROUND_OUT ?? 'public/biscayne/ground/', tiles = JSON.parse(fs.readFileSync(G + 'map.json')).tiles, ERR = +(process.env.ERR ?? .3), P = [], K = [], I = [], T = []; let n = 0, was = 0; const start = [0];
 for (const [ti, [ix, iz]] of tiles.entries()) {
-  const { a } = read(`${G}g_${ix}_${iz}.binz`), { pos, idx, kind } = a, F = kind.length; was += F;
+  const { a } = read(`${G}g_${ix}_${iz}.binz`), { pos, idx } = a, kind = a.kind.map((k) => (k === 13 || k === 3 ? 2 : k === 14 ? 4 : k)) /* (paths and kerbs have the tone of pavements, planted islands that of grass: fewer borders to keep) */, F = kind.length; was += F;
   // a corner for every kind that uses it; the same kind at the same place (kerb steps aside) is one corner
   const id = new Map(), vp = [], vk = [], ni = new Uint32Array(F * 3); for (let f = 0; f < F; f++) for (let c = 0; c < 3; c++) { const v = idx[f * 3 + c], k = kind[f], h = `${pos[v * 3]},${pos[v * 3 + 1]},${pos[v * 3 + 2]},${k}`; let j = id.get(h); if (j === undefined) { id.set(h, j = vk.length); vp.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); vk.push(k); } ni[f * 3 + c] = j; }
   const vps = Float32Array.from(vp), lock = new Uint8Array(vk.length); for (let v = 0; v < vk.length; v++) { const x = vps[v * 3], z = vps[v * 3 + 2]; if (x < .01 || x > 255.99 || z < .01 || z > 255.99) lock[v] = 1; }

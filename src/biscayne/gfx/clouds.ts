@@ -18,14 +18,13 @@ const NOISE = wgslFn(`fn cloudNoise(o: texture_storage_3d<rgba8unorm, write>, i:
 export const CLOUD_WGSL = K(`
 const CB = 0.95; const CT = 6.2;
 /* the sky over the city itself stays friendlier than the horizon: small heaps near, towers far */
-fn off0(n: texture_3d<f32>) -> vec2f { return vec2f(3.0, 7.0); }
 /* x = how thick the cloud stands here (hills of 1 to 6 km), y = how tall this part of the sky grows (km) */
-fn weather(n: texture_3d<f32>, s: sampler, q: vec2f, am: f32) -> vec2f {
+fn weather(n: texture_3d<f32>, s: sampler, q: vec2f, off: vec2f, am: f32) -> vec2f {
   let a = textureSampleLevel(n, s, vec3f(q.x / 47.0, 0.31, q.y / 47.0), 0.0).a; let b = textureSampleLevel(n, s, vec3f(q.x / 15.0, 0.77, q.y / 15.0), 0.0).a; let c = textureSampleLevel(n, s, vec3f(q.x / 5.3, 0.12, q.y / 5.3), 0.0).a; let d = textureSampleLevel(n, s, vec3f(q.x / 7.7, 0.52, q.y / 7.7), 0.0).r;
-  let far = smoothstep(7.0, 26.0, length(q - off0(n))); let fair = 1.0 - smoothstep(0.35, 0.8, am); let w = mix(a * 0.30 + b * 0.30 + c * 0.28 + d * 0.12, a * 0.16 + b * 0.24 + c * 0.38 + d * 0.22, (1.0 - far) * fair); let lo = mix(0.605, 0.12, am) - far * 0.06;
+  let far = smoothstep(7.0, 26.0, length(q - off)); let fair = 1.0 - smoothstep(0.35, 0.8, am); let w = mix(a * 0.30 + b * 0.30 + c * 0.28 + d * 0.12, a * 0.16 + b * 0.24 + c * 0.38 + d * 0.22, (1.0 - far) * fair); let lo = mix(0.605, 0.12, am) - far * 0.06;
   let tall = smoothstep(0.46, 0.72, a * 0.5 + b * 0.5 + far * 0.05); return vec2f((w - lo) / 0.30, mix(mix(0.85, 1.35, far), 4.9, tall * tall * mix(0.25, 1.0, far) * (1.0 - 0.5 * smoothstep(0.55, 1.0, am)))); }
 fn cloudAt(n: texture_3d<f32>, s: sampler, p: vec3f, off: vec2f, am: f32, fine: f32) -> f32 {
-  let h = p.y - CB; if (h < 0.0 || h > 5.2) { return 0.0; } let q = p.xz + off; let w = weather(n, s, q, am); let f = h / w.y; if (w.x <= -0.1 || f > 1.15) { return 0.0; }
+  let h = p.y - CB; if (h < 0.0 || h > 5.2) { return 0.0; } let q = p.xz + off; let w = weather(n, s, q, off, am); let f = h / w.y; if (w.x <= -0.1 || f > 1.15) { return 0.0; }
   /* a hill of cloud: the higher, the less of it is left; heaped by round lumps of a kilometre */
   let P = vec3f(q.x, p.y * 1.1, q.y); let sh = textureSampleLevel(n, s, P / 3.3, 0.0).r; let mid = textureSampleLevel(n, s, P / 2.1 + 0.4, 0.0).g;
   let k = w.x - pow(max(f, 0.0), 1.25) * 0.95; var d = (k + (sh - 0.52) * 0.95 + (mid - 0.5) * 0.34) * smoothstep(-0.01, 0.055, h + (sh - 0.5) * 0.05); if (d <= 0.02) { return 0.0; } if (fine < 0.5) { return min(d * 1.7, 1.0); }
@@ -71,14 +70,15 @@ export class Clouds {
   redraw() { this.stale = true; }
   /** one strip a frame; everything within a dozen frames after a jump in time or weather */
   update(r: THREE.WebGPURenderer, sun: THREE.Vector3, amount: number, wind: [number, number], dt: number) {
-    this.off.x -= wind[0] * 1.6 * dt / 1000; this.off.y -= wind[1] * 1.6 * dt / 1000; const jump = this.stale || this.sun.angleTo(sun) > .05 || Math.abs(this.am - amount) > .06, back = 1 - this.front, slow = 420;
+    this.off.x -= wind[0] * 1.6 * dt / 1000; this.off.y -= wind[1] * 1.6 * dt / 1000; const turned = this.sun.angleTo(sun) > .05, jump = this.stale || this.sun.angleTo(sun) > .05 || Math.abs(this.am - amount) > .06, back = 1 - this.front, slow = 420;
     if (this.fadeT >= 0) { if (jump) this.quick = true; /* no slow crossing into a picture of another hour */ this.fadeT += dt / (this.quick ? .12 : 2.5); if (this.fadeT >= 1) { this.front = back; this.fade = 0; this.fadeT = -1; this.x = -1; } else this.fade = this.fadeT; return; }
-    if (this.x < 0 || (jump && !this.quick)) { this.x = 0; this.quick = jump; this.stale = false; this.sun.copy(sun); this.am = amount; this.offs[back].copy(this.off); this.pass.u.off.value.copy(this.off); }
+    if (this.x < 0 || (jump && !this.quick)) { this.x = 0; this.quick = jump; this.stale = false; if (turned) this.other(); this.sun.copy(sun); this.am = amount; this.offs[back].copy(this.off); this.pass.u.off.value.copy(this.off); }
     const n = Math.ceil(this.w / (this.quick ? 8 : slow)), t = this.pano[back]; t.viewport.set(this.x, 0, Math.min(n, this.w - this.x), this.h); t.scissor.copy(t.viewport); this.pass.render(r, t, 0, 0, this.x > 0); this.x += n; if (this.x >= this.w) { this.fadeT = 0; this.version++; }
   }
   quick = true;
+  /** the hour of the clock: another hour has another sky, not the same heaps in another light */ hour = 17.6; private other() { const h = Math.round(this.hour * 4) / 4 - 17.5; this.off.set(3.1 + h * 13.7, 7.4 - h * 9.1); }
   /** the whole sky at once, before the first frame */
-  first(r: THREE.WebGPURenderer, sun: THREE.Vector3, amount: number) { this.sun.copy(sun); this.am = amount; this.stale = false; for (const k of [1, 0]) this.offs[k].copy(this.off); this.pass.u.off.value.copy(this.off); this.pano[0].viewport.set(0, 0, this.w, this.h); this.pass.render(r, this.pano[0]); this.version++; }
+  first(r: THREE.WebGPURenderer, sun: THREE.Vector3, amount: number) { this.other(); this.sun.copy(sun); this.am = amount; this.stale = false; for (const k of [1, 0]) this.offs[k].copy(this.off); this.pass.u.off.value.copy(this.off); this.pano[0].viewport.set(0, 0, this.w, this.h); this.pass.render(r, this.pano[0]); this.version++; }
   /** wind offset the newest finished picture was drawn with */
   get drawn() { return this.offs[1 - this.front]; }
 }

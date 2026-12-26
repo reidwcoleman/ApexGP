@@ -28,7 +28,7 @@ export type ClipName =
   // sitting (the seat is SEAT m above the feet, see below) and lying
   | 'sit' | 'sit2' | 'sit_talk' | 'sit_wait' | 'sit_table' | 'sit_drive' | 'lounge' | 'lie_back' | 'lie_front' | 'sit_towel'
   // fright
-  | 'cower' | 'panic';
+  | 'cower' | 'panic' | /** beside somebody who lies there */ 'kneel';
 
 export interface ClipInfo { name: ClipName; seconds: number; loop: boolean; /** m/s at its own pace, 0 on the spot */ speed: number }
 
@@ -48,6 +48,7 @@ export interface PersonView {
   /** something in the right hand: the arm holds it by itself (a cup upright before the chest, a bag at a straight arm), whatever the rest of the body does; 'phone' alone changes no pose: play('phone_text' | 'film' | 'phone_call', .3, { layer: 'upper' }) */ hold(what: Held | null): void;
   /** mouth moves as in talk, 0..1 */ talk(k: number): void;
   /** hit: thrown with this speed (m/s), falls, lies, gets up again after a while. No gore */ knock(vx: number, vy: number, vz: number): void;
+  /** throws himself out of the way: head and arms first, this fast (m/s); lies a moment, gets up by himself (state 'down', 'rising', 'up' as after a knock) */ dive(vx: number, vy: number, vz: number): void;
   remove(): void;
 }
 

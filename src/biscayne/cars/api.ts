@@ -93,7 +93,7 @@ export interface CarView {
   repaint(p: string | Paint): void; /** text on the centre screen (street, song) */ screen(d: { street?: string; song?: string; heading?: number }): void;
   remove(): void;
 }
-export interface FleetOpts { /** sRGB hex; a likely colour is chosen from `seed` when missing */ paint?: number; seed?: number; /** somebody inside (default: true unless parked) */ driver?: boolean; parked?: boolean; dirt?: number }
+export interface FleetOpts { /** sRGB hex; a likely colour is chosen from `seed` when missing */ paint?: number; seed?: number; /** somebody inside (default: true unless parked) */ driver?: boolean; parked?: boolean; dirt?: number; /** where it will stand: no other of its sort nearby then has the same colour */ at?: [number, number] }
 export interface FleetHandle {
   readonly type: FleetType; readonly spec: CarSpec;
   /** once a frame while it moves; a parked car needs it once. y = the road under it; steer = front wheels; wheelAngle = turned angle of the wheels (rad); lights = LIGHT bits */
@@ -102,5 +102,5 @@ export interface FleetHandle {
   /** a blow at a world point like CarView.hit; the last two are kept */ hit(x: number, y: number, z: number, dx: number, dy: number, dz: number, v: number): void;
   remove(): void;
 }
-export interface Fleet { add(type: FleetType, o?: FleetOpts): FleetHandle; readonly count: number; /** how often each sort is seen on Miami's streets: pick(random 0..1, parked?, zone?) */ pick(r: number, parked?: boolean, zone?: string): FleetType }
+export interface Fleet { add(type: FleetType, o?: FleetOpts): FleetHandle; readonly count: number; /** how often each sort is seen on Miami's streets: pick(random 0..1, parked?, zone?) */ pick(r: number, parked?: boolean, zone?: string): FleetType; /** t, or another sort when one like it already stands or drives near (x, z): rare cars 75 m apart, common ones 38 m */ vary(t: FleetType, x: number, z: number, r: number, parked?: boolean, zone?: string): FleetType }
 export interface CarsApi { make(id: HeroId, o?: CarOpts): CarView; fleet: Fleet; SPECS: typeof SPECS; PAINTS: typeof PAINTS; LIGHT: typeof LIGHT; heroes: HeroId[] }

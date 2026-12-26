@@ -20,15 +20,16 @@ def raster_polys(mask, x0, z0, s, tol=.6, least=14):
 CH = 1024.          # worked on in squares, several at a time: far faster than the whole plan at once (the squares' borders are tile borders anyway)
 def gather():
     """everything the plan is made of, for the whole map"""
-    R = load('regions'); road, svc, lots, med, land, solids = (R[k] for k in ('road', 'svc', 'lots', 'med', 'land', 'solids'))
-    pools = [a for a in areas(lambda t: t.get('leisure') == 'swimming_pool' and num0(t.get('layer')) == 0 and t.get('indoor') != 'yes') if a.area > 8]
+    from zones import ZONES; from yards import ISLES
+    R = load('regions'); Y = load('yards'); road, svc, lots, med, land, solids = (R[k] for k in ('road', 'svc', 'lots', 'med', 'land', 'solids'))
+    pools = [a for a in areas(lambda t: t.get('leisure') == 'swimming_pool' and num0(t.get('layer')) == 0 and t.get('indoor') != 'yes') if a.area > 8] + Y['pools']
     foot = lambda t, *k: t.get('highway') in ('footway', 'path', 'cycleway', 'pedestrian', 'steps') and num0(t.get('layer')) == 0 and not t.get('tunnel') and t.get('indoor') != 'yes' and not t.get('bridge')
     F = [w for w in ways if foot(w['t']) and len(w['p']) > 1]; sub = ('sidewalk', 'crossing', 'traffic_island')
     near_sea = shoreline().buffer(140); shapely.prepare(near_sea); on_sand = lambda w: w['t'].get('surface') in ('sand', 'dirt', 'ground', 'unpaved', 'grass') or w['t']['highway'] == 'path' and w['t'].get('surface') is None and near_sea.contains(Point(w['p'][len(w['p']) // 2]))          # (trodden tracks are no pavement)
     plaza = [area(w) for w in F if w['t']['highway'] == 'pedestrian' and area(w) is not None] + [LineString(w['p']).buffer(7) for w in F if w['t']['highway'] == 'pedestrian' and area(w) is None]
     prom = [LineString(w['p']).buffer(2.4) for w in F if ('walk' in w['t'].get('name', '').lower() or w['t'].get('name', '') == 'Lummus Park Promenade') and w['t'].get('footway') != 'sidewalk']
     V = photo.ndvi(); v = np.array(V[::2, ::2]).astype('f4'); v = nd.uniform_filter(v, 3); veg = nd.median_filter((v > 142).astype('u1'), 5); veg = nd.binary_opening(veg, iterations=1)
-    return dict(road=[road], svc=[svc], lots=[lots], med=[med], land=[land], solids=[solids], blds=[R['blds']], pools=pools, court=[a for a in areas(lambda t: t.get('leisure') == 'pitch' and t.get('sport') in ('tennis', 'basketball', 'pickleball', 'volleyball', 'handball') and t.get('surface') not in ('sand', 'grass'))], walk=[LineString(w['p']).buffer(1.5, quad_segs=3) for w in F if w['t'].get('footway') in sub], other=[LineString(w['p']).buffer(1.25, quad_segs=3) for w in F if w['t'].get('footway') not in sub and w['t']['highway'] != 'pedestrian' and not on_sand(w)], paver=prom + plaza,
+    return dict(isles=[ZONES[k] for k in ISLES], front=[ZONES['ocean_drive']], road=[road], svc=[svc], lots=[lots], med=[med], land=[land], solids=[solids], blds=[R['blds']], pools=pools, court=[a for a in areas(lambda t: t.get('leisure') == 'pitch' and t.get('sport') in ('tennis', 'basketball', 'pickleball', 'volleyball', 'handball') and t.get('surface') not in ('sand', 'grass'))], walk=[LineString(w['p']).buffer(1.5, quad_segs=3) for w in F if w['t'].get('footway') in sub], other=[LineString(w['p']).buffer(1.25, quad_segs=3) for w in F if w['t'].get('footway') not in sub and w['t']['highway'] != 'pedestrian' and not on_sand(w)], paver=prom + plaza,
         sand=areas(lambda t: t.get('natural') in ('beach', 'sand') and t.get('golf') is None), grass=areas(lambda t: t.get('landuse') == 'grass' or t.get('leisure') in ('garden',) or t.get('natural') in ('scrub', 'wood', 'heath')), park=areas(lambda t: t.get('leisure') in ('park', 'playground', 'dog_park') or t.get('landuse') == 'recreation_ground'),
         dirt=areas(lambda t: t.get('landuse') in ('construction', 'brownfield')), ballast=[LineString(w['p']).buffer(2.3, cap_style='flat') for w in ways if w['t'].get('railway') == 'rail' and not w['t'].get('bridge') and num0(w['t'].get('layer')) == 0 and len(w['p']) > 1]), veg
 zone = lambda *b: shapely.box(*b)
@@ -52,9 +53,11 @@ def square(k):
     lab('kerb', polys(road.buffer(.16, quad_segs=3, join_style='mitre').difference(road)), .01, 0); lab('median', I['med'], 1, .02); lab('pool', I['pools'].difference(I['blds'].buffer(.3))); lab('court', I['court'])
     # city pavements: from the kerb to the mapped pavement and 1.5 m beyond, to the house fronts in the dense quarters
     sw = I['walk']; near = polys(road.union(solids).buffer(5.2, quad_segs=3)); band = unary_union([road.buffer(4.2, quad_segs=3).intersection(DENSE), sw.intersection(near)]); fronts = I['blds'].buffer(2.6, join_style='mitre').intersection(road.buffer(9, quad_segs=3)).intersection(DENSE)
-    lab('sidewalk', polys(unary_union([band, sw, fronts])).buffer(.5, join_style='mitre').buffer(-.5, join_style='mitre').simplify(.2), 1.5); lab('paver', I['paver'].simplify(.05)); lab('path', I['other'].simplify(.06))
+    lab('sidewalk', polys(unary_union([band, sw, fronts.difference(I['isles'])])).buffer(.5, join_style='mitre').buffer(-.5, join_style='mitre').simplify(.2), 1.5); lab('paver', I['paver'].simplify(.05)); lab('path', I['other'].simplify(.06))
     r0, c0 = int(big.bounds[1] - photo.Z0), int(big.bounds[0] - photo.X0); r1, c1 = r0 + int(CH + 48), c0 + int(CH + 48); a, b = max(r0, 0), max(c0, 0); veg = raster_polys(VEG[a:max(r1, 0), b:max(c1, 0)], b + photo.X0, a + photo.Z0, 1., 1.2, 24) if r1 > 0 and c1 > 0 else Polygon()
-    lab('sand', I['sand'].difference(veg)); inland = polys(veg.union(I['grass']).union(polys(I['park'].difference(I['sand'])))); lab('ballast', I['ballast']); lab('grass', coarse(inland), 4); lab('dirt', I['dirt'], 20); out.append(('concrete', rest)); return out
+    lab('sand', I['sand'].difference(veg)); inland = polys(veg.union(I['grass']).union(polys(I['park'].difference(I['sand'])))); lab('ballast', I['ballast']); lab('grass', coarse(inland), 4); lab('dirt', I['dirt'], 20)
+    # the villas stand on paved terraces in lawns, the hotels of Ocean Drive on paved forecourts: no bare concrete there
+    lab('paver', unary_union([I['isles'].intersection(unary_union([I['blds'].buffer(2.6, join_style='mitre'), I['pools'].buffer(1.7, join_style='mitre')])), I['front']]), 1.5); lab('grass', I['isles'], 1.5, .05); out.append(('concrete', rest)); return out
 def main():
     global SRCS, VEG
     import multiprocessing as mp

@@ -33,9 +33,9 @@ const sys: System & Record<string, any> = {
     const at = c.q.get('traffic'), N = at !== null ? Number(at) : c.quality === 'low' ? 90 : c.quality === 'medium' ? 120 : 155; if (N === 0) { sys.update = undefined; }
     T = new Traffic(life.net, {
       get hour() { return c.env.hour; }, get night() { return c.env.night; }, get rain() { return c.env.rain; }, focus: c.focus, player: null, people: [], hidden: (x, y, z) => life.hidden(x, y, z, 360), zone: (x, z) => life.zones.at(x, z),
-      pick: (r, zone) => { const q = r * 7919 % 1, t = fleet()?.pick(r, false, zone) ?? 'sedan'; /* (more fast and open cars where they are shown off) */ return /ocean|south_beach|brickell|star|bayfront/.test(zone) && q < .07 && !/bus|van|truck|police|taxi/.test(t) ? (q < .045 ? 'coupe' : q < .055 ? 'muscle' : 'convertible') : t; }, spec: (t: FleetType) => SPECS[t], walls: (x, z, r, w, p) => c.solids.near(x, z, r, w, (a, b, d, e, f, g) => p(a, b, d, e, f, g)), ground: G,
+      pick: (r, zone, x, z) => { const q = r * 7919 % 1, t = fleet()?.pick(r, false, zone) ?? 'sedan', /* (more fast and open cars where they are shown off) */ w = /ocean|south_beach|brickell|star|bayfront/.test(zone) && q < .07 && !/bus|van|truck|police|taxi/.test(t) ? (q < .045 ? 'coupe' : q < .055 ? 'muscle' : 'convertible') : t; return x === undefined ? w : fleet()?.vary(w, x, z!, r, false, zone) ?? w; }, spec: (t: FleetType) => SPECS[t], walls: (x, z, r, w, p) => c.solids.near(x, z, r, w, (a, b, d, e, f, g) => p(a, b, d, e, f, g)), ground: G,
       say(what, k, d) {
-        if (what === 'new') { const F = fleet(); if (F) handles.set(k, F.add(k.type, { seed: k.seed })); }
+        if (what === 'new') { const F = fleet(); if (F) handles.set(k, F.add(k.type, { seed: k.seed, at: [k.x, k.z] })); }
         else if (what === 'gone') { handles.get(k)?.remove(); handles.delete(k); const m = movers.get(k); if (m) { c.movers.all.delete(m); movers.delete(k); } if (k.out) c.emit('driver_in', { car: k.id }); }
         else if (what === 'horn') c.emit('horn', { x: k.x, y: k.y + 1, z: k.z, by: ID0 + k.id, dur: d, type: k.type });
         else if (what === 'skid') c.emit('skid', { x: k.x, y: k.y, z: k.z, v: k.v });

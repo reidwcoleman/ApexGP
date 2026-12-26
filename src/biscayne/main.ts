@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu';
 import type { Ctx, System, Quality } from './ctx';
 import { ROOT } from './bx';
+import { done, openPacks } from './packs';
 import { makeGround, makeLamps, makeMovers, makeSolids } from './shared';
 import { makeEngine, rendererOptions } from './engine';
 /** Starts the parts, runs the frame. `?only=ground,buildings` starts just those; a part that fails is reported and left out, the rest go on. */
 const PARTS: [string, () => Promise<any>][] = Object.entries(import.meta.glob('./sys/*.ts')).map(([f, go]) => [f.replace(/.*\/(\w+)\.ts/, '$1'), go as any]);
 const ORDER = ['ground', 'water', 'buildings', 'props', 'cars', 'people', 'traffic', 'crowd', 'player', 'audio', 'hud'];
+await openPacks();
 /** what the player chose last time (play/save.ts) */ const kept = (() => { try { return JSON.parse(localStorage.getItem('biscayne.v1') ?? '{}').settings?.quality; } catch { return ''; } })();
 const q = new URLSearchParams(location.search), canvas = document.getElementById('gl') as HTMLCanvasElement;
 const quality = ((q.get('q') || kept) as Quality) || 'high', renderer = new THREE.WebGPURenderer({ canvas, antialias: false, powerPreference: 'high-performance', trackTimestamp: q.has('gpu'), ...(await rendererOptions(q)) }); await renderer.init();
@@ -32,6 +34,6 @@ renderer.setAnimationLoop((now: number) => { const real = Math.min(.1, Math.max(
 const drawn = async () => { const d = (renderer.backend as any).device; if (d) { await d.queue.onSubmittedWorkDone(); while (eng.pending > 0) await new Promise((r) => setTimeout(r, 50)); const n = frames; while (frames < n + 24) await new Promise((r) => setTimeout(r, 30)); await d.queue.onSubmittedWorkDone(); } };
  let cpu = 0;
 /** for tests and pictures */
-(window as any).BB = { ctx, eng, THREE, cam: (...v: number[]) => hold(v), free: () => { ctx.sys.freeCam = null; }, pause: (p = true) => { paused = p; }, step, failed, stats: () => ({ fps: +(1000 / (ms.reduce((a, b) => a + b, 0) / ms.length)).toFixed(1), worst: Math.round(Math.max(...ms)), cpu: +cpu.toFixed(2), calls: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures, failed: Object.keys(failed), ...Object.fromEntries(live.filter((s) => s.stats).map((s) => [s.name, s.stats!()])) }),
+(window as any).BB = { ctx, eng, THREE, later: () => done, cam: (...v: number[]) => hold(v), free: () => { ctx.sys.freeCam = null; }, pause: (p = true) => { paused = p; }, step, failed, stats: () => ({ fps: +(1000 / (ms.reduce((a, b) => a + b, 0) / ms.length)).toFixed(1), worst: Math.round(Math.max(...ms)), cpu: +cpu.toFixed(2), calls: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures, failed: Object.keys(failed), ...Object.fromEntries(live.filter((s) => s.stats).map((s) => [s.name, s.stats!()])) }),
   /** `n` frames of exactly `dt` seconds, drawn whatever the load of the machine, then standing still: to look at frames that follow each other. BB.pause(false) goes on */ tick(n = 1, dt = 1 / 60) { paused = true; for (let i = 0; i < n; i++) { (renderer as any)._nodes.nodeFrame.update(); step(dt); eng.frame(dt, t); } },
   /** true cost of a frame in ms, processor and graphics together, nothing else running */ async bench(n = 40) { paused = true; const dev = (renderer.backend as any).device, f = () => { (renderer as any)._nodes.nodeFrame.update(); step(1 / 60); eng.frame(1 / 60, t); }; for (let i = 0; i < 4; i++) { f(); await dev.queue.onSubmittedWorkDone(); } const c0 = performance.now(); for (let i = 0; i < n; i++) f(); const c1 = performance.now(); await dev.queue.onSubmittedWorkDone(); paused = false; return { ms: +((performance.now() - c0) / n).toFixed(2), cpu: +((c1 - c0) / n).toFixed(2) }; } };

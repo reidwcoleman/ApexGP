@@ -1,8 +1,8 @@
 """After buildings.py: facts put right that neither OSM nor the rules know (heights and kinds of single houses, one tower made of stacked glass boxes), and which walls stand on a shopping street (`shop` per wall).
 Changes public/biscayne/geo/buildings.binz in place; running it twice does no harm.   assets-src/biscayne/venv/bin/python tools/biscayne/geo/correct.py"""
-import sys, json, math; sys.path.insert(0, 'tools/biscayne')
+import os, sys, json, math; sys.path.insert(0, 'tools/biscayne')
 import numpy as np, bx
-F = 'public/biscayne/geo/buildings.binz'; a, m = bx.read(F); a = {k: np.array(v) for k, v in a.items()}; T = {n: i for i, n in enumerate(m['types'])}; Z = m['zones']; nm = m['names']; st = a['start']; n = len(st) - 1; P = a['pts'].reshape(-1, 2)
+G = os.environ.get('GEO_OUT', 'public/biscayne/geo/'); F = G + 'buildings.binz'; a, m = bx.read(F); a = {k: np.array(v) for k, v in a.items()}; T = {n: i for i, n in enumerate(m['types'])}; Z = m['zones']; nm = m['names']; st = a['start']; n = len(st) - 1; P = a['pts'].reshape(-1, 2)
 mid = np.array([P[st[i]:st[i + 1]].mean(0) for i in range(n)]); area = np.array([abs(np.dot(q[:, 0], np.roll(q[:, 1], -1)) - np.dot(q[:, 1], np.roll(q[:, 0], -1))) / 2 for q in (P[st[i]:st[i + 1]] for i in range(n))])
 H, B, TY, FL = a['height'], a['base'], a['type'], a['floors']; done = 0
 def put(i, t=None, h=None, f=None):
@@ -10,7 +10,11 @@ def put(i, t=None, h=None, f=None):
     if t: TY[i] = T[t]
     if h: H[i] = h
     if f: FL[i] = f
+ISLES = {Z.index(k) for k in ('star_island', 'palm_island', 'venetian', 'sunset_isles')}
 for i in range(n):
+    if TY[i] == T.get('garden_wall'): continue
+    if a['zone'][i] in ISLES and H[i] < 17 and B[i] < 6.5 and area[i] > 62 and m['types'][TY[i]] in ('house', 'villa', 'walkup', 'mimo', 'shopfront', 'warehouse', 'deco_hotel', 'med_revival'):          # nothing but villas there: two storeys, seldom three
+        k = int(a['seed'][i]) % 100; TY[i] = T['villa']; big = area[i] > 260; nf = 1 if H[i] < 5 and area[i] < 150 else 3 if big and k < 7 else 2; FL[i] = nf; H[i] = (3.9, 7.5, 10.6)[nf - 1] + k * .009; done += 1; continue
     name = nm.get(str(i), ''); h = float(H[i]); t = m['types'][TY[i]]; z = Z[a['zone'][i]]
     if name == 'Waldorf Towers Hotel': put(i, 'deco_hotel', 12.5, 3)
     elif name == 'Waldorf Astoria Miami Beach' and h > 45: put(i, 'hotel_slab', 42, 13)
@@ -40,8 +44,8 @@ if w:
     for j in range(k): nm[str(n + j)] = 'Stacked Tower'
     m['stacked'] = 1; n += k; H, B, TY, FL = a['height'], a['base'], a['type'], a['floors']; done += k
 # doors stand on the pavement: the foot of a house is the height of the real ground before its street walls (it was up to 0.7 m under it)
-import os; from shapely import STRtree, points, polygons
-G = 'public/biscayne/geo/'; T256 = {}; moved = 0; want = {}
+from shapely import STRtree, points, polygons
+T256 = {}; moved = 0; want = {}
 for i in range(n):
     if B[i] > 6.5: continue
     for k in range(st[i], st[i + 1]):
@@ -65,7 +69,7 @@ for i, y in by.items():
     if abs(b - B[i]) > .02: H[i] = max(1.5, H[i] + B[i] - b); B[i] = b; moved += 1
 print('feet set on the pavement:', moved)
 # shopping streets
-S = json.load(open('public/biscayne/geo/map.json'))['streets']; SHOP = ('Washington Avenue', 'Collins Avenue', 'Lincoln Road', 'Española Way', 'Alton Road', '5th Street', 'Flagler', 'Northeast 1st Street', 'Southeast 1st Street', 'Northeast 2nd Avenue', 'Southeast 2nd Avenue', 'Northeast 1st Avenue', 'Southeast 1st Avenue', 'Northeast 3rd Avenue', 'Northeast 2nd Street', 'Northeast 3rd Street', 'North Miami Avenue', 'South Miami Avenue', 'Biscayne Boulevard', 'Brickell Avenue', 'Brickell Plaza', 'Northwest 2nd Avenue', 'Southwest 8th Street', 'Southeast 8th Street', 'Southwest 7th Street', 'Ocean Drive', '17th Street', 'Northwest 23rd Street', 'Northwest 24th Street', 'Northwest 25th Street', 'Northwest 3rd Avenue', 'Southeast 10th Street', 'Southwest 10th Street', 'West Avenue', '41st Street', 'Northwest 20th Street')
+S = json.load(open(G + 'map.json' if os.path.exists(G + 'map.json') else 'public/biscayne/geo/map.json'))['streets']; SHOP = ('Washington Avenue', 'Collins Avenue', 'Lincoln Road', 'Española Way', 'Alton Road', '5th Street', 'Flagler', 'Northeast 1st Street', 'Southeast 1st Street', 'Northeast 2nd Avenue', 'Southeast 2nd Avenue', 'Northeast 1st Avenue', 'Southeast 1st Avenue', 'Northeast 3rd Avenue', 'Northeast 2nd Street', 'Northeast 3rd Street', 'North Miami Avenue', 'South Miami Avenue', 'Biscayne Boulevard', 'Brickell Avenue', 'Brickell Plaza', 'Northwest 2nd Avenue', 'Southwest 8th Street', 'Southeast 8th Street', 'Southwest 7th Street', 'Ocean Drive', '17th Street', 'Northwest 23rd Street', 'Northwest 24th Street', 'Northwest 25th Street', 'Northwest 3rd Avenue', 'Southeast 10th Street', 'Southwest 10th Street', 'West Avenue', '41st Street', 'Northwest 20th Street')
 sg = []
 for s in S:
     if not any(s['name'] == k or (k == 'Flagler' and 'Flagler' in s['name']) or (k == 'Lincoln Road' and s['name'].startswith(k)) for k in SHOP): continue

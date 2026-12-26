@@ -47,6 +47,49 @@ def swing(e, s, off, to0, to1, reach=16.):
     if to0 is not None: o += (to0 - off) * f(s)
     if to1 is not None: o += (to1 - off) * f(e['L'] - s)
     return o
+def spaced(t, e=.05): t = np.sort(t); k = np.r_[True, np.diff(t) > e]; k[-1] = True; k[-2] = k[-2] and t[-1] - t[-2] > e or len(t) < 3; return t[k]          # (two places a hair apart give a line without a direction: that folded the paint into arrowheads)
+def unfold(q, c):
+    """a line beside a sharp bend must not run back: points that would are left out"""
+    for _ in range(12):
+        if len(q) < 3: return q, c
+        d, u = np.diff(q[:, :2], axis=0), np.diff(c[:, :2], axis=0); bad = np.flatnonzero((d * u).sum(1) < .05 * np.hypot(*u.T) ** 2)
+        if not len(bad): return q, c
+        k = np.ones(len(q), bool); i = bad[0]; k[i if i > 0 else 1] = False; q, c = q[k], c[k]
+    return q, c
+def runv(e, a, b, ss, oo, w, col, dash=None):
+    """like run, for a line whose distance from the middle changes: oo at the places ss"""
+    if b - a < .5: return
+    q = np.c_[e['p'][:, :2], e['e']]
+    for x, y in ([(a, b)] if dash is None else [(x, x + dash[0]) for x in np.arange(a + 1, b - dash[0], dash[1])]): c = cut(q, x, y); t_ = spaced(np.r_[cum(c[:, :2]), np.arange(0, y - x, 2.), y - x]); c = at(c, t_); l, c = unfold(side(c, np.interp(x + t_, ss, oo)), c); P.strip(np.c_[l, c[:, 2]], w, col)
+def edge_lines(W, inc, C):
+    """the line on the left of every one-way carriageway: it meets that of the next piece, and where the other carriageway runs right beside it with nothing between them, both become one double line in the middle.
+    -> { edge: (places, distances, [(place, how wide the free space is)]) }"""
+    o = {}; near = lambda e: (e['one'] and not e['inner'] and e['cls'] <= 4 and e['t'].get('junction') != 'roundabout' and e['L'] > 4)
+    lf = lambda e: e['off'][0] - e['lw'] / 2 - .1; rt = lambda e: e['off'][-1] + e['lw'] / 2 + .1
+    for i, e in enumerate(E):
+        if not near(e): continue
+        s = np.linspace(0, e['L'], max(3, int(e['L'] / 2) + 1)); to = [[None, None], [None, None]]
+        for q_, (c, k_) in enumerate(((e['c0'], 0), (e['c1'], 1))):
+            l = [(j, kk) for j, kk in inc[c] if j != i]
+            if len(l) == 1 and len(C[c]['nodes']) == 1 and l[0][1] != k_ and near(E[l[0][0]]):
+                for r_, f in enumerate((lf, rt)): m = (f(e) + f(E[l[0][0]])) / 2; to[r_][q_] = m if abs(m - f(e)) < 2.6 else None
+        o[i] = [s, swing(e, s, lf(e), *to[0]), swing(e, s, rt(e), *to[1])]
+    sg, own = [], []
+    for i, (s, l, _) in o.items(): e = E[i]; q = at(np.c_[e['p'][:, :2], e['e']], s); p = side(q, l); sg.append(np.c_[p[:-1], p[1:], q[:-1, 2]]); own += [i] * (len(p) - 1)
+    sg, own = np.concatenate(sg), np.array(own); ok = np.hypot(sg[:, 2] - sg[:, 0], sg[:, 3] - sg[:, 1]) > .05; sg, own = sg[ok], own[ok]; tr = STRtree(shapely.linestrings(sg[:, :4].reshape(-1, 2, 2))); out = {}; pairs = 0
+    for i, (s, l, r) in o.items():
+        e = E[i]; q = at(np.c_[e['p'][:, :2], e['e']], s); p = side(q, l); u = np.gradient(q[:, :2], axis=0); u /= np.maximum(np.hypot(*u.T), 1e-6)[:, None]; nl = np.c_[u[:, 1], -u[:, 0]]; gap = np.full(len(s), np.nan); a, j = tr.query(shapely.points(p), predicate='dwithin', distance=9.); d = sg[j, 2:4] - sg[j, :2]; L2 = np.maximum((d * d).sum(1), 1e-9); t = (((p[a] - sg[j, :2]) * d).sum(1) / L2).clip(0, 1); f = sg[j, :2] + d * t[:, None]; v = f - p[a]; al = np.abs((v * u[a]).sum(1)); g = (v * nl[a]).sum(1)
+        ok = (own[j] != i) & ((d * u[a]).sum(1) / np.sqrt(L2) < -.9) & (np.abs(sg[j, 4] - q[a, 2]) < .7) & (al < 1.2) & (g > -2.5)
+        for x, y in zip(a[ok], g[ok]):
+            if np.isnan(gap[x]) or abs(y) < abs(gap[x]): gap[x] = y
+        k = np.flatnonzero(np.isfinite(gap) & (gap > .5))
+        if len(k):          # a kerb or a wall between them: they keep apart
+            for f_ in (.3, .5, .7): m = p[k] + nl[k] * gap[k, None] * f_; nr = land_h(*m.T) + q[k, 2]; y, kd, _ = W.at(m[:, 0], m[:, 1], nr); gap[k[~(np.isfinite(y) & np.isin(kd, (0, 8)) & (np.abs(y - nr) < .6))]] = np.nan
+        wt = np.where(np.isfinite(gap), np.clip((2.6 - np.nan_to_num(gap)) / 1., 0, 1), 0); sh = np.where(np.isfinite(gap), np.nan_to_num(gap) / 2 - .1, 0) * wt
+        if wt.any():
+            from scipy.ndimage import gaussian_filter1d; pairs += 1; one = np.where(np.isfinite(gap) | True, 1., 0); have = np.isfinite(gap).astype(float); fill = np.interp(np.arange(len(sh)), np.flatnonzero(have), sh[have > 0]) if have.any() else sh; far = np.array([min(abs(x - y) for y in np.flatnonzero(have)) for x in range(len(sh))]) * (s[1] - s[0]); sh = gaussian_filter1d(fill * np.clip(1 - far / 14, 0, 1), 5. / max(s[1] - s[0], .5) / 2, mode='nearest')
+        out[i] = (s, l - sh, r, [(x, w) for x, w in zip(s, gap) if np.isfinite(w) and w > 2.])
+    print('carriageways that share a double line', pairs); return out
 def run(e, a, b, off, w, col, dash=None, step=7., to=(None, None)):
     """a line along edge e between a and b"""
     if b - a < .5: return
@@ -55,8 +98,8 @@ def run(e, a, b, off, w, col, dash=None, step=7., to=(None, None)):
     else: on, per = dash; s = np.arange(a + 1, b - on, per); spans = [(x, x + on) for x in s]
     for x, y in spans:
         c = cut(q, x, y)
-        if to != (None, None): t_ = np.unique(np.r_[cum(c[:, :2]), np.arange(0, y - x, 2.), y - x]); c = at(c, t_); P.strip(np.c_[side(c, swing(e, x + t_, off, *to)), c[:, 2]], w, col); continue
-        if len(c) > 1: P.strip(np.c_[side(c, off), c[:, 2]], w, col)
+        if to != (None, None): t_ = spaced(np.r_[cum(c[:, :2]), np.arange(0, y - x, 2.), y - x]); c = at(c, t_); l, c = unfold(side(c, swing(e, x + t_, off, *to)), c); P.strip(np.c_[l, c[:, 2]], w, col); continue
+        if len(c) > 1: l, c = unfold(side(c, off), c); P.strip(np.c_[l, c[:, 2]], w, col)
 ARROW = {'s': ([(-.07, 0), (.07, 0), (.07, 1.9), (-.07, 1.9), (-.3, 1.9), (.3, 1.9), (0, 2.9)], [(0, 1, 2), (0, 2, 3), (4, 5, 6)]), 'r': ([(-.07, 0), (.07, 0), (.07, 1.2), (-.07, 1.35), (.45, 1.75), (.45, 1.9), (.45, 1.45), (.45, 2.2), (1., 1.83)], [(0, 1, 2), (0, 2, 3), (3, 2, 4), (3, 4, 5), (6, 8, 7)])}
 def arrow(e, fwd, s, off, kinds):
     q = at(np.c_[e['p'][:, :2], e['e']], [s, s + (.5 if fwd else -.5)]); u = q[1, :2] - q[0, :2]; u /= max(np.hypot(*u), 1e-6); n = np.array([-u[1], u[0]]); o = q[0, :2] + n * (off if fwd else -off)
@@ -70,6 +113,7 @@ def main():
     for i, e in enumerate(E): inc.setdefault(e['c0'], []).append((i, 0)); inc.setdefault(e['c1'], []).append((i, 1))
     # the clear part of every edge: from the junction edge to the junction edge
     kerb_ = STRtree([p.boundary for p in parts(polys(unary_union([RG['road'], RG['solids']])))]); near_kerb = lambda q: kerb_.geometries[kerb_.nearest(Point(q))].distance(Point(q))
+    EL = edge_lines(W, inc, C)
     for i, e in enumerate(E):
         if e['inner'] or e['cls'] == 5: continue
         L = e['L']; ab = []
@@ -97,8 +141,13 @@ def main():
                 if k > nb: run(e, a, b - sol, x, .12 if mw else .1, WHITE, (3, 9)); run(e, b - sol, b, x, .1, WHITE) if sol else None
                 else: run(e, a + sol, b, x, .1, WHITE, (3, 9)); run(e, a, a + sol, x, .1, WHITE) if sol else None
         left, right = off[0] - lw / 2, off[-1] + lw / 2
-        if mw or e['hw'].startswith('trunk'): run(e, a, b, right + .1, .13, WHITE); run(e, a, b, left - .1, .13, YELLOW if e['one'] else WHITE)
-        elif e['one'] and not e['pl'] and e['cls'] <= 3: run(e, a, b, left - .05, .1, YELLOW)
+        if mw or e['hw'].startswith('trunk'): runv(e, a, b, EL[i][0], EL[i][2], .13, WHITE) if i in EL else run(e, a, b, right + .1, .13, WHITE); runv(e, a, b, EL[i][0], EL[i][1], .13, YELLOW) if i in EL else run(e, a, b, left - .1, .13, YELLOW if e['one'] else WHITE)
+        elif e['one'] and not e['pl'] and e['cls'] <= 3: runv(e, a, b, EL[i][0], EL[i][1], .1, YELLOW) if i in EL else run(e, a, b, left - .05, .1, YELLOW)
+        if i in EL and e['cls'] <= 3:          # free ground between two carriageways: slanting bars
+            q0 = np.c_[e['p'][:, :2], e['e']]; nx_ = 0.
+            for s_, g_ in EL[i][3]:
+                if not a + 2 < s_ < b - 4 or s_ < nx_: continue
+                nx_ = s_ + 7.; k_ = min(g_ * .7, 4.); o_ = np.interp(s_, EL[i][0], EL[i][1]); o2 = np.interp(min(s_ + k_, L), EL[i][0], EL[i][1]); A_, B_ = at(q0, [s_, min(s_ + 1, L)]), at(q0, [min(s_ + k_, L - .5), min(s_ + k_ + .5, L)]); pa, pb = side(A_, o_ - .15)[0], side(B_, o2 - g_ / 2)[0]; P.strip(np.array([[*pa, A_[0, 2]], [*pb, B_[0, 2]]]), .3, YELLOW)
         for sg, park, bike, edge in ((1, e['pr'], e.get('br', 0), right), (-1, e['pl'], e.get('bl', 0), left)):
             if bike and e.get('green'): run(e, a, b, edge + sg * bike / 2, bike - .3, GREEN); run(e, a, b, edge + sg * bike / 2, .1, YELLOW, (1.5, 4.5))
             if bike: run(e, a, b, edge + sg * .05, .12, WHITE); run(e, a, b, edge + sg * (bike - .05), .1, WHITE)
@@ -139,13 +188,24 @@ def main():
     n = (pos[idx[:, 1], 0] - pos[idx[:, 0], 0]) * (pos[idx[:, 2], 2] - pos[idx[:, 0], 2]) - (pos[idx[:, 1], 2] - pos[idx[:, 0], 2]) * (pos[idx[:, 2], 0] - pos[idx[:, 0], 0]); idx[n > 0] = idx[n > 0][:, ::-1]; c = pos[idx].mean(1); tk = np.floor(c[:, [0, 2]] / T).astype(int); tiles = load('mesh')
     for f in glob.glob(OUT + 'g_*.binz'): os.remove(f)
     # distance across and along the nearest road, for wear and tyre marks
-    seg = np.concatenate([np.c_[e['p'][:-1, :2], e['p'][1:, :2], cum(e['p'])[:-1]] for e in E if e['cls'] < 5]); tr = STRtree(shapely.linestrings(seg[:, :4].reshape(-1, 2, 2))); size = 0; tiles_out = []; by = {}
+    seg = np.concatenate([np.c_[e['p'][:-1, :2], e['p'][1:, :2], cum(e['p'])[:-1]] for e in E if e['cls'] < 5]); tr = STRtree(shapely.linestrings(seg[:, :4].reshape(-1, 2, 2))); size = 0; tiles_out = []; by = {}; BAY = bays(W)
     for i, k in enumerate(map(tuple, tk)): by.setdefault(k, []).append(i)
     for (ix, iz), m in sorted(tiles.items()):
         o = np.array([ix * T, 0, iz * T]); ps, id_, kd = m['pos'], m['idx'], m['kind']; ps, id_, kd, nr = order(ps, id_, kd, m['nrm']); ps = o + q16(ps - o).astype(float); rd = np.zeros((len(ps), 2)); v = np.unique(id_[np.isin(kd, (0, 8))])
         if len(v): j = tr.nearest(shapely.points(ps[v][:, [0, 2]])); s = seg[j]; u = s[:, 2:4] - s[:, :2]; l = np.maximum(np.hypot(*u.T), 1e-6); u /= l[:, None]; d = ps[v][:, [0, 2]] - s[:, :2]; rd[v] = np.c_[d[:, 0] * -u[:, 1] + d[:, 1] * u[:, 0], (d * u).sum(1) + s[:, 4]]
         a = dict(pos=q16(ps - o), idx=id_.ravel().astype('u4'), kind=kd, nrm=np.round(nr * 127).astype('i1'), road=(np.round(rd * [16, 4]) / [16, 4]).astype('f4')); i = by.get((ix, iz), [])
-        mi = idx[i]; mv, mj = np.unique(mi, return_inverse=True); mp, mj, _, mc = order((pos[mv] - o).reshape(-1, 3), mj.reshape(-1, 3), np.zeros(len(mi), 'u1'), col[mv]); a.update(mpos=(np.round(mp * [128, 1024, 128]) / [128, 1024, 128]).astype('f4').reshape(-1, 3), midx=mj.ravel().astype('u4'), mcol=mc); f = f'{OUT}g_{ix}_{iz}.binz'; bx.write(f, a, dict(tile=[ix, iz]), small=dict(pos=(1 / 128, 1 / 512, 1 / 128), idx='mesh', nrm='delta', road=(1 / 16, 1 / 4), mpos=(1 / 128, 1 / 1024, 1 / 128), midx='mesh')); size += os.path.getsize(f); tiles_out.append([int(ix), int(iz)])
+        mi = idx[i]; mv, mj = np.unique(mi, return_inverse=True); mp, mj, _, mc = order((pos[mv] - o).reshape(-1, 3), mj.reshape(-1, 3), np.zeros(len(mi), 'u1'), col[mv]); a.update(mpos=(np.round(mp * [128, 1024, 128]) / [128, 1024, 128]).astype('f4').reshape(-1, 3), midx=mj.ravel().astype('u4'), mcol=mc); f = f'{OUT}g_{ix}_{iz}.binz'; a.update(bays=np.array(BAY[ix, iz], 'f4')) if (ix, iz) in BAY else None; bx.write(f, a, dict(tile=[ix, iz]), small=dict(bays=(1 / 64, 1 / 64, 1 / 64, 1 / 4096, 1, 1), pos=(1 / 128, 1 / 512, 1 / 128), idx='mesh', nrm='delta', road=(1 / 16, 1 / 4), mpos=(1 / 128, 1 / 1024, 1 / 128), midx='mesh')); size += os.path.getsize(f); tiles_out.append([int(ix), int(iz)])
     save('tiles', tiles_out); print('tiles', len(tiles_out), 'MB %.2f' % (size / 1e6), 'triangles', sum(len(m['idx']) for m in tiles.values()), 'paint', len(idx))
+def bays(W):
+    """the lines of the car parks, as rows (ground/worker.ts draws them): x y z local to the tile, yaw of the row, side of the bays, how many lines"""
+    o = {}; n_ = 0
+    for r in load('yards')['rows']:
+        a, u, n, m = r[:2], r[2:4], r[4:6], int(r[6]) + 1; p = a + u * np.arange(m)[:, None] * 2.6 + n * 2.65; y, kd, _ = W.at(p[:, 0], p[:, 1], land_h(*p.T)); t = np.floor(p / T).astype(int); g = np.isfinite(y) & np.isin(kd, (0, 6)); i = 0; sd = 1. if n @ np.array([-u[1], u[0]]) > 0 else -1.; yw = np.arctan2(u[0], u[1])
+        while i < m:
+            j = i + 1
+            while j < m and (t[j] == t[i]).all() and g[j] == g[i]: j += 1
+            if g[i]: k = tuple(int(v) for v in t[i]); q = a + u * i * 2.6 - np.array(k) * T; o.setdefault(k, []).append((q[0], y[i], q[1], yw, sd, j - i)); n_ += j - i
+            i = j
+    print('lines of bays', n_); return o
 def q16(p): return (np.round(p * [128, 512, 128]) / [128, 512, 128]).astype('f4')
 if __name__ == '__main__': main()

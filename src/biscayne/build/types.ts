@@ -1,5 +1,5 @@
 /** Shared by the generator (web worker or Node), the materials and the system. No three.js in here. */
-export const TYPE = { deco_hotel: 0, med_revival: 1, mimo: 2, walkup: 3, shopfront: 4, house: 5, villa: 6, condo_tower: 7, glass_tower: 8, hotel_slab: 9, garage: 10, warehouse: 11, civic: 12, roof_canopy: 13, kiosk: 14, arena: 15, construction: 16 } as const;
+export const TYPE = { deco_hotel: 0, med_revival: 1, mimo: 2, walkup: 3, shopfront: 4, house: 5, villa: 6, condo_tower: 7, glass_tower: 8, hotel_slab: 9, garage: 10, warehouse: 11, civic: 12, roof_canopy: 13, kiosk: 14, arena: 15, construction: 16, /** of a villa's grounds: a thin house, see gardenWall() */ garden_wall: 17 } as const;
 /** layers of the surface arrays a<k>.webp / n<k>.webp (tools/biscayne/facade/textures.py) */
 export const LAYER = { stucco: 0, plaster: 1, concrete: 2, stone: 3, brick: 4, tile: 5, shutter: 6, terrazzo: 7, gravel: 8, membrane: 9, wood: 10, coral: 11, plain: 12, ribs: 13, paving: 14, grille: 15 } as const;
 /** metres one picture covers, by layer */
@@ -18,6 +18,6 @@ export interface Building { i: number; /** x0,z0,x1,z1.. world metres, counter-c
 export interface MeshData { /** x0,y0,z0,x1,y1,z1 */ box: number[]; pos: Float32Array; nrm: Int8Array; col: Uint8Array; uv: Int16Array; dat: Uint8Array; ext?: Uint8Array; cell?: Uint8Array; idx: Uint32Array; /** pieces: start, count, house, wall nx, nz, distance (see Buf.mark) and their boxes */ parts: Float64Array; boxes: Float32Array }
 /** a lamp for ctx.lamps: x,y,z, r,g,b, power (candela), reach, then the way out of the wall (0,0 = shines all round: neon colours its own wall) */
 export type LampRow = [number, number, number, number, number, number, number, number, number, number];
-export interface Piece { solid: MeshData | null; glass: MeshData | null; sign: MeshData | null; /** clear glass rails */ rail: MeshData | null; lamps: LampRow[]; posts: number[]; ms: number }
+export interface Piece { solid: MeshData | null; glass: MeshData | null; sign: MeshData | null; /** clear glass rails */ rail: MeshData | null; lamps: LampRow[]; posts: number[]; /** what hangs over the pavement (fronts.ts `hang`) */ over: number[]; ms: number }
 export const rng = (s: number) => { let a = (s * 2654435761) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 export const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];

@@ -4,7 +4,7 @@ from regions import num0
 from roads import num
 from zones import zone_of, IDS
 import photo
-TYPES = ['deco_hotel', 'med_revival', 'mimo', 'walkup', 'shopfront', 'house', 'villa', 'condo_tower', 'glass_tower', 'hotel_slab', 'garage', 'warehouse', 'civic', 'roof_canopy', 'kiosk', 'arena', 'construction']
+TYPES = ['deco_hotel', 'med_revival', 'mimo', 'walkup', 'shopfront', 'house', 'villa', 'condo_tower', 'glass_tower', 'hotel_slab', 'garage', 'warehouse', 'civic', 'roof_canopy', 'kiosk', 'arena', 'construction', 'garden_wall']
 KNOWN = {'Panorama Tower': 265, 'Four Seasons Hotel': 240, 'Southeast Financial Center': 233, 'Aston Martin Residences': 249, 'Miami Tower': 191, 'Brickell World Plaza': 148, 'Marquis': 207, 'Wells Fargo Center': 197, '900 Biscayne': 198, 'Brickell City Centre': 30, 'One Thousand Museum': 216, 'Freedom Tower': 78, 'Stephen P. Clark': 155, 'Waldord Astoria': 300, 'Kaseya Center': 42, 'Espirito Santo': 148, '701 Brickell': 137, 'Brickell Flatiron': 224, 'Paramount Miami Worldcenter': 213, 'Biscayne Tower': 150, 'Miami-Dade County Courthouse': 110, 'Continuum': 130, 'Portofino Tower': 148, 'Fontainebleau': 45, 'Frost Museum': 24, 'Loews': 58}
 # houses of the mainland without any height in OSM, judged from the aerial photograph (shadow and lean): x, z, metres, kind
 EYE = [(-2606, -1268, 12, 11), (-3660, 260, 14, 12), (-3037, -2185, 16, 10), (-2856, -1456, 24, 4), (-3121, -1445, 20, 10), (-2937, 1117, 165, 7), (-2904, 223, 30, 8), (-2747, -2385, 100, 7), (-3107, -507, 25, 10), (-3073, 1618, 45, 9), (-3152, -364, 180, 7), (-3035, 1364, 187, 7), (-3389, 1754, 40, 9), (-3150, -426, 110, 7), (-2982, 232, 22, 4), (-2892, -47, 300, 8), (-2944, 1538, 12, 10), (-3789, 1574, 28, 7), (-3113, -1349, 22, 12), (-2932, 1850, 160, 9), (-2977, -2698, 24, 3),
@@ -159,7 +159,20 @@ def main():
     yb = np.array([min(land_h(*p.T)) for p in pts]) - .05; fl = np.clip(np.round((H - base) / np.where(np.isin(ty, (4, 8, 11, 12)), 4., np.where(H > 40, 3.3, 3.45))), 1, 90)
     for i, b in enumerate(B_):
         if b['lv'] and not b['part']: fl[i] = np.clip(b['lv'], 1, 90)
+    roof_, front_, gap_, seeds = roof, front, gap, rnd.integers(0, 65535, len(B_)).astype('u2'); nb = len(B_)
+    # garden walls of the villas (work/yards.pkl): one thin house for every straight piece, its street side first.  floors: 1 = a gate at its left end (seen from the street), 2 = at its right end, 4 = low wall with rails
+    Y = load('yards'); gp = np.array([g[:2] for g in Y['gates']]).reshape(-1, 2); W = []
+    for c, kind, v in Y['walls']:
+        c = c[::-1] if level.distance(Point(side(c, -.5)[len(c) // 2])) > level.distance(Point(side(c, .5)[len(c) // 2])) else c          # street on the left of the line
+        c = shapely.get_coordinates(LineString(c).simplify(.3)); a_, b_ = side(c, 0), side(c, .28); m = len(c) - 1
+        for k in range(m):
+            if np.hypot(*(c[k + 1] - c[k])) < 1.2: continue
+            q = np.array([a_[k], a_[k + 1], b_[k + 1], b_[k]]); ar = (q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]).sum(); lo, hi = (np.hypot(*(gp - c[j]).T).min() < 1.3 if len(gp) else False for j in (k, k + 1))
+            if ar > 0: q = q[[1, 0, 3, 2]]; lo, hi = hi, lo
+            W.append((q, 1 * lo + 2 * hi + 4 * kind, (v * 7919 + 13) % 65535))
+    if W:
+        Q_ = np.array([w[0] for w in W]); m = len(W); wz = zone_of(*Q_.mean(1).T); wy = land_h(*Q_.reshape(-1, 2).T).reshape(m, 4).min(1) - .02; P = np.concatenate([P, Q_.reshape(-1, 2)]); start = start + [start[-1] + 4 * (k + 1) for k in range(m)]; f8 = lambda a, b: np.concatenate([a, b]); yb, base, H, fl, ty, zn, roof_, front_, gap_, seeds, cx = f8(yb, wy), f8(base, np.zeros(m)), f8(H, np.full(m, 1.9)), f8(fl, [w[1] for w in W]), f8(ty, np.full(m, 17, 'u1')), f8(zn, wz), f8(roof_, np.full((m, 3), 225, 'u1')), f8(front_, np.tile([2, 1, 1, 1], m)), f8(gap_, np.full(4 * m, 20.)), f8(seeds, np.array([w[2] for w in W], 'u2')), f8(cx, Q_.mean(1)); G = list(G) + [Polygon(q) for q in Q_]; print('garden walls', m)
     names = {int(i): b['name'] for i, b in enumerate(B_) if b['name'] and (H[i] > 60 or ty[i] in (12, 15))}
-    bx.write(OUT + 'buildings.binz', dict(pts=(np.round(P * 64) / 64).astype('f4'), start=np.array(start, 'u4'), base=(np.round((yb + base) * 128) / 128).astype('f4'), height=(np.round((H - base) * 32) / 32).astype('f4'), floors=fl.astype('u1'), type=ty, seed=rnd.integers(0, 65535, len(B_)).astype('u2'), zone=zn.astype('u1'), roof=roof, tile=np.floor(cx / T).astype('i2'), front=front.astype('u1'), gap=(np.round(gap * 8) / 8).astype('f4')), dict(types=TYPES, zones=IDS, names=names), small=dict(pts=1 / 64, start='delta', base=1 / 128, height=1 / 32, roof='delta', tile='delta', gap=1 / 8))
-    save('buildings', dict(G=G, H=H, base=yb + base, type=ty, zone=zn)); print('buildings', len(B_), 'walls', len(P), 'types', {TYPES[k]: int((ty == k).sum()) for k in range(17)}, 'fronts', np.bincount(front), 'tallest', sorted(zip(H.round(), [b['name'] for b in B_]))[-14:], os.path.getsize(OUT + 'buildings.binz') / 1e6, 'MB')
+    bx.write(OUT + 'buildings.binz', dict(pts=(np.round(P * 64) / 64).astype('f4'), start=np.array(start, 'u4'), base=(np.round((yb + base) * 128) / 128).astype('f4'), height=(np.round((H - base) * 32) / 32).astype('f4'), floors=fl.astype('u1'), type=ty, seed=seeds, zone=zn.astype('u1'), roof=roof_, tile=np.floor(cx / T).astype('i2'), front=front_.astype('u1'), gap=(np.round(gap_ * 8) / 8).astype('f4')), dict(types=TYPES, zones=IDS, names=names), small=dict(pts=1 / 64, start='delta', base=1 / 128, height=1 / 32, roof='delta', tile='delta', gap=1 / 8))
+    save('buildings', dict(G=G, H=H, base=yb + base, type=ty, zone=zn)); print('buildings', nb, 'walls', len(P), 'types', {TYPES[k]: int((ty == k).sum()) for k in range(18)}, 'fronts', np.bincount(front), 'tallest', sorted(zip(H[:nb].round(), [b['name'] for b in B_]))[-14:], os.path.getsize(OUT + 'buildings.binz') / 1e6, 'MB')
 if __name__ == '__main__': main(); import runpy; runpy.run_path('tools/biscayne/geo/correct.py')  # (single houses put right, walls on shopping streets marked)

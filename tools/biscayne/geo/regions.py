@@ -196,6 +196,8 @@ def main():
     svc = polys(svc.intersection(land).difference(solids).simplify(.12)); svc = polys(unary_union([p for p in parts(polys(svc.difference(road))) if p.area > 6])); lots = polys(lots.intersection(land).difference(solids).simplify(.12).difference(unary_union([road, svc]))); lots = polys(unary_union([p for p in parts(lots) if p.area > 25]))
     level = polys(unary_union([road, svc, lots]))
     med = polys(unary_union([p for p in parts(polys(road.buffer(5.5, quad_segs=2, join_style='mitre').buffer(-5.5, quad_segs=2, join_style='mitre').difference(level))) if p.area > 1.5 and p.buffer(-.15).area > 0 and p.area / p.length > .5 and road.boundary.intersection(p.buffer(.05)).length > p.length * .8]))
+    import yards; svc = yards.make(road, svc, lots, blds, land, load('lines')); svc = polys(svc.difference(polys(unary_union([road, solids]))))          # car parks in bays, the villas' grounds (work/yards.pkl)
+    lots = polys(lots.difference(svc))
     save('regions', dict(road=road, svc=svc, lots=lots, med=med, land=land, solids=solids, S=S, pc=pc, blds=blds, W=[(e['Ws'], e['W']) for e in E]))
     print('km2: svc %.3f lots %.3f med %.3f' % (svc.area / 1e6, lots.area / 1e6, med.area / 1e6))
 def num0(v):

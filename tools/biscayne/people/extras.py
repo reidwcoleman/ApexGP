@@ -44,7 +44,7 @@ class Mesh:
     def turn(s, prof, reg, n=28, sx=1, sz=1, fn=None, uv=None, flip=False, face=None):
         """a profile (radius, height) turned round the upright axis"""
         a = np.linspace(0, 2 * np.pi, n + 1); pr = np.asarray(prof, float); G = np.stack([pr[:, :1] * np.sin(a)[None] * sx, np.repeat(pr[:, 1:2], n + 1, 1), pr[:, :1] * np.cos(a)[None] * sz], -1); G = fn(G) if fn else G; return s.grid(G, reg, uv=uv, flip=flip, face=face)
-    def out(s, name, bone, xf=None, sex='', angle=.6, weights=None, **meta):
+    def out(s, name, bone, xf=None, sex='', angle=.6, weights=None, light=None, **meta):
         P, U, F = np.concatenate(s.P), np.concatenate(s.U), np.concatenate(s.F); 
         if xf is not None: P = xf(P)
         n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); ok = np.linalg.norm(n, axis=1) > 1e-12; F, n = F[ok], n[ok]; u = n / np.linalg.norm(n, axis=1)[:, None]
@@ -59,7 +59,7 @@ class Mesh:
         for k in range(3): np.add.at(tg, T3[:, k], tt); np.add.at(sg, T3[:, k], np.sign(r))
         tg -= N * (tg * N).sum(1)[:, None]; bad = np.linalg.norm(tg, axis=1) < 1e-9; alt = np.cross(N, np.where(abs(N[:, 1:2]) > .9, [1., 0, 0], [0., 1, 0])); tg = np.where(bad[:, None], alt, tg); tg /= np.linalg.norm(tg, axis=1)[:, None] + 1e-9; b = np.zeros((m, 4), np.uint8); b[:, 0] = IX[bone]; b[:, 1] = meta.get('slot') == 'hat'; w = np.zeros((m, 4), np.float32); w[:, 0] = 1
         if weights is not None: b, w = weights(C)
-        bx.write(f'{OUT}/{name}.binz', {'pos': C.astype(np.float32), 'nrm': N.astype(np.float32), 'tan': np.c_[tg, np.where(sg < 0, -1, 1)].astype(np.float32), 'uv': X.astype(np.float32), 'si': b, 'sw': w, 'idx': I, 'cut': np.zeros(m, np.uint8), 'ao': np.full(m, 255, np.uint8), 'tex': np.full(m, 9, np.uint8)}, {'sex': sex, **meta}); print(name, 'tris', len(T3), 'size mm', ((C.max(0) - C.min(0)) * 1000).round().tolist())
+        bx.write(f'{OUT}/{name}.binz', {'pos': C.astype(np.float32), 'nrm': N.astype(np.float32), 'tan': np.c_[tg, np.where(sg < 0, -1, 1)].astype(np.float32), 'uv': X.astype(np.float32), 'si': b, 'sw': w, 'idx': I, 'cut': np.zeros(m, np.uint8), 'ao': np.full(m, 255, np.uint8) if light is None else np.clip(light(C, N) * 255, 0, 255).astype(np.uint8), 'tex': np.full(m, 9, np.uint8)}, {'sex': sex, **meta}); print(name, 'tris', len(T3), 'size mm', ((C.max(0) - C.min(0)) * 1000).round().tolist())
 def lensline(w, h, e, cx, cy, slant=0, n=30): a = np.linspace(0, 2 * np.pi, n, endpoint=False); x, y = np.sign(np.cos(a)) * abs(np.cos(a)) ** e * w / 2, np.sign(np.sin(a)) * abs(np.sin(a)) ** e * h / 2; return np.c_[x + cx, y * (1 - slant * x / w) + cy]
 def glasses(name, w, h, e, cy, reg, bar, slant, top=None):
     wrap = lambda q: np.c_[q[:, 0], q[:, 1], .031 - 2.6 * np.maximum(abs(q[:, 0]) - .012, 0) ** 2 - q[:, 1] * .12]; M = Mesh()
@@ -111,21 +111,31 @@ def towels():
         hip = np.array(SK[s][IX['Pelvis']]['p']); 
         for nm in ('back', 'front'):
             M = Mesh(); u, v = np.meshgrid(np.linspace(-1, 1, 13), np.linspace(-1, 1, 25)); w = .004 * np.sin(u * 5 + v * 7) + .003 * np.sin(v * 17 + 1) + .003 * np.sin(u * 11); h = v * .92 - .02; w = (w + .009); plane = -(.105 - w + .0349 * h) / .9994 if nm == 'back' else (.115 - w + .1045 * h) / .9945; G = np.stack([u * .40, hip[1] + h, hip[2] + plane], -1)  # (flat on the ground in the poses 'lie_back' and 'lie_front' of anims.mjs); M.grid(G, 'towel', flip=nm == 'front'); M.grid(G, 'towel', flip=nm == 'back'); M.out(f'towel_{nm}_{s}', 'Bip01', None, s, slot='towel')
+load_piece = lambda f: bx.read(f'{SRC}/piece/{f}.binz')[0]
 # ---- skirts (with a tank or a tee in the same colour: a sundress) and backpacks
 def smoothmax(P, zc, th, y, dy=.03, da=.22):
     a, r = np.arctan2(P[:, 0], P[:, 2] - zc), np.hypot(P[:, 0], P[:, 2] - zc); o = np.zeros(len(th))
     for i, t in enumerate(th): k = (abs(P[:, 1] - y) < dy) & (abs(np.angle(np.exp(1j * (a - t)))) < da); o[i] = np.percentile(r[k], 96) if k.any() else np.nan
     g = np.isnan(o); o[g] = np.interp(th[g], th[~g], o[~g]) if (~g).any() else .15; return o
 def skirts():
+    """fitted at the waist over every top that is worn with one, and hung from the same bones as those tops (mostly the spine up there: hung from the pelvis alone the band stood off the body in every pose)"""
     from scipy import ndimage as nd
-    P = load('Sports_Female_01')[0]['pos']; P = P[(abs(P[:, 0]) < .23) & (P[:, 1] > .78) & (P[:, 1] < 1.10)]; zc = float((P[:, 2].max() + P[:, 2].min()) / 2) - .005; n = 72; th = np.linspace(-np.pi, np.pi, n, endpoint=False); mix4 = lambda C, long: (lambda s, k, c: (np.tile(np.uint8([IX['L_Thigh'], IX['R_Thigh'], IX['L_Calf'], IX['R_Calf']]) if long else np.uint8([IX['L_Thigh'], IX['R_Thigh'], IX['Pelvis'], 0]), (len(C), 1)), (np.c_[s * (1 - c), (1 - s) * (1 - c), s * c, (1 - s) * c] if long else np.c_[s * k, (1 - s) * k, 1 - k, 0 * k]).astype(np.float32)))(np.clip((C[:, 0] + .14) / .28, 0, 1), smooth(1.0, .84, C[:, 1]), smooth(.62, .34, C[:, 1]) * .75)
-    def both(C):  # above the hips pelvis and thighs, below thighs and calves
-        b0, w0 = mix4(C, False); b1, w1 = mix4(C, True); lo = C[:, 1] < .80; return np.where(lo[:, None], b1, b0), np.where(lo[:, None], w1, w0)
-    for name, hem, flare, folds, amp in (('skirt', .60, .34, 9, .014), ('skirt_long', .30, .26, 11, .017), ('skirt_slim', .56, .06, 0, 0)):
-        ys = np.r_[np.linspace(1.05, .86, 9), np.linspace(.83, hem, 11 if hem < .5 else 8)]; G = []; run = np.zeros(n)
-        for y in ys:
-            r = nd.gaussian_filter1d(smoothmax(P, zc, th, max(y, .875)), 1.6, mode='wrap') + .007; run = np.maximum(run * (1 if y < .93 else 0), r); t = max(0, (.95 - y) / (.95 - hem)); R_ = run + flare * max(0, .95 - y) * (1 - .25 * np.cos(th * 2)); R_ = R_ + amp * t ** 1.2 * (np.sin(th * folds + .6) + .45 * np.sin(th * (folds * 2 - 3) + 2 + t) + .3 * np.sin(th * 5 + t * 3)); G.append(np.c_[np.sin(th) * R_, y + 0 * th + (.006 * np.sin(th * folds + .6) * t), np.cos(th) * R_ + zc])
-        G = np.array(G); G = np.concatenate([G, G[:, :1]], 1); out_ = lambda q: (q - [0, 0, zc]) * [1, 0, 1]; M = Mesh(); uv = lambda g: (np.broadcast_to(np.linspace(0, 1, n + 1), g.shape[:2]), np.clip((1.05 - g[..., 1]) / 1.55, 0, 1)); M.grid(G, 'cloth', face=out_, uv=uv(G)); I = G[-9:] - (G[-9:] - [0, 0, zc]) * [.012, 0, .012]; M.grid(I, 'cloth', face=lambda q: -out_(q), uv=uv(I)); M.out(name + '_f', 'Pelvis', None, 'f', angle=.2, weights=both, slot='skirt', zone='legs', hem=hem)
+    T = [(lambda a: a['pos'][(a['tex'] == 0) & (abs(a['pos'][:, 0]) < .23) & (a['pos'][:, 1] < 1.14)])(load_piece(n + '_top')) for n in ('Female_Adult_08', 'Sports_Female_02', 'Female_Party_01', 'Female_Adult_17')]; B = load('Sports_Female_01')[0]['pos']; B = B[(abs(B[:, 0]) < .23) & (B[:, 1] > .78) & (B[:, 1] < 1.14)]; zc = -.036; n = 72; th = np.linspace(-np.pi, np.pi, n, endpoint=False); sm = lambda v: nd.gaussian_filter1d(v, 2.2, mode='wrap')
+    def body(y):  # (the outline of all of them together, and of the slimmest)
+        l = [smoothmax(P, zc, th, max(y, .955), .022, .16) for P in T] + [smoothmax(B, zc, th, max(y, .875), .022, .16)]; return sm(np.max(l, 0)), sm(np.min(l, 0))
+    def weights(C):
+        y = C[:, 1]; left = np.clip((C[:, 0] + .14) / .28, 0, 1); thigh = smooth(.97, .80, y); sp = np.interp(y, [.88, .93, .97, 1.0, 1.03, 1.06], [0, .08, .24, .45, .68, .92]); calf = smooth(.62, .34, y) * .55; lo = y < .80
+        w0 = np.c_[left * thigh, (1 - left) * thigh, (1 - thigh) * (1 - sp), (1 - thigh) * sp]; w1 = np.c_[left * (1 - calf), (1 - left) * (1 - calf), left * calf, (1 - left) * calf]
+        i0, i1 = (np.tile(np.uint8([IX[b] for b in l]), (len(C), 1)) for l in (('L_Thigh', 'R_Thigh', 'Pelvis', 'Spine'), ('L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf'))); return np.where(lo[:, None], i1, i0), np.where(lo[:, None], w1, w0).astype(np.float32)
+    # folds of uneven width: how far each point of the round stands out (+1) or lies back (-1)
+    wave = lambda a, k, t: (lambda b: np.sin(b * k + .6 + .35 * t) + .38 * np.sin(b * (2 * k - 3) + 2 + t) + .25 * np.sin(b * 3 + 1))(a + .22 * np.sin(2 * a + 1) + .13 * np.sin(3 * a + 2.2))
+    for name, hem, flare, folds, amp in (('skirt', .60, .050, 8, .0145), ('skirt_long', .30, .082, 9, .019), ('skirt_slim', .56, .012, 0, 0)):
+        ys = np.r_[1.060, 1.050, 1.034, 1.016, np.linspace(.996, .86, 6), np.linspace(.83, hem, 11 if hem < .5 else 8)]; G = []; run = np.zeros(n)
+        for i, y in enumerate(ys):
+            big, small = body(y); r = small + (big - small) * [0, .30, .55, .8][i] + [-.014, -.004, .002, .004][i] if i < 4 else big + .0045; r = np.minimum(r, small + (big - small) * smooth(1.055, .935, y) + .0045); run = np.maximum(run * (y < .95), r); t = max(0, (.97 - y) / (.97 - hem)); R_ = run + flare * t ** .8 * (1 - .22 * np.cos(th * 2)); w = wave(th, folds, t) if folds else 0 * th; R_ = R_ + amp * t ** .75 * w; G.append(np.c_[np.sin(th) * R_, y + .007 * w * t * bool(folds), np.cos(th) * R_ + zc])
+        G = np.array(G); G = np.concatenate([G, G[:, :1]], 1); out_ = lambda q: (q - [0, 0, zc]) * [1, 0, 1]; M = Mesh(); uv = lambda g: (np.broadcast_to(np.linspace(0, 1, n + 1), g.shape[:2]), np.clip((1.05 - g[..., 1]) / 1.55, 0, 1)); M.grid(G, 'cloth', face=out_, uv=uv(G)); I = G[-6:] - (G[-6:] - [0, 0, zc]) * [.012, 0, .012]; M.grid(I, 'cloth', face=lambda q: -out_(q), uv=uv(I))
+        def light(C, N): t = np.clip((.97 - C[:, 1]) / (.97 - hem), 0, 1); a = np.arctan2(C[:, 0], C[:, 2] - zc); v = 1 - .36 * t ** .6 * np.clip(.45 - .55 * wave(a, folds, t), 0, 1) if folds else np.ones(len(C)); v = v * (1 - .30 * np.exp(-((C[:, 1] - 1.036) / .009) ** 2)); inn = (N * out_(C)).sum(1) < 0; return np.where(inn, v * .55, v)
+        M.out(name + '_f', 'Pelvis', None, 'f', angle=.2, weights=weights, light=light, slot='skirt', zone='legs', hem=hem)
 def backpack():
     from scipy.spatial import cKDTree
     for s, src, k in (('m', 'Male_Adult_09', 1.), ('f', 'Female_Adult_08', .955)):

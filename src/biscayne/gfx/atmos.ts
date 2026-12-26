@@ -50,9 +50,11 @@ export function sunThrough(h: number, mu: number, out = new THREE.Vector3()) {
   for (let i = 1; i <= n; i++) { const t1 = d * (i / n) ** 2, dt = t1 - t0, t = t0 + dt / 2; t0 = t1; const hh = Math.max(0, Math.sqrt(r * r + t * t + 2 * r * mu * t) - AIR.rg), dr = Math.exp(-hh / AIR.rayH), dm = Math.exp(-hh / AIR.mieH), oz = Math.max(0, 1 - Math.abs(hh - 25) / 15); for (let c = 0; c < 3; c++) o[c] += (AIR.ray[c] * dr + (AIR.mie[c] + AIR.mieAbs) * dm + AIR.ozone[c] * oz) * dt; }
   return out.set(Math.exp(-o[0]), Math.exp(-o[1]), Math.exp(-o[2])).multiplyScalar(vis);
 }
-const LAT = 25.777 * Math.PI / 180, DECL = -10.5 * Math.PI / 180, NOON = 12.58;
-/** where the sun stands over Miami in the third week of February (sun down about 18:20): x east, y up, z south */
-export function sunAt(hour: number, out = new THREE.Vector3()) { const H = (hour - NOON) * Math.PI / 12, s = Math.sin(LAT) * Math.sin(DECL) + Math.cos(LAT) * Math.cos(DECL) * Math.cos(H), e = -Math.cos(DECL) * Math.sin(H), n = Math.cos(LAT) * Math.sin(DECL) - Math.sin(LAT) * Math.cos(DECL) * Math.cos(H); return out.set(e, s, -n).normalize(); }
+const LAT = 25.777 * Math.PI / 180, DECL = 2 * Math.PI / 180, NOON = 12.55, HALF = 5.65, SET = 90.97, SLOW = 8.4, LATE = 1.25;
+/** hour angle in degrees. Up at 6:54, down at 18:12; the hour and a quarter around each goes at half speed, so that dusk and blue hour can be driven through (dark at half past seven); the night makes up for it */
+const turn = (hour: number) => { const d = ((hour - NOON + 36) % 24) - 12, t = Math.abs(d), a = t < HALF ? t / HALF * SET : t < HALF + LATE ? SET + (t - HALF) * SLOW : SET + LATE * SLOW + (t - HALF - LATE) * (180 - SET - LATE * SLOW) / (12 - HALF - LATE); return Math.sign(d) * a * Math.PI / 180; };
+/** where the sun stands over Miami in the last week of March: it goes down due west, so in the golden hour its light comes straight through the cross streets of the beach. x east, y up, z south */
+export function sunAt(hour: number, out = new THREE.Vector3()) { const H = turn(hour), s = Math.sin(LAT) * Math.sin(DECL) + Math.cos(LAT) * Math.cos(DECL) * Math.cos(H), e = -Math.cos(DECL) * Math.sin(H), n = Math.cos(LAT) * Math.sin(DECL) - Math.sin(LAT) * Math.cos(DECL) * Math.cos(H); return out.set(e, s, -n).normalize(); }
 /** exposure in stops against midday, by the sun's altitude in degrees */
 const EV: [number, number][] = [[-90, 10.3], [-12, 10.3], [-9, 10.1], [-6, 9.1], [-3, 6.7], [0, 4.7], [3, 3.1], [8, 2.05], [15, 1.25], [30, .45], [50, 0], [90, 0]];
 const ev = (a: number) => { for (let i = 1; i < EV.length; i++) if (a <= EV[i][0]) { const [x0, y0] = EV[i - 1], [x1, y1] = EV[i], k = (a - x0) / (x1 - x0); return y0 + (y1 - y0) * k; } return 0; };

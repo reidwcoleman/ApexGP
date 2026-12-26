@@ -113,6 +113,12 @@ class Shade:
                 k = ~ok
                 if not k.any(): break
                 D = (T[k] * d[0] + B[k] * d[1] + n[k] * d[2]).astype(np.float32); h = s.sc.run((o[k] + n[k] * .002).astype(np.float32), D, query='DISTANCE'); ok[np.flatnonzero(k)[h > 20]] = True
+        A = np.linalg.norm(np.cross(S['P'][:, 1] - S['P'][:, 0], S['P'][:, 2] - S['P'][:, 0]), axis=1) / 2; k = np.flatnonzero(~ok & (A > .0008)) # a big face may have its middle under a strip or a rib and still be seen beside it: asked at many more places
+        for i in range(1, 25):
+            if not len(k): break
+            u, v = (i * .7548777) % 1, (i * .5698403) % 1; u, v = (1 - u, 1 - v) if u + v > 1 else (u, v); o = S['P'][k, 0] * (1 - u - v) + S['P'][k, 1] * u + S['P'][k, 2] * v; hit = np.zeros(len(k), bool)
+            for d in s.d[::3]: D = (T[k] * d[0] + B[k] * d[1] + n[k] * d[2]).astype(np.float32); hit |= s.sc.run((o + n[k] * .002).astype(np.float32), D, query='DISTANCE') > 20
+            ok[k[hit]] = True; k = k[~hit]
         return ok
 def shaded(s, sh, reach=.8):
     """works out the shade at every corner of the full model, before anything is simplified"""

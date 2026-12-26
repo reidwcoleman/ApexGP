@@ -95,7 +95,7 @@ def main():
             if blocked: s += 3; continue
             on = LAND.contains(Point(p)); g = float(land_h(*p)); r = .58 if prof is MM else .85; add(key(p), column(p, r, g - .3 if on else -4., yy + low - .5)); add(key(p), box(p, np.array([-u[1], u[0]]), 1.35 if prof is MM else 2., .7 if prof is MM else .95, yy + low - .75, yy + low + .03)); posts.append((*p, r, g - .3, yy, 1.)); s += 23. if on else 30.
     # docks: planks 0.95 m over the sea on piles
-    sea = polys(BOX.difference(LAND.buffer(-.4))); W = [w for w in ways if w['t'].get('man_made') == 'pier' and w['t'].get('floating') != 'x']; g = polys(unary_union([area(w) if area(w) is not None and area(w).area > 3 else LineString(w['p']).buffer(.9 if cum(w['p'])[-1] < 40 else 1.3, cap_style='flat', join_style='mitre') for w in W])); nd = 0
+    sea = polys(BOX.difference(LAND.buffer(-.4))); W = [w for w in ways if w['t'].get('man_made') == 'pier' and w['t'].get('floating') != 'x']; g = polys(unary_union([area(w) if area(w) is not None and area(w).area > 3 else LineString(w['p']).buffer(.9 if cum(w['p'])[-1] < 40 else 1.3, cap_style='flat', join_style='mitre') for w in W] + load('yards')['docks'])); nd = 0
     decksolid = polys(unary_union([d['open'] for d in RG['S'].values()])); g = polys(g.intersection(sea).simplify(.08)); save('docks', g)
     for p in parts(g):
         for q in parts(polys(p)):
