@@ -99,7 +99,7 @@ def main():
     import time; t0 = time.time(); say = lambda *a: print(*a, round(time.time() - t0, 1), 's', flush=True)
     R = load('regions'); plan = load('plan'); road, svc, lots, solids, S = (R[k] for k in ('road', 'svc', 'lots', 'solids', 'S')); level = road; flush = polys(unary_union([svc, lots])); allopen = {s: d['open'] for s, d in S.items()}
     # the ocean side: beach profile and sea bed
-    coast = unary_union([LineString(w['p']) for w in ways if w['t'].get('natural') == 'coastline']); beach = polys(unary_union(areas(lambda t: t.get('natural') == 'beach'))); shore = coast.intersection(beach.buffer(12)).intersection(shapely.box(2500, -3000, 5000, 1700)); save('shore', shore); print('shore km', shore.length / 1000)
+    shore = shoreline(); save('shore', shore); print('shore km', shore.length / 1000)
     seabed = polys(shore.buffer(95, quad_segs=3).difference(R['land'])).intersection(shapely.box(2500, B[1], B[2], 1650)); dshore = Near(segs_of(shore)); contours = [shore.buffer(d, quad_segs=2).boundary for d in (9, 22, 45)]
     ug = polys(unary_union([level, solids] + [allopen[s].intersection(S[s]['solid'].buffer(20)) for s in S if not S[s]['solid'].is_empty])); crown_g = Near(segs_of(ug)); inner = ug.buffer(-CAP, quad_segs=2, join_style='mitre').simplify(.1)
     rmp = ramps(road); drop = Drop(rmp); rl = []
@@ -113,8 +113,15 @@ def main():
     for s, d in S.items():
         full[s] = polys(unary_union([d['solid'], d['open']])); edge = full[s].boundary.difference(level.buffer(.45)); rail[s] = polys(polys(edge.buffer(.29, cap_style='flat', join_style='mitre')).intersection(full[s]).difference(d['lane']))
         rail[s] = polys(unary_union([p for p in parts(rail[s]) if p.area > 1.1]))          # (no stubs left standing between two lanes)
+    # dunes behind the beach (the green between the promenade and the sand), and hollows in the sand: a net of lines gives them corners to stand on
+    pl_ = dict(plan); wide = shore.buffer(215, quad_segs=4); shapely.prepare(wide); dunes = polys(unary_union([p for p in parts(pl_['grass']) if p.area > 60 and p.distance(shore) < 150 and p.bounds[0] > 2500 and p.bounds[3] < 1300 and wide.contains(p)])); sands = polys(polys(pl_['sand']).intersection(wide)).intersection(shapely.box(2500, -3000, 5000, 1300))
+    net_ = lambda g, d: shapely.multilinestrings([LineString([(a, g.bounds[1]), (a + (g.bounds[3] - g.bounds[1]) * .21, g.bounds[3])]) for a in np.arange(g.bounds[0] - (g.bounds[3] - g.bounds[1]) * .21, g.bounds[2], d)] + [LineString([(g.bounds[0], b), (g.bounds[2], b - (g.bounds[2] - g.bounds[0]) * .21)]) for b in np.arange(g.bounds[1], g.bounds[3] + (g.bounds[2] - g.bounds[0]) * .21, d)]).intersection(g.buffer(-.5))
+    nd_, ns_ = Near(segs_of(dunes)), Near(segs_of(sands)); shapely.prepare(dunes); shapely.prepare(sands); wav = lambda p, *w: sum(a * np.sin(p[:, 0] * x + p[:, 1] * z + o) for a, x, z, o in w)
+    def mounds(V):
+        h = np.zeros(len(V)); i = np.flatnonzero(shapely.contains_xy(dunes, *V.T)); p = V[i]; k = np.clip((nd_(p, 12.) - .3) / 6.5, 0, 1); h[i] = k * k * (3 - 2 * k) * np.clip(.95 + wav(p, (.32, .11, .23, 0), (.24, -.31, .17, 2), (.16, .52, .43, 4)), .25, 1.7)
+        i = np.flatnonzero(shapely.contains_xy(sands, *V.T)); p = V[i]; k = np.clip((ns_(p, 20.) - .5) / 9, 0, 1) * np.clip((dshore(p) - 9) / 14, 0, 1); h[i] = k * wav(p, (.07, .14, .09, 1), (.055, -.21, .27, 0), (.045, .38, -.16, 3), (.03, .5, .61, 5)); return h
     beachy = polys(unary_union([g for n, g in plan if n in ('sand', 'grass', 'concrete', 'path', 'paver')] + [seabed])).intersection(shore.buffer(95))
-    geoms = [g for _, g in plan] + [road, svc, lots, mouth, flare, seabed, inner.boundary.intersection(level.union(solids))] + [shapely.unary_union(rl).difference(level).difference(flush)] + [c.intersection(beachy) for c in contours]
+    geoms = [g for _, g in plan] + [road, svc, lots, mouth, flare, seabed, inner.boundary.intersection(level.union(solids))] + [shapely.unary_union(rl).difference(level).difference(flush)] + [c.intersection(beachy) for c in contours] + [net_(dunes, 3.4), net_(sands, 7.)]
     for s, d in S.items():
         if d['solid'].is_empty: continue
         geoms += [d['solid'], d['road'].boundary.intersection(d['solid']), rail[s].boundary.intersection(d['solid']), cross_lines(d['line'], .6).intersection(d['solid'])]
@@ -139,7 +146,7 @@ def main():
     wet = (kind == 5) & (dshore(c) < 7) | (kind == 5) & ~shapely.contains_xy(R['land'], *c.T); kind[wet] = 11
     ok = ~todo; F, K, kind, cls = F[ok], K[ok], kind[ok], cls[ok]
     # heights
-    L = land_h(*V.T); dk = crown_g(V, 8.); crown = .02 * np.minimum(dk, CAP); ds = dshore(V, 200.); inland = shapely.contains_xy(R['land'], *V.T) | (ds < .02); prof = np.where(inland, .02 + np.minimum(.085 * ds, 1.53) + np.maximum(ds - 18, 0) * .035, -.055 * ds); base = np.where(ds < 199, np.minimum(L, prof), L); dr = drop(V); i = np.flatnonzero(shapely.contains_xy(mb, *V.T)); dr[i] = np.maximum(dr[i], np.clip(1 - droad(V[i], 3.) / 2., 0, 1))
+    L = land_h(*V.T); dk = crown_g(V, 8.); crown = .02 * np.minimum(dk, CAP); ds = dshore(V, 200.); inland = shapely.contains_xy(R['land'], *V.T) | (ds < .02); prof = np.where(inland, .02 + np.minimum(.085 * ds, 1.53) + np.maximum(ds - 18, 0) * .035, -.055 * ds); base = np.where(ds < 199, np.minimum(L, prof), L) + mounds(V); dr = drop(V); i = np.flatnonzero(shapely.contains_xy(mb, *V.T)); dr[i] = np.maximum(dr[i], np.clip(1 - droad(V[i], 3.) / 2., 0, 1))
     def height(cl, vi):
         p = V[vi]
         if cl == 0: return base[vi] - KERB + crown[vi]

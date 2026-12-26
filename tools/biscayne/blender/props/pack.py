@@ -5,7 +5,7 @@ import sys, os, json, glob, numpy as np
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..')); sys.path.insert(0, ROOT + '/tools/biscayne'); import bx
 from PIL import Image
 from scipy import ndimage as nd
-SRC = ROOT + '/assets-src/biscayne/props'; B = SRC + '/build'; OUT = ROOT + '/public/biscayne/props'; what = sys.argv[1:] or ['geo', 'bark']
+SRC = ROOT + '/assets-src/biscayne/props'; B = SRC + '/build'; OUT = ROOT + '/public/biscayne/props'; what = sys.argv[1:] or ['geo', 'bark']; OUT = os.environ.get('OUT', OUT)
 def order(f, n):
     """triangles in the order of first use, points renumbered to match: smaller files and a happier vertex cache"""
     u, first = np.unique(f.ravel(), return_index=True); o = u[np.argsort(first)]; m = np.full(n, -1); m[o] = np.arange(len(o)); return m[f], o
@@ -25,6 +25,15 @@ def geo():
         meta.pop('lods'); models[name] = dict(lods=L, lo=[round(float(v), 3) for v in lo], hi=[round(float(v), 3) for v in hi], **meta)
     for k, (m, b) in G.items():
         if b: cat = lambda q: np.concatenate([x[q] for x in b]); fn = f'{OUT}/{k}s.binz'; bx.write(fn, dict(p=diff(cat('p'), True), n=cat('n').T.copy().ravel(), t=diff(cat('t')), c=cat('c'), w=diff(cat('w')), f=diff(cat('f').reshape(-1, 1))), dict(models=m)); print(k, len(m), 'models', os.path.getsize(fn) // 1024, 'KB')
+def diamonds(W, H, across=10, up=10):
+    """the trunk of a tended date palm: leaf feet cut back flush, a net of flat lozenges with fibre in the seams. one turn of the trunk wide, 1.3 m high"""
+    r = np.random.default_rng(6); noise = lambda sy, sx: (lambda n: n / n.std())(nd.gaussian_filter(r.normal(size=(H, W)), (sy, sx), mode='wrap'))
+    X, Y = np.meshgrid((np.arange(W) + .5) / W * across, (H - np.arange(H) - .5) / H * up); X = X + noise(26, 26) * .035; Y = Y + noise(26, 26) * .05; best = np.full((H, W), 9.); id_ = np.zeros((H, W), int); lx, ly = np.zeros((H, W)), np.zeros((H, W))
+    for o in (0., .5):
+        i, j = np.floor(X - o + .5), np.floor(Y - o + .5); dx, dy = X - o - i, Y - o - j; d = np.abs(dx) * 2 + np.abs(dy) * 2; k = d < best; best = np.where(k, d, best); lx, ly = np.where(k, dx, lx), np.where(k, dy, ly); id_ = np.where(k, (i % across) * 97 + (j % up) * 13 + (o > 0) * 5000, id_)
+    rn = r.random(7000); g, g2 = rn[id_.astype(int)], rn[(id_.astype(int) * 7 + 3) % 7000]; seam = np.clip((best - .74 - .05 * noise(3, 3)) / .20, 0, 1); face = np.clip((ly + .13 + .03 * noise(4, 5)) / .07, 0, 1) * (1 - seam)   # the cut end is the upper part of each foot
+    fib = noise(9, .8) * .5 + noise(3, 1.2) * .5; f2 = noise(1.2, 1.2); base = np.array([.40, .335, .275]); cut = np.array([.60, .53, .45]); dark = np.array([.135, .10, .078]); c = base * (1 + .13 * fib)[..., None]; c = c + (cut * (1 + .08 * f2 + .05 * fib)[..., None] * (.72 + .5 * g)[..., None] - c) * (face * (.45 + .5 * g2))[..., None]; c = c + (dark * (1 + .35 * fib)[..., None] - c) * (seam ** .8)[..., None]; c = c * (1 + .10 * noise(60, 40))[..., None]
+    h = (1 - np.clip(best, 0, 1) ** 3) * .8 + ly * .9 * (1 - seam) + .05 * fib + .02 * f2; gx, gy = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 5.2, (np.roll(h, 1, 0) - np.roll(h, -1, 0)) * 5.2; n = np.dstack([-gx, -gy, np.ones_like(gx)]); n /= np.linalg.norm(n, axis=2, keepdims=True); return np.clip(c, 0, 1), np.dstack([n[..., 0] * .5 + .5, n[..., 1] * .5 + .5, np.clip(.8 + .1 * seam - .12 * face, 0, 1)])
 def bark():
     T = SRC + '/tex/'; W, H = 512, 1024; ims, ns = [], []; rd = lambda n: Image.open(T + n + '.jpg').convert('RGB')
     def lay(n, f=lambda c: c, crop=None, bump=1., rotate=False):
@@ -34,10 +43,11 @@ def bark():
     grey = lambda c, k: c * (1 - k) + c.mean(2, keepdims=True) * k; soft = lambda c, s, k: c * (1 - k) + nd.gaussian_filter(c, (s, s, 0), mode='wrap') * k
     lay('palm_tree_bark', lambda c: grey(c, .15) * np.array([.93, .9, .86]))                                        # 2 coconut: grey, ringed
     lay('palm_tree_bark', lambda c: soft(grey(c, .55), 14, .72) * 1.08 + .02, bump=.35)                             # 3 royal: smooth pale concrete grey
-    lay('palm_bark', lambda c: grey(c, .2) * np.array([1.75, 1.62, 1.45]), bump=1.2)                                # 4 boots and fibre
+    lay('palm_bark', lambda c: grey(c, .72) * np.array([1.62, 1.56, 1.47]), bump=1.3)                                # 4 boots and fibre
     lay('jolcham_oak_bark_01', lambda c: grey(c, .45) * np.array([1.5, 1.42, 1.38]))                                 # 5 oak
     lay('japanese_zelkova_bark', lambda c: grey(c, .4) * np.array([.92, .68, .56]), bump=.8)                                  # 6 gumbo limbo: the peeling red 'tourist tree'
     lay('japanese_zelkova_bark', lambda c: soft(grey(c, .75), 5, .45) * np.array([1.0, .98, .93]), bump=.6)          # 7 fig: smooth grey
+    c, q = diamonds(W, H); ims.append(c); ns.append(q)                                                               # 8 (code 9) date palm: the pruned diamonds
     Image.fromarray((np.hstack(ims) * 255).astype(np.uint8)).save(OUT + '/bark.webp', quality=78, method=6); Image.fromarray((np.hstack(ns) * 255).astype(np.uint8)).resize((W * len(ns) // 2, H // 2), Image.LANCZOS).save(OUT + '/barkn.webp', quality=82, method=6); [Image.fromarray((q * 255).astype(np.uint8)).save(f'{B}/bark_{i}.png') for i, q in enumerate(ims)]; print('bark', os.path.getsize(OUT + '/bark.webp') // 1024, os.path.getsize(OUT + '/barkn.webp') // 1024, 'KB')
 def far():
     # the far pictures: made by bake.py

@@ -1,7 +1,7 @@
 """Paint on the roads (lane lines, stop lines, crossings, arrows, parking bays), laid 7 mm over the triangles, and the tile files: public/biscayne/geo/g_<ix>_<iz>.binz"""
 from base import *
 from sample import World
-from lanes import turns_of
+from lanes import turns_of, zebra
 from order import order
 import glob
 D = load('roads'); E = D['E']; RG = load('regions'); W_ = RG['W']
@@ -41,14 +41,21 @@ class Paint:
         q = np.concatenate(s.p); near = land_h(*q[:, :2].T) + q[:, 2]; y, kd, _ = W.at(q[:, 0], q[:, 1], near); g = np.isfinite(y) & np.isin(kd, (0, 8, 6)); i = np.concatenate(s.i); i = i[g[i].all(1)]; return np.concatenate([pos, np.c_[q[:, 0], y, q[:, 1]]]), np.concatenate([idx, i + len(pos)]), np.r_[col, np.concatenate(s.c)]
     def shape(s, pts, tris, e, col): s.p.append(np.c_[pts, np.full(len(pts), e)]); s.i.append(np.array(tris) + s.n); s.c.append(np.full(len(pts), col, 'u1')); s.n += len(pts)
 P = Paint()
-def run(e, a, b, off, w, col, dash=None, step=7.):
+def swing(e, s, off, to0, to1, reach=16.):
+    """offset at distance s along e of a line that has to meet another one at the ends (to0, to1: offset there, None = nothing to meet)"""
+    o = np.full(len(s), float(off)); r = min(reach, e['L'] * .45); f = lambda x: (1 - np.clip(x / r, 0, 1)) ** 2 * (1 + 2 * np.clip(x / r, 0, 1))
+    if to0 is not None: o += (to0 - off) * f(s)
+    if to1 is not None: o += (to1 - off) * f(e['L'] - s)
+    return o
+def run(e, a, b, off, w, col, dash=None, step=7., to=(None, None)):
     """a line along edge e between a and b"""
     if b - a < .5: return
     q = np.c_[e['p'][:, :2], e['e']]
     if dash is None: spans = [(a, b)]
     else: on, per = dash; s = np.arange(a + 1, b - on, per); spans = [(x, x + on) for x in s]
     for x, y in spans:
-        c = cut(q, x, y); 
+        c = cut(q, x, y)
+        if to != (None, None): t_ = np.unique(np.r_[cum(c[:, :2]), np.arange(0, y - x, 2.), y - x]); c = at(c, t_); P.strip(np.c_[side(c, swing(e, x + t_, off, *to)), c[:, 2]], w, col); continue
         if len(c) > 1: P.strip(np.c_[side(c, off), c[:, 2]], w, col)
 ARROW = {'s': ([(-.07, 0), (.07, 0), (.07, 1.9), (-.07, 1.9), (-.3, 1.9), (.3, 1.9), (0, 2.9)], [(0, 1, 2), (0, 2, 3), (4, 5, 6)]), 'r': ([(-.07, 0), (.07, 0), (.07, 1.2), (-.07, 1.35), (.45, 1.75), (.45, 1.9), (.45, 1.45), (.45, 2.2), (1., 1.83)], [(0, 1, 2), (0, 2, 3), (3, 2, 4), (3, 4, 5), (6, 8, 7)])}
 def arrow(e, fwd, s, off, kinds):
@@ -62,6 +69,7 @@ def main():
     inc = {}
     for i, e in enumerate(E): inc.setdefault(e['c0'], []).append((i, 0)); inc.setdefault(e['c1'], []).append((i, 1))
     # the clear part of every edge: from the junction edge to the junction edge
+    kerb_ = STRtree([p.boundary for p in parts(polys(unary_union([RG['road'], RG['solids']])))]); near_kerb = lambda q: kerb_.geometries[kerb_.nearest(Point(q))].distance(Point(q))
     for i, e in enumerate(E):
         if e['inner'] or e['cls'] == 5: continue
         L = e['L']; ab = []
@@ -74,9 +82,15 @@ def main():
         if endb and (b_[0]['stop'] or b_[0]['sig'] >= 0): a = max(a, min(endb))
         if b - a < 2: continue
         n = e['f'] + e['b'] + e['c']; off = np.array(e['off']); lw = e['lw']; nb = e['b']; mw = e['cls'] <= 1; loc = e['cls'] == 4 and e['one'] is False and n == 2
+        # where the street only goes on with another number of lanes, its middle line does not jump
+        mid_ = lambda e_: (e_['off'][e_['b'] - 1] + e_['off'][e_['b'] + e_['c']]) / 2 if e_['b'] and not e_['c'] else None; to = [None, None]
+        if not e['one'] and not e['c']:
+            for q_, (c, k_) in enumerate(((e['c0'], 0), (e['c1'], 1))):
+                l = [(j, kk) for j, kk in inc[c] if j != i]
+                if len(l) == 1 and len(C[c]['nodes']) == 1 and not E[l[0][0]]['one'] and mid_(E[l[0][0]]) is not None: m_ = mid_(E[l[0][0]]); m_ = m_ if l[0][1] != k_ else -m_; d_ = (mid_(e) + m_) / 2; to[q_] = d_ if abs(d_ - mid_(e)) < 2.2 else None
         for k in range(1, n):
             x = (off[k - 1] + off[k]) / 2
-            if k == nb and not e['c'] and not e['one']: run(e, a, b, x - .1, .1, YELLOW); run(e, a, b, x + .1, .1, YELLOW)
+            if k == nb and not e['c'] and not e['one']: [run(e, a, b, x + o_, .1, YELLOW, to=tuple(None if t_ is None else t_ + o_ for t_ in to)) for o_ in (-.1, .1)]
             elif e['c'] and k in (nb, nb + e['c']): sg = 1 if k == nb else -1; run(e, a, b, x - .1 * sg, .1, YELLOW); run(e, a, b, x + .1 * sg, .1, YELLOW, (3, 9))
             else:
                 sig = f_ and f_[0]['sig'] >= 0 if k > nb else b_ and b_[0]['sig'] >= 0; sol = 22 if sig and b - a > 50 else 0
@@ -91,7 +105,9 @@ def main():
             if park:
                 x = edge + sg * bike
                 for s in np.arange(a + 7, b - 6, 6.7):
-                    q = at(np.c_[e['p'][:, :2], e['e']], [s, s + .3]); u = q[1, :2] - q[0, :2]; u /= np.hypot(*u); nn = np.array([-u[1], u[0]]) * sg; o = q[0, :2] + nn * abs(x); P.strip(np.array([[*o, q[0, 2]], [*(o + nn * 1.), q[0, 2]], [*(o + nn * (park - .2)), q[0, 2]]]), .1, WHITE); P.strip(np.array([[*(o - u * .5), q[0, 2]], [*(o + u * .5), q[0, 2]]]), .1, WHITE)
+                    q = at(np.c_[e['p'][:, :2], e['e']], [s, s + .3]); u = q[1, :2] - q[0, :2]; u /= np.hypot(*u); nn = np.array([-u[1], u[0]]) * sg; o = q[0, :2] + nn * abs(x)
+                    if near_kerb(o + nn * park) > 1.: continue
+                    P.strip(np.array([[*o, q[0, 2]], [*(o + nn * 1.), q[0, 2]], [*(o + nn * (park - .2)), q[0, 2]]]), .1, WHITE); P.strip(np.array([[*(o - u * .5), q[0, 2]], [*(o + u * .5), q[0, 2]]]), .1, WHITE)
         for fwd, ls, es in ((True, f_, endf), (False, b_, endb)):
             if not ls: continue
             if ls[0]['stop'] or ls[0]['sig'] >= 0:
@@ -103,21 +119,21 @@ def main():
                         s = (es[0] - back) if fwd else (es[0] + back)
                         if a + 3 < s < b - 3: arrow(e, fwd, s, off[k] * (1 if fwd else 1), tg[m])
     # crossings
-    road = RG['road']; shapely.prepare(road); nz = 0
+    road = RG['road']; shapely.prepare(road); nz = 0; es_ = np.concatenate([np.stack([e['p'][:-1, :2], e['p'][1:, :2]], 1) for e in E if e['cls'] < 5]); es_ = es_[np.hypot(*(es_[:, 1] - es_[:, 0]).T) > .5]; et = STRtree(shapely.linestrings(es_))
     for w in ways:
         t = w['t']
-        if t.get('footway') != 'crossing' or t.get('highway') != 'footway' or len(w['p']) < 2 or t.get('bridge'): continue
+        zb = zebra(t)
+        if zb is None or len(w['p']) < 2: continue
         m = t.get('crossing:markings', ''); k = t.get('crossing', '')
-        if m == 'no' or k == 'unmarked' or not m and k not in ('marked', 'traffic_signals', 'uncontrolled', 'zebra'): continue
         g = LineString(w['p']).intersection(road)
         for l in (g.geoms if hasattr(g, 'geoms') else [g]):
             if l.geom_type != 'LineString' or l.length < 2.5: continue
             nz += 1; p = np.array(l.coords); L = cum(p)[-1]; mk = lambda s: np.c_[at(p, s), np.zeros(len(s))]
             brick = 'surface' in m or (m == '' and p[0, 0] > 2300 and k == 'marked')
             if brick: s = np.linspace(.25, L - .25, max(2, int(L / 1.) + 1)); [P.strip(mk(s), 1.45, BRICK, o) for o in (-.72, .72)]
-            if 'ladder' in m or 'zebra' in m or m == 'yes' and k == 'traffic_signals':
-                s = np.arange(.55, L - .3, 1.2); q, q2 = at(p, s), at(p, s + .1); u = q2 - q; u /= np.maximum(np.hypot(*u.T), 1e-6)[:, None]; nn = np.c_[-u[:, 1], u[:, 0]]
-                for a, b in zip(q, nn): P.strip(np.array([[*(a - b * 1.4), 0], [*a, 0], [*(a + b * 1.4), 0]]), .5, WHITE)
+            if zb == 'ladder' and not brick:          # bars of 0.6 m that lie the way the cars go
+                s = np.arange(.6 + (L - .6) % 1.2 / 2, L - .3, 1.2); q, q2 = at(p, s), at(p, s + .1); u = q2 - q; u /= np.maximum(np.hypot(*u.T), 1e-6)[:, None]; nn = np.c_[-u[:, 1], u[:, 0]]; j_ = et.nearest(Point(at(p, [L / 2])[0])); v_ = shapely.get_coordinates(et.geometries[j_]); v_ = v_[1] - v_[0]; v_ = v_ / max(np.hypot(*v_), 1e-6); cs_ = nn[0] @ v_; nn = np.tile(v_ * np.sign(cs_) / max(abs(cs_), .6), (len(q), 1)) if abs(cs_) > .75 else nn
+                for a, b in zip(q, nn): P.strip(np.array([[*(a - b * 1.45), 0], [*a, 0], [*(a + b * 1.45), 0]]), .58, WHITE)
             if 'zebra' not in m: s = np.linspace(.2, L - .2, max(2, int(L / .95) + 1)); [P.strip(mk(s), .28, WHITE, o) for o in (-1.6, 1.6)]
     pos, idx, col = P.settle(W); pos[:, 1] += UP; print('paint: triangles', len(idx), 'crossings', nz)
     n = (pos[idx[:, 1], 0] - pos[idx[:, 0], 0]) * (pos[idx[:, 2], 2] - pos[idx[:, 0], 2]) - (pos[idx[:, 1], 2] - pos[idx[:, 0], 2]) * (pos[idx[:, 2], 0] - pos[idx[:, 0], 0]); idx[n > 0] = idx[n > 0][:, ::-1]; c = pos[idx].mean(1); tk = np.floor(c[:, [0, 2]] / T).astype(int); tiles = load('mesh')

@@ -39,7 +39,7 @@ def head(m, y=0, z=0, back=True, hang=True):
     for i, c in enumerate(('red', 'yellow', 'green')):
         yy = y + .345 - i * .345; glow(m, c, {'red': '#7a1410', 'yellow': '#7a5a10', 'green': '#0f6a4c'}[c]); m.push((0, yy, z + .101), RX(90)); m.lathe([(.148, 0), (.12, .018), (.06, .03), (0, .034)], 16, crease=80); m.pop()
         if m.lod < 2:  # the visor: a cut tube, open below
-            paint(m, '#121314', .55); n = 14 if m.lod == 0 else 7; a = np.linspace(-.35, math.pi + .35, n); o = np.stack([np.cos(a) * .158, yy + np.sin(a) * .158, np.full(n, z + .1)], 1); L = .26 * (.62 + .38 * np.clip(np.sin(a) + .3, 0, 1)); e = o + np.stack([0 * a, 0 * a, L], 1); N = np.stack([np.cos(a), np.sin(a), 0 * a], 1); m.grid(np.stack([o, e], 1), N=np.stack([N, N], 1), flip=False); m.grid(np.stack([o, e], 1) * 1.0, N=-np.stack([N, N], 1), flip=True)
+            paint(m, '#121314', .55); n = 14 if m.lod == 0 else 7; a = np.linspace(-.35, math.pi + .35, n); o = np.stack([np.cos(a) * .158, yy + np.sin(a) * .158, np.full(n, z + .1)], 1); L = .215 * (.30 + .70 * np.clip(np.sin(a) * .9 + .25, 0, 1)); e = o + np.stack([0 * a, 0 * a, L], 1); N = np.stack([np.cos(a), np.sin(a), 0 * a], 1); m.grid(np.stack([o, e], 1), N=np.stack([N, N], 1), flip=False); m.grid(np.stack([o, e], 1) * 1.0, N=-np.stack([N, N], 1), flip=True)
 def namesign(m, w, h, at, R=None, two=True, lay=NAMES):
     """a street-name blade; its words come from the names picture: uv 0..1, the instance says which cell"""
     alu(m, '#c9ccce', .4); R = np.eye(3) if R is None else R; m.box(at, (w, h, .006), 0) if np.allclose(R, np.eye(3)) else m.prism(rect(w, h), .006, at, R, b=0)
@@ -48,7 +48,7 @@ for L, heads in ((6, (3.2, 5.6)), (9, (3.6, 6.2, 8.6)), (13, (5.4, 8.6, 12.4))):
     @M(f'signal_{L}', post=(.19, 6.6, .95), mass=900, arm=L)
     def _(m, L=L, heads=heads):  # the arm reaches out to -x (over the road, when it stands on the right-hand kerb of the cars that read it)
         conc(m); m.lathe([(.5, -.3), (.5, .06), (0, .06)], 16); m.push((0, .06, 0)); base(m, .3); m.pop(); galv(m, '#aeb3b4', .45); m.lathe([(.19, .08), (.14, 6.55), (.15, 6.6), (0, 6.68)], 16); m.box((0, 1.1, .19), (.13, .22, .03), .005); y = lambda x: 5.85 + .35 * (1 - (1 - x / L) ** 2); q = np.linspace(0, L, 9 if m.lod == 0 else 4); m.tube(np.stack([-q, y(q), 0 * q], 1), np.linspace(.115, .05, len(q)), 10); m.box((-.12, y(0), 0), (.34, .36, .36), .02)
-        for x in heads: galv(m, '#9da2a3', .5); m.box((-x, y(x) - .05, .09), (.06, .5, .05), .005); head(m, y(x) - .1, .24)
+        for x in heads: galv(m, '#9da2a3', .5); m.box((-x, y(x) - .05, .09), (.06, .5, .05), .005); m.push((-x, 0, 0)); head(m, y(x) - .1, .24); m.pop()
         galv(m); m.box((.0, 3.1, .17), (.05, 1.2, .05), .004); head(m, 3.1, .3, back=False); namesign(m, 1.9, .42, (-1.65, y(1.65) - .36, .06), lay=NAMES2); plate(m, 'oneway', rect(.9, .3), (-min(L * .28, 2.9) - .5, y(2.4) - .35, .06)) if L == 13 else None
         paint(m, '#d9d8d2', .4)
         if m.lod < 2: m.lathe([(0, 0), (.05, 0), (.06, .05), (.05, .11), (0, .13)], 10, at=(-L * .55, y(L * .55) + .12, 0)); m.lathe([(.05, 0), (.05, .22), (.03, .26), (0, .26)], 8, at=(-L * .8, y(L * .8) + .06, .02))
@@ -215,3 +215,36 @@ def _(m):
     m.push((0, .45, .075)); m.tube([(0, 0, 0), (0, .02, .07), (0, -.02, .1)], .012, 6); m.pop()
 @M('swimsign', post=(.05, 2.1, .2), mass=20)
 def _(m): wood(m, '#8c7658', .8); m.box((0, .95, 0), (.09, 2.1, .09), .006); plate(m, 'swim', rect(.8, .5), (0, 1.75, .05))
+# ---- what people and the city leave about
+def towel(m, n, at, a):
+    """a beach towel on the sand: soft folds, one corner turned over"""
+    m.push(at, RY(a)); k, l = {0: (13, 7), 1: (6, 4), 2: (2, 2)}[m.lod]; r = np.random.default_rng(n * 7 + int(abs(a))); z, x = np.linspace(-.92, .92, k), np.linspace(-.46, .46, l); X, Z = np.meshgrid(x, z); Y = .022 + .012 * np.sin(Z * 7 + r.random() * 6) * np.cos(X * 6 + r.random() * 6) + .016 * np.exp(-((X - .1) / .06) ** 2) * (Z > .2); u = UV(f'towel{n}'); T = np.stack([u[0] + (X + .46) / .92 * (u[2] - u[0]), u[1] + (Z + .92) / 1.84 * (u[3] - u[1])], 2); m.mat('#ffffff', SIGN, 0, .95, 0, 0); m.grid(np.stack([X + .015 * np.sin(Z * 5), Y, Z], 2), T, two=True); m.pop()
+def ball(m, c, r, seg=14, sq=1.): a = np.linspace(-math.pi / 2, math.pi / 2, 9 if m.lod == 0 else 5); m.lathe(np.stack([np.cos(a) * r, np.sin(a) * r * sq], 1), seg, at=c, crease=80)
+def tote(m, at, c, a=0): m.push(at, RY(a)); m.mat(c, WEAVE, 0, .8, 0, 0); m.prism([(-.2, 0), (.2, 0), (.26, .3), (-.26, .3)], .16, (0, 0, 0), b=.03); m.lod == 0 and [m.tube([(-.12, .29, z), (-.09, .43, z), (.09, .43, z), (.12, .29, z)], .009, 5) for z in (-.07, .07)]; m.pop()
+def cooler(m, at, c, a=0): m.push(at, RY(a)); plastic(m, c, .4); m.box((0, .17, 0), (.52, .32, .32), .03); plastic(m, '#f3f2ec', .35); m.box((0, .36, 0), (.54, .07, .34), .025); m.lod < 2 and m.tube([(-.28, .25, 0), (-.28, .43, 0), (.28, .43, 0), (.28, .25, 0)], .012, 5); m.pop()
+def flops(m, at, c): [(m.push(np.asarray(at) + V(s * .07, 0, s * .05), RY(12 * s)), m.mat(c, RUBBER, 0, .7, 0, 0), m.box((0, .012, 0), (.09, .02, .25), .008), m.pop()) for s in (-1, 1)] if m.lod == 0 else 0
+def lowchair(m, at, a):
+    m.push(at, RY(a)); alu(m, '#cfd3d4', .35); [m.tube([(x, .02, .28), (x, .24, .22), (x, .22, -.22), (x, .02, -.3)], .011, 5) for x in (-.27, .27)]; [m.tube([(x, .2, -.2), (x, .72, -.44)], .011, 5) for x in (-.27, .27)]; m.mat('#ffffff', CLOTH, 0, .85, G['cloth'], 1); m.grid([[(x, y - .03 * (1 - (x / .26) ** 2), z) for x in np.linspace(-.26, .26, 4)] for y, z in ((.25, .24), (.2, 0), (.21, -.2), (.45, -.32), (.71, -.44))], two=True); m.pop()
+@M('beach_a', box=(.9, .3, .9), mass=6, knock='light')
+def _(m): towel(m, 0, (-.6, 0, 0), 4); towel(m, 1, (.55, 0, .1), -7); tote(m, (0, 0, -1.0), '#c9a46a', 20); cooler(m, (1.2, 0, -.7), '#c8322b', -14); flops(m, (.0, 0, 1.0), '#2a8fa6')
+@M('beach_b', box=(.9, .3, .9), mass=8, knock='light')
+def _(m): towel(m, 2, (.7, 0, .2), 9); lowchair(m, (-.55, 0, -.2), 6); lowchair(m, (-1.3, 0, 0), -10); cooler(m, (-.95, 0, -.95), '#2d6ea3', 8); tote(m, (.2, 0, -.95), '#e8dcc0', -30); m.lod < 2 and [plastic(m, '#f0c419', .4), m.lathe([(.07, 0), (.095, .17), (.1, .18), (.085, .02), (0, .02)], 12, at=(1.6, 0, .9))]
+@M('beach_c', box=(.9, .3, .9), mass=4, knock='light')
+def _(m): towel(m, 1, (0, 0, 0), -3); tote(m, (.75, 0, -.6), '#31616e', 40); flops(m, (-.7, 0, .7), '#d9543f'); plastic(m, '#f4f1e6', .45); ball(m, (-.95, .12, -.5), .125)
+@M('rubbish', box=(.8, .6, .45), mass=26, knock='light')
+def _(m):  # black sacks by the kerb on collection day, a flattened box behind
+    r = np.random.default_rng(5)
+    for i, (x, z, s, y) in enumerate(((-.5, 0, .33, 0), (.08, .06, .37, 0), (.62, -.04, .30, 0), (-.2, -.3, .3, .0), (-.18, .04, .27, .42))):
+        n, k = {0: (18, 11), 1: (11, 7), 2: (6, 4)}[m.lod]; th = np.linspace(0, 2 * math.pi, n + 1); ph = np.linspace(0, math.pi, k); q = r.random(6) * 6; A, B = np.meshgrid(th, ph); w = 1 + .06 * np.sin(A * 3 + q[0] + B * 2) + .045 * np.sin(A * 7 + q[1]) * np.sin(B) + .03 * np.sin(A * 11 + B * 5 + q[2]); w = w * np.where(B < .45, .55 + B, 1); R_ = np.sin(B) * s * w; Y = np.clip(-np.cos(math.pi - B) * -1, -1, 1); Y = np.cos(B) * s * .95 * w; Y = np.maximum(Y, -s * .62) + s * .62; P = np.stack([x + R_ * np.cos(A), y + Y, z + R_ * np.sin(A)], 2); m.mat(('#121314', '#17181a', '#101112', '#1d1f22', '#141516')[i], PLASTIC, 0, .28, 0, 0); m.grid(P, flip=True); m.lathe([(.05, 0), (.028, .05), (.06, .11), (.07, .13)], 8, at=(x, y + s * 1.5, z))
+    m.mat('#a57f53', CONC, 0, .9); m.push((.35, .38, -.42), RX(-16)); m.box((0, 0, 0), (.8, .72, .03), .003); m.pop()
+@M('cabinet', box=(.4, 1.55, .3), mass=600)
+def _(m):  # the box that runs the traffic lights, with what people stick on it
+    conc(m); m.box((0, .05, 0), (.95, .16, .75), .015); alu(m, '#aab0b0', .5); m.box((0, .84, 0), (.76, 1.42, .56), .012); m.box((0, 1.57, 0), (.82, .05, .62), .012); m.box((0, .82, .288), (.66, 1.26, .02), .006); steel(m, '#7d8486', .35); m.box((.24, .86, .31), (.03, .16, .03), .006); m.mat('#8f9595', LOUVRE, .5, .5); m.box((0, .34, .3), (.42, .16, .006), 0)
+    for i, (n, w, h, x, y, a, z) in enumerate((('post2', .13, .19, -.2, 1.1, 7, 1), ('news1', .1, .12, -.05, 1.02, -12, 1), ('post4', .12, .17, .1, 1.2, -4, 1), ('guard', .22, .045, -.16, .76, 3, 1), ('st2', .1, .075, .02, .66, 18, 1), ('swim', .12, .08, .16, .62, -9, 1))):
+        u = UV(n); picture(m, u, rect(w, h), (x, y, .3005 + i * .0004), RZ(a), AD if n.startswith('post') else SIGN, 0, .5, (.92, .9, .86)) if not n.startswith('post') else (paint(m, ('#e0492f', '#f2f0e6', '#2a2d30', '#3b9bd1')[i % 4], .4), m.prism(rrect(w * .8, h * .6, .02, 3), .0015, (x, y, .3005 + i * .0004), RZ(a), b=0))
+    [(paint(m, c, .5), m.prism(rrect(w, h, .02, 2), .0015, (.3815, y, z), RY(90) @ RZ(a), b=0)) for c, w, h, y, z, a in (('#f0c419', .14, .1, 1.15, .05, 9), ('#f4f2ea', .1, .13, .98, -.1, -14), ('#1f1f22', .16, .07, 1.3, -.05, 3))]
+@M('ropefence', box=(1.5, .9, .05), mass=20, knock='light')
+def _(m):  # 3 m of the posts and ropes that keep feet off the dunes
+    m.mat('#a08c6e', WOOD, 0, .85, 0, 0); m.lathe([(.055, -.4), (.05, .92), (.03, .95), (0, .95)], 9, at=(-1.5, 0, 0)); m.mat('#d8ccae', WEAVE, 0, .9); q = np.linspace(0, 1, 9 if m.lod == 0 else 4); [m.tube(np.stack([-1.5 + 3 * q, y - .09 * np.sin(q * math.pi), 0 * q], 1), .012 if m.lod < 2 else .016, 5, False) for y in (.82, .5)]
+@M('beachbin', post=(.3, .95, .1), mass=22)
+def _(m): plastic(m, '#2f7f9a', .5); m.lathe([(.27, 0), (.28, .02), (.29, .3), (.3, .32), (.29, .34), (.295, .6), (.305, .62), (.295, .64), (.3, .88), (.31, .9), (.285, .9), (.27, .5), (0, .45)], 18); plate(m, 'trash', rect(.26, .16), (0, .72, .301))

@@ -85,7 +85,7 @@ def build():
         o = [e for e in E if not ((e['cls'] == 5 or e['bridge']) and not any(isinstance(k, tuple) for k in (e['n'][0], e['n'][-1])) and 1 in (deg[e['n'][0]], deg[e['n'][-1]]))]
         if len(o) == len(E): break
         E = o
-    for e in E: e['n0'], e['n1'] = e['n'][0], e['n'][-1]; e['raw'] = e['p']; e['p'] = smooth_line(e['p'], 7.); e['L'] = cum(e['p'])[-1]
+    for e in E: e['n0'], e['n1'] = e['n'][0], e['n'][-1]; e['raw'] = e['p']; e['p'] = loop(smooth_line(e['p'], 7.)); e['L'] = cum(e['p'])[-1]
     return E, P
 
 def widths(E):
@@ -135,6 +135,22 @@ def widths(E):
             # one lane south beside the terraces, then the green two-way cycle track, then parked cars on the park side
             e['off'] = [1.95]; kerb = {1: max(kerb[1] - .1, 3.9), -1: 4.95}; e['pr'] = 0; e['pl'] = 2.2; e['br'] = 0; e['bl'] = 2.4; e['green'] = 1
         e['wr'], e['wl'] = kerb[1], kerb[-1]; e['sw'] = (med[i, -1][0], med[i, 1][0])
+
+def spread(E):
+    """the mapped lines of two carriageways sometimes lie closer together than their lanes are wide: both move outward by half of what is missing"""
+    G = [LineString(e['p']) for e in E]; tr = STRtree(G); n = 0
+    for i, e in enumerate(E):
+        if not e['one'] or not 2 <= e['cls'] <= 4 or e['t'].get('junction') == 'roundabout' or e['L'] < 14: continue
+        for j in tr.query(G[i].buffer(9), predicate='intersects'):
+            o = E[j]
+            if j <= i or not o['one'] or not 2 <= o['cls'] <= 4 or o['layer'] != e['layer'] or o['t'].get('junction') == 'roundabout' or o['L'] < 14: continue
+            s = np.arange(1, e['L'] - 1, 3.); q = at(e['p'], s); u = at(e['p'], s + .5) - at(e['p'], s - .5); t = np.array([G[j].project(Point(a)) for a in q]); v = at(o['p'], t + .5) - at(o['p'], t - .5); r = at(o['p'], t) - q; u /= np.maximum(np.hypot(*u.T), 1e-6)[:, None]; v /= np.maximum(np.hypot(*v.T), 1e-6)[:, None]
+            left = r[:, 0] * u[:, 1] - r[:, 1] * u[:, 0]; k = ((u * v).sum(1) < -.93) & (t > 1) & (t < o['L'] - 1) & (np.abs((r * u).sum(1)) < 1); need = (e['lw'] / 2 - e['off'][0]) + (o['lw'] / 2 - o['off'][0]) + .25 - left; k &= (left > 0) & (need > .2)
+            if k.sum() < 3: continue
+            m = min(float(np.percentile(need[k], 80)) / 2, 1.6); n += 1
+            for a in (e, o): a['off'] = [x + m for x in a['off']]; a['wr'] += m; a['wl'] = max(a['wl'] - m, a['lw'] / 2 - a['off'][0] + .1)
+            print('  apart by %.2f' % m, e['name'], o['name'], q[k][0].round().tolist())
+    print('carriageways moved apart', n)
 
 def clusters(E):
     """nodes that are really one junction (the four crossings of two divided roads) are joined"""
@@ -304,7 +320,7 @@ def heights(E):
 
 if __name__ == '__main__':
     import time; t0 = time.time()
-    E, P = build(); print('edges', len(E), 'km', sum(e['L'] for e in E) / 1000, round(time.time() - t0, 1)); widths(E); print('widths', round(time.time() - t0, 1)); C, P = clusters(E); print('clusters', len(C), 'inner', sum(e['inner'] for e in E)); heights(E); print(round(time.time() - t0, 1))
+    E, P = build(); print('edges', len(E), 'km', sum(e['L'] for e in E) / 1000, round(time.time() - t0, 1)); widths(E); spread(E); print('widths', round(time.time() - t0, 1)); C, P = clusters(E); print('clusters', len(C), 'inner', sum(e['inner'] for e in E)); heights(E); print(round(time.time() - t0, 1))
     for n in ('Ocean Drive', 'Collins Avenue', 'Washington Avenue', 'Alton Road', 'Lincoln Road', '10th Street', 'Euclid Avenue', 'Brickell Avenue', 'Biscayne Boulevard', 'MacArthur Causeway', 'Northeast 1st Street'):
         l = sorted((e for e in E if e['name'] == n), key=lambda e: -e['L'])[:3]
         for e in l: print(n, e['f'], e['b'], e['c'], 'wl %.1f wr %.1f' % (e['wl'], e['wr']), 'park', e['pl'], e['pr'], 'sw', np.round(e['sw'], 1), 'L', round(e['L']), 'e', e['e'].max().round(1))

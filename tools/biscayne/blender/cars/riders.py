@@ -7,8 +7,8 @@ JOBS = [('drive', n) for n in 'Male_Adult_03 Business_Female_01 Male_Adult_17 Fe
 # directions in our frame (x left, y up, z ahead) for each bone, left side; the right one is mirrored
 POSE = dict(
     drive=dict(lean=-16, thigh=(.16, .22, .96), calf=(.03, -.62, .78), foot=(0, -.25, .97), hand=(.165, .40, .43), elbow=(.75, -.6, .1), neck=12, fist=1.1),
-    scoot=dict(lean=4, thigh=(.20, -.18, .96), calf=(.0, -.98, .18), foot=(.05, -.12, .99), hand=(.29, .33, .50), elbow=(.6, -.75, -.2), neck=-2, fist=1.2),
-    moto=dict(lean=38, thigh=(.34, -.22, .92), calf=(-.05, -.80, -.60), foot=(.05, -.45, .89), hand=(.30, .20, .66), elbow=(.8, -.55, .1), neck=-34, fist=1.3))
+    scoot=dict(lean=4, thigh=(.20, -.18, .96), calf=(.0, -.98, .18), foot=(.05, -.12, .99), hand=(.275, .175, .245), elbow=(.75, -.55, -.45), neck=-2, fist=1.2),
+    moto=dict(lean=43, thigh=(.34, -.22, .92), calf=(-.05, -.80, -.60), foot=(.05, -.45, .89), hand=(.225, .115, .70), elbow=(.8, -.55, .1), neck=-34, fist=1.3))
 def run(pose, name):
     bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.fbx(filepath=glob.glob(f'{SRC}/{name}/*.fbx')[0]); arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE'); ms = [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)]; pb = arm.pose.bones; Q = POSE[pose]; upd = bpy.context.view_layer.update; upd(); M = arm.matrix_world
     for m in ms: # opacity cards (hair, lashes) stay
@@ -38,6 +38,7 @@ def run(pose, name):
             for l, v in zip(t.loops, t.vertices): p = X @ me.vertices[v].co - hip; n = (R @ Vector(me.corner_normals[l].vector)).normalized(); P.append((p.dot(left), p.dot(up), p.dot(f))); N.append((n.dot(left), n.dot(up), n.dot(f))); U.append(tuple(uv[l].uv))
         e.to_mesh_clear()
     P = np.array(P, np.float32).reshape(-1, 3, 3); np.savez(f'{OUT}/{pose}_{name}.npz', P=P, N=np.array(N, np.float32).reshape(-1, 3, 3), UV=np.array(U, np.float32).reshape(-1, 3, 2), mat=np.array(K, np.uint8)); print('RIDER', pose, name, len(P), P.min((0, 1)).round(2), P.max((0, 1)).round(2), set(K))
-for j in JOBS:
+ONLY = sys.argv[sys.argv.index('--') + 3:] # poses to do again
+for j in [j for j in JOBS if not ONLY or j[0] in ONLY]:
     try: run(*j)
     except Exception as e: import traceback; traceback.print_exc()

@@ -10,7 +10,7 @@ def picture(cx, cz, size, px, lanes=True, things=True, ss=2):
         ix, iz = map(int, os.path.basename(g)[2:-5].split('_'))
         if ix * T > x0 + size + 60 or ix * T + T < x0 - 60 or iz * T > z0 + size + 60 or iz * T + T < z0 - 60: continue
         a, _ = bx.read(g); o = (ix * T, 0, iz * T); p = a['pos'] + o; i = a['idx'].reshape(-1, 3); q = p[i]; nn = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); up = nn[:, 1] > 1e-6; tris.append((q[up], a['kind'][up])); m = a['mpos'].reshape(-1, 3) + o; j = a['midx'].reshape(-1, 3); pn.append((m[j], a['mcol'][j[:, 0]] if len(j) else np.zeros(0, int)))
-    Q = np.concatenate([t[0] for t in tris]); K = np.concatenate([t[1] for t in tris]).astype(int); M = np.concatenate([t[0] for t in pn]); C = np.concatenate([t[1] for t in pn]); allq = np.concatenate([Q, M]); y = allq[:, :, 1].mean(1); o = np.argsort(y, kind='stable'); nq = len(Q)
+    Q = np.concatenate([t[0] for t in tris]); K = np.concatenate([t[1] for t in tris]).astype(int); M = np.concatenate([t[0] for t in pn]); C = np.concatenate([t[1] for t in pn]); allq = np.concatenate([Q, M]); nq = len(Q); y = allq[:, :, 1].mean(1); y[nq:] += .25; o = np.argsort(y, kind='stable')          # (paint is drawn over the triangles it lies on)
     base = np.array([land_h(*q.mean(0)[[0, 2]]) for q in Q[:0]])
     for k in o:
         q = allq[k][:, [0, 2]]
@@ -39,7 +39,7 @@ def picture(cx, cz, size, px, lanes=True, things=True, ss=2):
         for i in range(len(ls) - 1):
             q = p[ls[i]:ls[i + 1]][:, [0, 2]]
             if q[:, 0].max() < x0 or q[:, 0].min() > x0 + size or q[:, 1].max() < z0 or q[:, 1].min() > z0 + size: continue
-            d.line(f(q), fill=((0, 220, 255), (255, 0, 255))[a['kind'][i]] if a['sig'][i] < 0 else (0, 255, 90), width=1)
+            d.line(f(q), fill=((0, 220, 255), (255, 0, 255))[a['kind'][i]] if a['sig'][i] < 0 else (0, 255, 90), width=1); os.environ.get('IDS') and d.text(f(q[len(q) // 2:][:1])[0], str(i), fill=(255, 255, 0))
     return im.resize((int(size * px),) * 2, Image.LANCZOS)
 SPOTS = [('ocean', 2930, -420, 190), ('collins16', 3010, -1290, 190), ('alton5', 1950, 330, 260), ('brickell_bridge', -2990, 850, 330), ('i95_i395', -3700, -950, 420), ('macarthur_w', -2350, -950, 420), ('venetian', 400, -1550, 300), ('star', 1080, 150, 300), ('bayfront', -2700, 250, 330), ('marina', 1950, 760, 300)]
 def pair(n, x, z, size, w=900, **k):

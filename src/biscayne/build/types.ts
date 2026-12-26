@@ -18,6 +18,6 @@ export interface Building { i: number; /** x0,z0,x1,z1.. world metres, counter-c
 export interface MeshData { /** x0,y0,z0,x1,y1,z1 */ box: number[]; pos: Float32Array; nrm: Int8Array; col: Uint8Array; uv: Int16Array; dat: Uint8Array; ext?: Uint8Array; cell?: Uint8Array; idx: Uint32Array }
 /** a lamp for ctx.lamps: x,y,z, r,g,b, power (candela), reach, then the way out of the wall (0,0 = shines all round: neon colours its own wall) */
 export type LampRow = [number, number, number, number, number, number, number, number, number, number];
-export interface Piece { solid: MeshData | null; glass: MeshData | null; sign: MeshData | null; lamps: LampRow[]; posts: number[]; ms: number }
+export interface Piece { solid: MeshData | null; glass: MeshData | null; sign: MeshData | null; /** clear glass rails */ rail: MeshData | null; lamps: LampRow[]; posts: number[]; ms: number }
 export const rng = (s: number) => { let a = (s * 2654435761) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 export const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];

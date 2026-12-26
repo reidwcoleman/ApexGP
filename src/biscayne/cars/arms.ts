@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { ROOT, unzip } from '../bx';
-const { attribute, uniformArray, vec3, vec4, float, Fn, positionPrevious, texture, mix, transformNormalToView, normalize, varying, int, saturate, uv } = TSL as any;
+import { detailTile } from './detail';
+const { attribute, uniformArray, vec2, vec3, vec4, float, Fn, positionPrevious, texture, mix, transformNormalToView, normalize, varying, int, saturate, uv } = TSL as any;
 /** The driver's arms in first person (from this owner's Passo Nero, tools/passo/blender/arms.py; the hand model: "First Person arms" by bumstrum, CC BY 4.0).
  *  One modelled arm, its mirror for the other side, nineteen joints each. A hand holds the rim and turns with it, lets go for a fresh hold when it has gone too far round. Everything is worked out in the left arm's space, in the cabin's frame. */
 interface Data { v: number; i: number; c: number[]; s: number; joints: number[][]; parent: number[]; poses: Record<string, number[][]>; rim: number[] }
@@ -25,7 +26,7 @@ export class Arms {
     for (const sg of [1, -1]) {
       const mk = () => Array.from({ length: J }, () => new THREE.Matrix4()), h: Hand = { sg, from: new THREE.Matrix4(), phi: HOME, to: null, t: 0, T: 1, open: 0, bones: mk(), old: mk(), W: new THREE.Matrix4(), q: Array.from({ length: J }, () => new THREE.Quaternion()), tap: 3 + sg, still: 0, tense: 0 }; this.hands.push(h);
       const B = uniformArray(h.bones as any, 'mat4') as any, O = uniformArray(h.old as any, 'mat4') as any, j = attribute('joint', 'vec4').mul(255).add(.5), w = attribute('weight', 'vec4'), skin = (M: any, p: any) => M.element(int(j.x)).mul(p).mul(w.x).add(M.element(int(j.y)).mul(p).mul(w.y)).add(M.element(int(j.z)).mul(p).mul(w.z)).add(M.element(int(j.w)).mul(p).mul(w.w)).xyz;
-      const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide }); m.positionNode = Fn(() => { const p = vec4(attribute('position', 'vec3'), 1); positionPrevious.assign(skin(O, p)); return skin(B, p); })(); const n = varying(skin(B, vec4(attribute('normal', 'vec3'), 0))); m.normalNode = transformNormalToView(normalize(n));
+      const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide }); m.positionNode = Fn(() => { const p = vec4(attribute('position', 'vec3'), 1); positionPrevious.assign(skin(O, p)); return skin(B, p); })(); const n = varying(skin(B, vec4(attribute('normal', 'vec3'), 0))); const w0 = uv().mul(vec2(5, 9)), w1 = uv().mul(vec2(26, 26)), D = (q: any) => texture(detailTile(), q), fold = vec3(D(w0.add(vec2(.006, 0))).b.sub(D(w0).b), D(w0.add(vec2(0, .006))).b.sub(D(w0).b), 0).mul(1.5).add(vec3(D(w1).rg.sub(.502), 0).mul(.55)); m.normalNode = transformNormalToView(normalize(normalize(n).add(fold)));
       const up = varying(attribute('joint', 'vec4').x.mul(255).lessThan(1.5).select(w.x, 0).add(attribute('joint', 'vec4').y.mul(255).lessThan(1.5).select(w.y, 0))), c = texture(tex[0], uv()), lum = c.r.add(c.g).add(c.b).div(3), flesh = saturate(c.r.sub(c.b.mul(1.35)).mul(9)), cloth = saturate(up.mul(5).sub(2)); // linen sleeves, thin black driving gloves, bare fingers
       m.colorNode = mix(mix(c.rgb.mul(1.3).add(.010), vec3(.50, .53, .55).mul(lum.mul(9).add(.42).min(1.1)), cloth), c.rgb.mul(vec3(.72, .60, .54)), flesh); m.roughnessNode = mix(mix(float(.52), float(.92), cloth), float(.46), flesh); m.name = 'car.arms'; void tex[1];
       const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.scale.x = sg; mesh.receiveShadow = true; mesh.name = 'arm'; into.add(mesh); this.meshes.push(mesh);

@@ -9,6 +9,8 @@ import { nits } from '../gfx/surface';
 type N = any;
 /** counts frames, so that dithered edges are a new pattern each time and melt in the history */
 export const frameNo = uniform(0);
+/** the wind's clock now and one frame ago (own ones: the two must belong together exactly, or every leaf is smeared by the joined frames) */ export const clockNow = uniform(0) as any, clockWas = uniform(0) as any;
+/** where the player's car is: leaves between it and the eye melt away */ export const carAt = uniform(new THREE.Vector3(0, -1e4, 0)) as any;
 const iA = attribute('iA', 'vec4') as N, iQ = attribute('iQ', 'vec4') as N, iC = attribute('iC', 'vec4') as N, aN = attribute('aN', 'vec4') as N, aC = attribute('aC', 'vec4') as N, aW = attribute('aW', 'vec4') as N, aUv = attribute('uv', 'vec2') as N;
 const turn = (v: N, q: N) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
 export const dither = (): N => fract((interleavedGradientNoise(screenCoordinate.xy) as N).add(frameNo.mul(.61803)));
@@ -25,30 +27,35 @@ const sway = (time: N): N => {
   const tf = aW.x, W = U.wind as N, ws = length(W).mul(.35).add(.35), wd = W.div(length(W).add(.01)), ph = iC.x.mul(6.283).add(iA.x.mul(.21)).add(iA.z.mul(.17)); let p: N = positionLocal.add(vec3(0, iC.w.mul(tf), 0)).mul(iA.w); p = turn(p, iQ);
   const curve = pow(tf, float(1.7)), gust = sin(time.mul(.41).add(iA.x.mul(.021)).sub(iA.z.mul(.027))).mul(.45).add(.75).mul(ws), a = aW.y.mul(iA.w), fp = aW.z.mul(6.283).add(ph);
   const slow = sin(time.mul(1.05).add(ph)).mul(.5).add(.7), bob = sin(time.mul(1.9).add(fp)), side = sin(time.mul(1.37).add(fp.mul(1.7))), shiver = sin(time.mul(6.2).add(fp.mul(5)).add(positionLocal.y.mul(9)).add(positionLocal.x.mul(7)));
-  const push = curve.mul(iA.w).mul(.13).mul(gust).mul(slow).add(a.mul(.16).mul(gust).mul(side.mul(.6).add(.7)));
-  return p.add(vec3(wd.x.mul(push).add(cos(iC.z).mul(iC.y).mul(curve)), bob.mul(a).mul(.13).mul(gust).add(shiver.mul(aW.w).mul(.022).mul(gust)), wd.y.mul(push).add(sin(iC.z).mul(iC.y).mul(curve))).add(vec3(wd.y.negate(), 0, wd.x).mul(shiver.mul(aW.w).mul(.02).mul(gust)))).add(iA.xyz);
+  const push = curve.mul(iA.w).mul(.13).mul(gust).mul(slow).add(a.mul(.14).mul(gust).mul(side.mul(.45).add(.7)));
+  return p.add(vec3(wd.x.mul(push).add(cos(iC.z).mul(iC.y).mul(curve)), bob.mul(a).mul(.10).mul(gust).add(shiver.mul(aW.w).mul(.009).mul(gust)), wd.y.mul(push).add(sin(iC.z).mul(iC.y).mul(curve))).add(vec3(wd.y.negate(), 0, wd.x).mul(shiver.mul(aW.w).mul(.008).mul(gust)))).add(iA.xyz);
 };
 // the wind's own motion is told to the history only for the nearest level; further off it is less than a dot a frame
-const plantPlace = Fn((_: any, b: any) => { const p = sway(U.time).toVar(); if (b.needsPreviousData()) { const q = vec3(p).toVar(); If(band.x.lessThan(25), () => { q.assign(sway((U.time as N).sub(U.dt))); }); positionPrevious.assign(q); } return p; });
+const plantPlace = Fn((_: any, b: any) => { const p = sway(clockNow).toVar(); if (b.needsPreviousData()) { const q = vec3(p).toVar(); If(band.x.lessThan(40), () => { q.assign(sway(clockWas)); }); positionPrevious.assign(q); } return p; });
 const turned = () => varying(turn(aN.xyz.mul(2).sub(0).mul(.5), iQ)) as N;
 
 /** `solid`: nothing is cut out or faded, so the graphics card may skip what is hidden (much faster): for plants made of real blades, away from the edges of their level */
 export function plantMaterial(leaf: THREE.Texture, leafN: THREE.Texture, bark: THREE.Texture, barkN: THREE.Texture, solid_ = false) {
-  const m = new THREE.MeshStandardNodeMaterial() as Leafy; m.side = THREE.DoubleSide; const lay = varying(aC.w.mul(255)) as N, isLeaf = lay.lessThan(1.5), uv = aUv as N, seed = varying(iC.x) as N, tint = aC.rgb.mul(aC.rgb);
-  const L = int(lay.add(.5)), t = (texture(leaf, uv) as N).depth(L.clamp(0, 1)), bk = (texture(bark, uv) as N).depth(L.sub(2).clamp(0, 5)), g = dFdx(uv).mul(2048), h = dFdy(uv).mul(2048), lod = max(0, log2(max(dot(g, g), dot(h, h)).add(1e-6)).mul(.5));
+  const m = new THREE.MeshStandardNodeMaterial() as Leafy; m.side = THREE.DoubleSide; const lay = varying(aC.w.mul(255)) as N, big8 = lay.sub(8).abs().lessThan(.5), isLeaf = lay.lessThan(1.5).or(big8), spray = lay.greaterThan(.5), uv = aUv as N, seed = varying(iC.x) as N, tint = aC.rgb.mul(aC.rgb);
+  // which picture, and how fine: worked out once by hand, a little finer than the chip would (the joined frames smooth it), so only the picture that is needed is read
+  const gx = dFdx(uv).toVar(), gy = dFdy(uv).toVar(), L = int(select(big8, 2, lay.add(.5).clamp(0, 1))), LB = int(select(lay.greaterThan(8.5), 6, lay.sub(1.5).clamp(0, 5))), g = gx.mul(2048), h = gy.mul(2048), lod = max(0, log2(max(dot(g, g), dot(h, h)).add(1e-6)).mul(.5).sub(.75)).toVar(), gb = gx.mul(vec2(512, 1024)), hb = gy.mul(vec2(512, 1024)), lodB = max(0, log2(min(dot(gb, gb), dot(hb, hb)).mul(.5).add(max(dot(gb, gb), dot(hb, hb)).mul(.5)).add(1e-6)).mul(.5).sub(.4));
+  const t = (texture(leaf, uv) as N).depth(L).level(lod), bk = (texture(bark, uv) as N).depth(LB).level(lodB);
   // no two neighbours the same green: a slow drift from blue-green to sun-bleached
   const r1 = fract(seed.mul(7.13)), r2 = fract(seed.mul(3.71)), who = mix(vec3(.84, .92, .92), vec3(1.16, 1.06, .82), r1).mul(r2.mul(.36).add(.82)), bw = r2.mul(.4).add(.8);
-  const alb = select(isLeaf, t.rgb.mul(tint).mul(who).mul(select(lay.greaterThan(.5), 1.5, 1.3)), bk.rgb.mul(tint).mul(bw)), ao = varying(aN.w) as N;
-  m.colorNode = vec4(alb.mul(ao.mul(.45).add(.55)), 1);
-  const nt = (texture(leafN, uv) as N).depth(L.clamp(0, 1)), nb = (texture(barkN, uv) as N).depth(L.sub(2).clamp(0, 5)), Ng = turned(), V = normalize(U.eye.sub(positionWorld)) as N;
+  const alb = select(isLeaf, t.rgb.mul(tint).mul(who).mul(select(spray, 1.12, 1.2)), bk.rgb.mul(tint).mul(bw)), ao = varying(aN.w) as N;
+  m.colorNode = vec4(alb.mul(ao.mul(.6).add(.4)), 1);
+  const nt = (texture(leafN, uv) as N).depth(L).level(lod.sub(1).max(0)), nb = (texture(barkN, uv) as N).depth(LB).level(lodB.sub(1).max(0)), Ng = turned(), V = normalize(U.eye.sub(positionWorld)) as N;
   // leaves show their face to whoever looks; the picture's own bumps are laid on with the slope of its uv
-  const nWorld = Fn(() => { const n = normalize(Ng).toVar(), flip = dot(n, V).lessThan(0); n.assign(select(isLeaf.and(flip), n.negate(), n)); const q1 = dFdx(positionWorld), q2 = dFdy(positionWorld), s1 = dFdx(uv), s2 = dFdy(uv), T = q1.mul(s2.y).sub(q2.mul(s1.y)), B = q2.mul(s1.x).sub(q1.mul(s2.x)), k = float(1).div(sqrt(max(dot(T, T), dot(B, B))).add(1e-9)), b = select(isLeaf, nt.xy, nb.xy).mul(2).sub(1).mul(vec2(1, -1)); const big = select(isLeaf, select(lay.greaterThan(.5), 1.25, .7), float(1.1)); return normalize(n.add(T.mul(b.x).add(B.mul(b.y)).mul(k).mul(big))); })();
-  m.normalNode = (cameraViewMatrix as N).mul(vec4(nWorld, 0)).xyz; m.roughnessNode = select(isLeaf, select(lay.greaterThan(.5), .62, .47).add(r1.mul(.1)), nb.z.mul(.35).add(.6)).sub(U.wet.mul(.18)); m.metalnessNode = float(0); m.aoNode = select(isLeaf, ao.mul(.6).add(.5), ao.mul(.85).add(.15));
-  m.thinNode = select(isLeaf, alb.mul(select(alb.g.greaterThan(alb.r.mul(.95)), select(lay.greaterThan(.5), vec3(.78, .86, .42), vec3(2.3, 2.2, 1.0)), vec3(1.4, 1.1, 1.2))).mul(nt.z).mul(ao.mul(.6).add(.4)), vec3(0));
+  const nWorld = Fn(() => { const n = normalize(Ng).toVar(), flip = dot(n, V).lessThan(0); n.assign(select(isLeaf.and(flip), n.negate(), n)); const q1 = dFdx(positionWorld), q2 = dFdy(positionWorld), s1 = gx, s2 = gy, T = q1.mul(s2.y).sub(q2.mul(s1.y)), B = q2.mul(s1.x).sub(q1.mul(s2.x)), k = float(1).div(sqrt(max(dot(T, T), dot(B, B))).add(1e-9)), b = select(isLeaf, nt.xy, nb.xy).mul(2).sub(1).mul(vec2(1, -1)); const big = select(isLeaf, select(spray, lod.mul(-.22).add(1.1).max(.25), .7), float(1.25)); return normalize(n.add(T.mul(b.x).add(B.mul(b.y)).mul(k).mul(big))); })();
+  m.normalNode = (cameraViewMatrix as N).mul(vec4(nWorld, 0)).xyz; m.roughnessNode = select(isLeaf, select(spray, .72, .52).add(r1.mul(.1)), nb.z.mul(.35).add(.6)).sub(U.wet.mul(.18)); m.metalnessNode = float(0); m.aoNode = select(isLeaf, ao.mul(.6).add(.5), ao.mul(.85).add(.15));
+  m.thinNode = select(isLeaf, alb.mul(select(alb.g.greaterThan(alb.r.mul(.95)), select(spray, vec3(1.05, 1.25, .40), vec3(1.7, 1.75, .75)), vec3(1.4, 1.1, 1.2))).mul(nt.z).mul(ao.mul(.7).add(.3)), vec3(0));
   // a spray of leaves seen from its thin edge gives its flatness away: let it melt
-  const face = normalize(cross(dFdx(positionWorld), dFdy(positionWorld))) as N, edge = select(lay.greaterThan(.5).and(isLeaf), smoothstep(.06, .34, abs(dot(face, V))), float(1));
-  const solid = select(isLeaf, t.a.mul(select(lay.greaterThan(.5), .9, lod.mul(.16).add(1))), float(1)).greaterThan(.45);
-  if (!solid_) { m.maskNode = inBand(iA).and(solid).and(edge.greaterThan(dither())); m.maskShadowNode = solid; } m.positionNode = plantPlace(); m.castShadowPositionNode = Fn(() => sway(U.time))();
+  const face = normalize(cross(dFdx(positionWorld), dFdy(positionWorld))) as N, edge = select(spray.and(isLeaf), smoothstep(.10, .42, abs(dot(face, V))), float(1));
+  // the rim of a leaf is hard close by; where leaves are smaller than a dot the picture's alpha is their share of it, and the noise of the frames makes that share
+  const ns = fract(dither().add(.37)) as N, w = lod.mul(.13).clamp(.03, .40), cover = select(isLeaf, smoothstep(float(.5).sub(w), float(.5).add(w), t.a.mul(lod.mul(.10).add(1))), float(1)).mul(edge) as N;
+  // leaves right before the eye, or between the eye and the car, are let go
+  const rel = (positionWorld as N).sub(U.eye), ax = (carAt as N).sub(U.eye), al = saturate(dot(rel, ax).div(dot(ax, ax).add(.01))).min(.92), clear = min(smoothstep(.5, 1.9, length(rel)), select(dot(ax, ax).lessThan(400), smoothstep(.5, 1.25, length(rel.sub(ax.mul(al)))), 1));
+  if (!solid_) { m.maskNode = inBand(iA).and(cover.greaterThan(ns.mul(.96).add(.02))).and(select(isLeaf, clear, 1).greaterThan(dither())); m.maskShadowNode = select(isLeaf, t.a, 1).greaterThan(.42); } m.positionNode = plantPlace(); m.castShadowPositionNode = Fn(() => sway(clockNow))();
   return m;
 }
 
@@ -60,9 +67,9 @@ export function farMaterial(col: THREE.Texture, nor: THREE.Texture, cells: numbe
   m.positionNode = Fn((_: any, b: any) => { const p = mix(iA.xyz.sub(vec3(0, 60, 0)), build(eye), gone); if (b.needsPreviousData()) positionPrevious.assign(p); return p; })(); m.castShadowPositionNode = Fn(() => mix(iA.xyz.sub(vec3(0, 60, 0)), build(U.sunDir), gone.mul(step(dist, 460))))();
   const cell = (dir: N, k: N) => { const a = fract(atan(dir.x, dir.z).sub(yaw).div(6.28318)).mul(N6), i = mod(floor(a.add(k)), N6); return vec2(aP.x.add(i).add(c.x.mul(.5).add(.5)).div(12), aP.y.add(float(1).sub(c.y)).div(8)); };
   const n = dither(), u0 = varying(cell(eye, float(0))) as N, u1 = varying(cell(eye, float(1))) as N, fr = varying(fract(fract(atan(eye.x, eye.z).sub(yaw).div(6.28318)).mul(N6))) as N, uv = select(fr.greaterThan(fract(n.mul(7.3))), u1, u0), sx = dFdx(u0), sy = dFdy(u0), t = (texture(col, uv) as N).grad(sx, sy), q = (texture(nor, uv) as N).grad(sx, sy); // (the two sides are mixed dot by dot: the slope must come from one of them, or the mips go wild)
-  const seed = varying(iC.x) as N, r1 = fract(seed.mul(7.13)), r2 = fract(seed.mul(3.71)), who = mix(vec3(.84, .92, .92), vec3(1.16, 1.06, .82), r1).mul(r2.mul(.36).add(.82)); m.colorNode = vec4(t.rgb.mul(who).mul(1.0), 1); m.aoNode = float(.72);
-  const d = normalize(varying(vec3(eye.x, 0, eye.z))) as N, nx = q.x.mul(2).sub(1), ny = q.y.mul(2).sub(1), nz = sqrt(max(0, float(1).sub(nx.mul(nx)).sub(ny.mul(ny)))), wn = vec3(d.z, 0, d.x.negate()).mul(nx).add(vec3(0, ny, 0)).add(d.mul(nz)).add(vec3(0, .25, 0)); m.normalNode = (cameraViewMatrix as N).mul(vec4(normalize(wn), 0)).xyz; m.roughnessNode = float(.62); m.metalnessNode = float(0); m.thinNode = t.rgb.mul(who).mul(vec3(1.1, 1.05, .5)).mul(q.z);
-  m.maskNode = t.a.greaterThan(.4).and(smoothstep(varying(starts.mul(.88)), varying(starts.mul(1.12)), varying(dist)).greaterThan(dither())); m.maskShadowNode = t.a.greaterThan(.4); return m;
+  const seed = varying(iC.x) as N, r1 = fract(seed.mul(7.13)), r2 = fract(seed.mul(3.71)), who = mix(vec3(.84, .92, .92), vec3(1.16, 1.06, .82), r1).mul(r2.mul(.36).add(.82)); m.colorNode = vec4(t.rgb.mul(who).mul(1.0), 1); m.aoNode = float(.62);
+  const d = normalize(varying(vec3(eye.x, 0, eye.z))) as N, nx = q.x.mul(2).sub(1), ny = q.y.mul(2).sub(1), nz = sqrt(max(0, float(1).sub(nx.mul(nx)).sub(ny.mul(ny)))), wn = vec3(d.z, 0, d.x.negate()).mul(nx).add(vec3(0, ny, 0)).add(d.mul(nz)).add(vec3(0, .25, 0)); m.normalNode = (cameraViewMatrix as N).mul(vec4(normalize(wn), 0)).xyz; m.roughnessNode = float(.62); m.metalnessNode = float(0); m.thinNode = t.rgb.mul(who).mul(vec3(.55, .65, .22)).mul(q.z);
+  m.maskNode = smoothstep(.2, .7, t.a).greaterThan(fract(n.add(.37)).mul(.96).add(.02)).and(smoothstep(varying(starts.mul(.88)), varying(starts.mul(1.12)), varying(dist)).greaterThan(dither())); m.maskShadowNode = t.a.greaterThan(.4); return m;
 }
 /** the surface's normal with a picture's bumps laid on, using the slope of its uv over the screen */
 const bumped = Fn(([n, uv, b]: any) => { const q1 = dFdx(positionWorld), q2 = dFdy(positionWorld), s1 = dFdx(uv), s2 = dFdy(uv), T = q1.mul(s2.y).sub(q2.mul(s1.y)), B = q2.mul(s1.x).sub(q1.mul(s2.x)), k = float(1).div(sqrt(max(dot(T, T), dot(B, B))).add(1e-9)); return normalize(n.add(T.mul(b.x).add(B.mul(b.y)).mul(k))); });
@@ -78,7 +85,7 @@ export function hardMaterial(tex: THREE.Texture, texN: THREE.Texture, signs: THR
     const f = step(17.5, c).mul(step(c, 18.5)), wave = sin(q.mul(7.5).sub(time.mul(5.2)).add(ph)).mul(.17).add(sin(q.mul(13).sub(time.mul(8.3)).add(ph).add(p.y.mul(2))).mul(.05)).mul(q.sqrt()), cl = step(14.5, c).mul(step(c, 15.5)); p = p.add(vec3(f.mul(q.mul(q)).mul(-.12), f.mul(q.mul(q)).mul(-.32).add(cl.mul(sin(time.mul(2.3).add(ph).add(p.x.mul(1.4)))).mul(.012).mul(ws.add(.4))), f.mul(wave)));
     // boats at their moorings: slow heave, a little roll and nod
     const a = sin(time.mul(.71).add(ph)).mul(bob), b = sin(time.mul(.53).add(ph.mul(1.3))).mul(bob); p = p.add(vec3(p.y.mul(a).mul(-1), p.x.mul(a).add(p.z.mul(b).mul(.4)).add(sin(time.mul(.93).add(ph.mul(.7))).mul(bob).mul(2.2)), 0)); return turn(p, iQ).add(iA.xyz); };
-  m.positionNode = Fn((_: any, b: any) => { if (b.needsPreviousData()) positionPrevious.assign(where((U.time as N).sub(U.dt))); return where(U.time); })(); m.castShadowPositionNode = Fn(() => where(U.time))();
+  m.positionNode = Fn((_: any, b: any) => { if (b.needsPreviousData()) positionPrevious.assign(where(clockWas)); return where(clockNow); })(); m.castShadowPositionNode = Fn(() => where(clockNow))();
   const cell = (id: N): N => { const i = floor(id.add(.5)), st = vec2(mod(i, 12).add(uv.x).div(12), floor(i.div(12)).add(uv.y).mul(38 / 2048)), hw = vec2(i.sub(1000).add(uv.x).div(4), uv.y.mul(592).add(1456).div(2048)); return select(i.lessThan(999.5), st, hw); }, adCell = (id: N): N => { const i = floor(id.add(.5)); return select(i.lessThan(7.5), vec2(mod(i, 2).add(uv.x).div(2), floor(i.div(2)).add(uv.y).mul(300 / 2048)), vec2(i.sub(8).add(uv.x).mul(341 / 2048), uv.y.mul(512).add(1200).div(2048))); };
   const gx = dFdx(uv), gy = dFdy(uv), L = int(lay.clamp(0, 15)), t = (texture(tex, uv) as N).depth(L).grad(gx, gy), q = (texture(texN, uv) as N).depth(L).grad(gx, gy), isPic = lay.greaterThan(31.5), nm = cell(select(lay.greaterThan(34.5), own.x, own.w)), big = select(own.w.greaterThan(999.5).and(lay.lessThan(33.5)), vec2(.25, 592 / 2048), vec2(1 / 12, 38 / 2048)), ac = adCell(own.w), abig = select(own.w.lessThan(7.5), vec2(.5, 300 / 2048), vec2(341 / 2048, .25));
   const sg = (texture(signs, uv) as N).grad(gx, gy).rgb, na = (texture(names, nm) as N).grad(gx.mul(big), gy.mul(big)).rgb, ad = (texture(ads, ac) as N).grad(gx.mul(abig), gy.mul(abig)).rgb, pic = select(lay.lessThan(32.5), sg, select(lay.sub(34).abs().lessThan(.5), ad, na)), vc = aC.rgb.mul(aC.rgb), base = mix(vc, own.rgb, varying(aW.w).mul(step(code, 17.5)));

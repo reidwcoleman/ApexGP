@@ -30,9 +30,9 @@ export class ParkedCars {
     for (let n = 0; n < 10 && this.todo.length; n++) this.one();
     for (const s of this.live.values()) { // movers for those within reach, and the struck ones
       const d = me ? Math.hypot(s.x - me.x, s.z - me.z) : 1e9; if (d < 70 && !s.m) { this.c.movers.all.add(s.m = this.mover(s)); } else if (d > 90 && s.m) { this.c.movers.all.delete(s.m); s.m = null; }
-      if (s.rig && (s.rig.still < .5 || s.alarm > 0)) this.slide(s, dt); if (s.leave > 0) this.leaving(s, dt);
+      if (s.rig && (s.rig.still < .5 || s.alarm > 0)) this.slide(s, dt); if (s.leave > 0 && s.leave < 1e5) this.leaving(s, dt);
     }
-    if ((this.next -= dt) < 0) { this.next = 3 + Math.random() * 9; this.someoneLeaves(); }
+    if ((this.next -= dt) < 0) { this.next = 2 + Math.random() * 6; if (Math.random() < .6) this.someoneLeaves(); else this.someoneArrives(); }
   }
   private one() { const { i } = this.todo.pop()!; if (this.live.has(i) || this.gone.has(i)) return; const s = this.make(i); if (s) this.live.set(i, s); else this.gone.add(i); }
   private mover(s: Stand): Mover {
@@ -49,8 +49,17 @@ export class ParkedCars {
   /** picks somebody with room ahead of his bumper who faces the way of the lane beside him */
   private someoneLeaves() {
     const L = [...this.live.values()].filter((s) => !s.rig && !s.leave && s.d > 15 && s.d < 190); if (!L.length || this.T.cars.length > this.T.max + 4) return; const s = L[Math.floor(Math.random() * L.length)], sp = SPECS[s.type], S = Math.sin(s.yaw), C = Math.cos(s.yaw); for (const o of this.live.values()) { if (o === s) continue; const dx = o.x - s.x, dz = o.z - s.z, l = dx * S + dz * C, w = Math.abs(dx * C - dz * S); if (l > 0 && l < sp.length + 4.5 && w < 1.8) return; }
-    let ok = false; const net = this.life.net; net.near(s.x, s.z, 5, (l) => { if (ok || net.kind[l] || net.cls[l] > 4) return; const p = net.project(l, s.x, s.z); if (p.lat > 1.4 && p.lat < 4 && p.fx * S + p.fz * C > .95 && p.s > 6 && p.s < net.len[l] - 30) ok = true; }); if (ok) s.leave = 2 + Math.random() * 3;
+    let ok = false; const net = this.life.net; net.near(s.x, s.z, 5, (l) => { if (ok || net.kind[l] || net.cls[l] > 4) return; const p = net.project(l, s.x, s.z); if (p.lat > 1.4 && p.lat < 4 && p.fx * S + p.fz * C > .95 && p.s > 6 && p.s < net.len[l] - 30) ok = true; }); if (!ok) return;
+    // its driver comes along the pavement, round the tail, and gets in; when nobody suits he has been sitting there all the time
+    const crowd = this.c.sys.crowd?.folks, D = this.c.sys.traffic.door(s), way = this.round(s); if (crowd && way && crowd.board(way, D.x, s.y, D.z, s.yaw, () => { if (this.live.get(s.i) === s) { s.leave = 1.6 + Math.random() * 2; (s.h as any).driver = s.seed % 5; } })) { s.leave = 1e6; return; }
+    s.leave = 2 + Math.random() * 3; (s.h as any).driver = s.seed % 5;
   }
+  /** from the pavement side round the end of the car that has room, to the driver's door */
+  private round(s: Stand): [number, number][] | null {
+    const sp = SPECS[s.type], S = Math.sin(s.yaw), C = Math.cos(s.yaw), D = this.c.sys.traffic.door(s), hl = sp.length / 2, W = sp.width / 2, P = (l: number, w: number): [number, number] => [s.x + S * (l + sp.ahead) + C * w, s.z + C * (l + sp.ahead) - S * w]; const [qx, qz] = P(0, W + 1.1), g = this.c.ground.at(qx, qz, s.y + .2); if (g && g.kind !== 0 && g.kind !== 8 && g.kind !== 6) return [P(0, W + 1), [D.x + C * .12, D.z - S * .12], [D.x + C * .1, D.z - S * .1]]; /* (one-way street, parked on the left: the door is on the pavement's side) */ for (const e of [-1, 1]) { const [x, z] = P(e * (hl + .5), 0); let free = true; for (const o of this.live.values()) if (o !== s && Math.hypot(o.x - x, o.z - z) < SPECS[o.type].length / 2 + .28) { free = false; break; } if (!free) continue; return [P(e * (hl + .5), -W - .7), P(e * (hl + .5), W + .35), [D.x + C * .12, D.z - S * .12]]; } return null;
+  }
+  /** somebody has just parked and gets out */
+  private someoneArrives() { const crowd = this.c.sys.crowd?.folks; if (!crowd) return; const L = [...this.live.values()].filter((s) => !s.rig && !s.leave && s.d > 18 && s.d < 90 && SPECS[s.type].track[0] > 0); if (!L.length) return; const s = L[Math.floor(Math.random() * L.length)], w = this.round(s); if (!w) return; const D = this.c.sys.traffic.door(s), C = Math.cos(s.yaw), S = Math.sin(s.yaw); crowd.alight([w[2], w[1], w[0]], D.x - C * .3, s.y, D.z + S * .3, s.yaw + 1.3, Math.floor(Math.random() * 1e9)); }
   private leaving(s: Stand, dt: number) {
     s.leave -= dt; const lamps = LIGHT.left | (this.c.env.night > .16 ? LIGHT.low : LIGHT.drl); s.h.set(s.x, s.y, s.z, s.yaw, s.pitch, s.roll, 0, 0, lamps | LIGHT.brake); if (s.leave > 0) return;
     const car = this.T.pullOut(s.type, s.seed, s.x, s.y, s.z, s.yaw); if (!car) { s.leave = .6 + Math.random(); return; } (s.h as any).driver = s.seed % 5; this.gone.add(s.i); this.drop(s, false); this.c.sys.traffic.adopt(car, s.h);

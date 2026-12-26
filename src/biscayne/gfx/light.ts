@@ -42,25 +42,28 @@ fn contact($E, dep: texture_2d<f32>, P: vec3f, N: vec3f, px: vec2f, z: f32) -> f
   for (var i = 0; i < 9; i++) { let t = pow((f32(i) + j) / 9.0, 1.4); let c = a + b * t; let u = vec2f(c.x / c.w, -c.y / c.w) * 0.5 + 0.5; if (any(u <= vec2f(0.0)) || any(u >= vec2f(1.0))) { break; } let d = textureLoad(dep, vec2i(u * res), 0).r; let gap = c.w - d; if (d > 0.0 && gap > 0.004 + z * 0.0016 && gap < 0.06 + len * 0.55) { o = 1.0 - t * t * 0.7; break; } }
   return 1.0 - o * (1.0 - smoothstep(40.0, 60.0, z)); }
 `);
-/** ?cut=contact,sun,screen,mirror,lamps leaves parts of the light out, to find what costs how much */
+/** ?cut=contact,sun,screen,mirror,lamps,uncover leaves parts of the light out, to find what costs how much */
 const CUT = new Set((new URLSearchParams(location.search).get('cut') ?? '').split(','));
 /** everything but the lamps. out: 0 = sky and bounce on the surface (irradiance), w = sun; 1 = mirror light for the base, w = occlusion; 2 = mirror light for the clear coat */
-const AMBIENT = (o: { full: boolean; taps: number }) => W(`fn cityLight${o.full ? 'Main' + o.taps : 'Cube'}($E, city: texture_2d_array<f32>, cityS: sampler, atlas: texture_2d<f32>, atlasS: sampler, sm: texture_depth_2d_array, smC: sampler_comparison${o.full ? ', cube: texture_cube<f32>, cubeS: sampler, dep: texture_2d<f32>, gi: texture_2d<f32>, ssr: texture_2d<f32>, hd: texture_2d<f32>' : ''}, P: vec3f, N: vec3f, V: vec3f, rough: f32, Nc: vec3f, rc: f32, cc: f32, px: vec2f, vel: vec2f, thin: f32) -> mat4x4f {
+const AMBIENT = (o: { full: boolean; taps: number; /** the last hand's breadth of shadow */ near?: boolean; /** occlusion, bounce and mirrors from the picture */ screen?: boolean }) => W(`fn cityLight${o.full ? 'Main' + o.taps : 'Cube'}($E, city: texture_2d_array<f32>, cityS: sampler, atlas: texture_2d<f32>, atlasS: sampler, sm: texture_depth_2d_array, smC: sampler_comparison${o.full ? ', cube: texture_cube<f32>, cubeS: sampler, dep: texture_2d<f32>, gi: texture_2d<f32>, ssr: texture_2d<f32>, hd: texture_2d<f32>' : ''}, P: vec3f, N: vec3f, V: vec3f, rough: f32, Nc: vec3f, rc: f32, cc: f32, px: vec2f, vel: vec2f, thin: f32) -> mat4x4f {
   var out = mat4x4f(); let pl = placeAt(e, city, cityS, P, N); let L = (*e)[E_LIGHT].xyz; let Lc = (*e)[E_LIGHTCOL].rgb; let nl = dot(N, L); let G = (*e)[E_GLOW].rgb;
   /* sun */
   var sun = 1.0; let m = (*e)[E_MAP]; let cl = (P.xz - (*e)[E_CLOUD].yz * 0.0 - m.xy) * m.zw; if (all(cl > vec2f(0.0)) && all(cl < vec2f(1.0))) { sun = textureSampleLevel(city, cityS, cl, 3, 0.0).r; }
   let vz = dot(P - (*e)[E_EYE].xyz, (*e)[E_FORWARD].xyz);
-  if (${CUT.has('sun') ? 'false && ' : ''}(nl > -0.02 || thin > 0.0)) { sun *= sunSeen(e, sm, smC, city, cityS, P, N, px, ${o.full ? `select(${o.taps}, ${Math.max(3, o.taps >> 1)}, thin > 0.5)` : o.taps}); ${o.full ? 'if (' + (CUT.has('contact') ? 'false && ' : '') + 'sun > 0.01 && thin < 0.5) { sun *= contact(e, dep, P, N, px, vz); }' : ''} } else { sun = 0.0; }
+  if (${CUT.has('sun') ? 'false && ' : ''}(nl > -0.02 || thin > 0.0)) { sun *= sunSeen(e, sm, smC, city, cityS, P, N, px, ${o.full ? `select(${o.taps}, ${Math.max(3, o.taps >> 1)}, thin > 0.5)` : o.taps}); ${o.full ? 'if (' + (CUT.has('contact') || !o.near ? 'false && ' : '') + 'sun > 0.01 && thin < 0.5) { sun *= contact(e, dep, P, N, px, vz); }' : ''} } else { sun = 0.0; }
   /* sky, and light thrown back by the ground and the walls */
   let up = envIrr(atlas, atlasS, vec3f(0.0, 1.0, 0.0), 0.0); let sky = envIrr(atlas, atlasS, N, 0.0); let gE = Lc * max(L.y, 0.0) * pl.lit + up * pl.v + pl.lamps * 0.9; let warm = (*e)[E_BOUNCE].rgb; let gL = gE * warm; let wL = (Lc * 0.30 * pl.lit * sat(1.0 - L.y * 0.5) + up * pl.v * 0.42 + pl.lamps * 0.35) * vec3f(0.44, 0.41, 0.37);
   let down = 0.5 - 0.5 * N.y; let shut = 1.0 - pl.v; var irr = sky * mix(pl.v, 1.0, 0.04) + gL * down * mix(1.0, 0.75, sat(pl.h / 120.0)) + wL * shut * (0.55 + 0.45 * (1.0 - abs(N.y)));
   /* streets too far for single lamps are lit from the map */ let away = smoothstep(150.0, 235.0, distance(P.xz, (*e)[E_EYE].xz)); irr += G * 0.5 + pl.lamps * (0.05 + away * exp(-pl.h * 0.12) * (0.25 + 0.75 * max(N.y, 0.0)));
   var ao = 1.0;
-  ${o.full ? `
+  ${o.full && !o.screen ? 'let srs = vec4f(0.0);' : ''}
+  ${o.full && o.screen ? `
   /* last frame's screen light at the place where this point was: four half-size dots, weighed by whether they show the same surface */
-  let hs = (*e)[E_HALF].xy; let uv0 = (px + (*e)[E_JIT].xy * vec2f(-0.5, 0.5) * (*e)[E_RES].xy) * (*e)[E_RES].zw - vel * vec2f(0.5, -0.5); let g = uv0 * hs - 0.5; let g0 = floor(g); let fr = g - g0; let zp = -(emat(e, E_PVIEW) * vec4f(P, 1.0)).z;
+  let hs = (*e)[E_HALF].xy; let uv0 = (px + (*e)[E_JIT].xy * vec2f(-0.5, 0.5) * (*e)[E_RES].xy) * (*e)[E_RES].zw - vel * vec2f(0.5, -0.5); let g = uv0 * hs - 0.5; let g0 = floor(g); let fr = g - g0; let zp = -(emat(e, E_PVIEW) * vec4f(P, 1.0)).z; let hp = emat(e, E_PVP) * vec4f(P, 1.0); let goes = length((uv0 - vec2f(hp.x, -hp.y) / hp.w * 0.5 - 0.5) * (*e)[E_RES].xy) > 1.2; /* does this piece move by itself? */
   var wt = array<f32, 4>((1.0 - fr.x) * (1.0 - fr.y), fr.x * (1.0 - fr.y), (1.0 - fr.x) * fr.y, fr.x * fr.y); var W0 = 0.0; var gis = vec4f(0.0); var srs = vec4f(0.0); let glossy = min(rough, select(1.0, rc, cc > 0.05)) < 0.6;
-  if (${CUT.has('screen') ? 'false && ' : ''}thin < 0.5 && all(uv0 > vec2f(0.0)) && all(uv0 < vec2f(1.0))) { for (var i = 0; i < 4; i++) { let c = clamp(vec2i(g0) + vec2i(i & 1, i >> 1), vec2i(0), vec2i(hs) - 1); let d = textureLoad(hd, c, 0).r; let df = min(abs(d - zp), abs(d - vz)) / max(vz, 0.1); let w = (wt[i] + 0.02) * exp(-df * df * 2500.0); if (w > 1e-4) { W0 += w; gis += textureLoad(gi, c, 0) * w; if (glossy) { srs += textureLoad(ssr, c, 0) * w; } } } }
+  if (${CUT.has('screen') ? 'false && ' : ''}thin < 0.5 && all(uv0 > vec2f(0.0)) && all(uv0 < vec2f(1.0))) { let tol = 0.014 + 2.4 / ((*e)[E_PROJ1].y * hs.y * max(abs(dot(N, V)), 0.03)); let spot = px * (*e)[E_RES].zw; /* the road right behind the player's car: its shade travels with the car, so it is looked up on the screen and not on the road */ let tail = ${!CUT.has('uncover')} && !goes && vz < 7.5 && abs(spot.x - 0.5) < 0.23 && spot.y > 0.76; for (var i = select(0, 4, tail); i < 4; i++) { let c = clamp(vec2i(g0) + vec2i(i & 1, i >> 1), vec2i(0), vec2i(hs) - 1); let d = textureLoad(hd, c, 0).r; let df = abs(d - select(zp, vz, goes)) / (max(vz, 0.1) * tol); let w = (wt[i] + 0.02) * exp(-df * df)${CUT.has('uncover') ? '' : ' * select(0.01, 1.0, (textureLoad(dep, c * 2 + 1, 0).r < 0.0) == goes)'}; if (w > 1e-4) { W0 += w; gis += textureLoad(gi, c, 0) * w; if (glossy) { srs += textureLoad(ssr, c, 0) * w; } } }
+    /* just uncovered (road behind the car): what the same place on the screen had, if it lay as far away. Behind something that travels with the camera that is the right shade */
+    if (${!CUT.has('uncover')} && W0 < 0.03) { let c1 = vec2i(px * (*e)[E_RES].zw * hs); for (var i = 0; i < 5; i++) { let c = clamp(c1 + array<vec2i, 5>(vec2i(0), vec2i(0, 1), vec2i(1, 0), vec2i(-1, 0), vec2i(0, 3))[i], vec2i(0), vec2i(hs) - 1); let df = (textureLoad(hd, c, 0).r - vz) / (max(vz, 0.1) * tol * 1.5); let w = 0.3 * exp(-df * df) * select(0.05, 1.0, (textureLoad(dep, c * 2 + 1, 0).r < 0.0) == goes); if (w > 1e-3) { W0 += w; gis += textureLoad(gi, c, 0) * w; if (glossy) { srs += textureLoad(ssr, c, 0) * w; } } } } }
   if (W0 > 0.02) { gis /= W0; srs /= W0; ao = pow(gis.a, 1.25); irr = irr * ao + gis.rgb; } else { srs = vec4f(0.0); }
   ` : ''}
   /* mirrors (leaves hardly have any: their sheen is the light around them) */
@@ -107,7 +110,7 @@ export class CityLights extends (THREE as any).LightsNode {
 }
 export class CityLighting extends (THREE as any).Lighting {
   main: any; cube: any; capture = false;
-  constructor(t: LightTex, taps: number) { super(); nodes = makeNodes(t); this.main = new CityLights('main', AMBIENT({ full: true, taps })); this.cube = new CityLights('cube', AMBIENT({ full: false, taps: 1 })); }
+  constructor(t: LightTex, taps: number, near = true, screen = true) { super(); nodes = makeNodes(t); this.main = new CityLights('main', AMBIENT({ full: true, taps, near, screen })); this.cube = new CityLights('cube', AMBIENT({ full: false, taps: 1 })); }
   getNode(s: any) { return s.isScene ? (this.capture ? this.cube : this.main) : super.getNode(s); }
 }
 export const hazeNode = () => HAZE({ e: E, atlas: nodes.atlas, atlasS: nodes.atlasS, col: output, P: positionWorld, eye: cameraPosition });
@@ -116,6 +119,8 @@ export { nodes as lightNodes };
 /** what the main picture writes besides colour: normal and gloss for mirrors (see-through things leave what lies behind them), and movement */
 const octV = W(`fn gbufPack(n: vec3f, r: f32, a: f32) -> vec4f { return vec4f(octEnc(normalize(n)), r, a); }`);
 export const makeMRT = () => { const g = Fn((_: any, { material: m }: any) => { const std = m.isMeshStandardNodeMaterial === true, coat = m.useClearcoat === true || m.clearcoat > 0; let n: any = normalView, r: any = std ? roughness : float(1); if (coat) { const k = clearcoat.greaterThan(.05); n = k.select(clearcoatNormalView, normalView); r = k.select(clearcoatRoughness, roughness); } return octV({ n, r, a: float(m.transparent ? 0 : 1) }); })(); const M = (mrt as any)({ output, gbuf: g, velocity }); M.setBlendMode('gbuf', new (THREE as any).BlendMode(THREE.NormalBlending)); return M; };
+/** smoke, glass and marks leave the movement of what stands behind them: a puff of smoke knows nothing of its own (nothing of theirs, all of what is there) */
+export const keepWhatIsThere = () => { const b = new (THREE as any).BlendMode(THREE.CustomBlending); b.blendSrc = b.blendSrcAlpha = THREE.ZeroFactor; b.blendDst = b.blendDstAlpha = THREE.OneFactor; b.blendEquation = b.blendEquationAlpha = THREE.AddEquation; return b; };
 /** things of the air (glow, beams, rain) add light only: normals and movement stay those of what lies behind */
 export const airMRT = () => { const keep = (n: any) => n, M = (mrt as any)({ output, gbuf: vec4(0), velocity: vec4(0) }), add = new (THREE as any).BlendMode(THREE.AdditiveBlending); add.premultiplyAlpha = add.premultipliedAlpha = true; /* one + one: these targets have no alpha to read */ M.setBlendMode('gbuf', add); M.setBlendMode('velocity', add); void keep; return M; };
 void positionViewDirection; void property; void vec4;

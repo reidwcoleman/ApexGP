@@ -9,4 +9,6 @@ Everything is modelled for this game (Blender + `tools/biscayne/blender/props/*.
 | umhlanga_sunrise, simons_town_harbour, pink_sunrise, secluded_beach, warm_bar, venice_sunset, hotel_rooftop_balcony | Poly Haven HDRIs (tone-mapped pictures), https://polyhaven.com/hdris | CC0 | cropped as backgrounds of invented adverts and newspapers |
 | food_lime_01, lemon, food_kiwi_01, croissant, digital_wrist_watch, boombox, round_spectacles, wine_bottles_01 | Poly Haven model renders, https://polyhaven.com/models | CC0 | placed in invented adverts |
 
+Drawn by our own scripts, no source: the seagrape leaves (`leafpics.py grapeleaf`), palm blades, the lozenge net of the pruned date palm trunk (`pack.py diamonds`). leaf2.webp holds twigs of the ambientCG leaves above. Photographs from Wikimedia Commons were only looked at (assets-src/biscayne/ref/props), nothing of them ships.
+
 All shop, hotel, newspaper, lawyer and drink names on signs and adverts are invented; phone numbers are 555 numbers. Traffic signs follow the public-domain US MUTCD designs. Street names and places of trees come from OpenStreetMap (ODbL, see the geo credits).

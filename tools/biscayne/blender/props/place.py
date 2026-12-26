@@ -50,18 +50,61 @@ for i, p in enumerate(lanes):
         if k == 'sign_speed' and N['speed'][i] > 16: continue
         if k and rng.random() < .7 and free(*o, r=.7, road=.35, house=.3): put(k, o[0], q[1] + .13, o[1], yaw_of(-d))
 # the beach: nets, showers, warnings, sea oats on the dune
-beach = [z['poly'] for z in M['zones'] if z['id'] == 'ocean_drive']; lg = T['lifeguard']
+lg = T['lifeguard']
+from scipy.interpolate import LinearNDInterpolator
+_sand = {}
+def sand(x, z, y):  # the real height there, from the ground's own triangles' corners (a towel 5 cm too low is gone)
+    k = (int(np.floor(x / 256)), int(np.floor(z / 256)))
+    if k not in _sand:
+        fn = f'{G}g_{k[0]}_{k[1]}.binz'; q = None
+        if os.path.exists(fn):
+            g, _ = bx.read(fn); p = np.unique(np.round(np.asarray(g['pos'], float).reshape(-1, 3), 3), axis=0); _, i = np.unique(np.round(p[:, [0, 2]], 1), axis=0, return_index=True); q = LinearNDInterpolator(p[i][:, [0, 2]], p[i][:, 1]) if len(i) > 4 else None
+        _sand[k] = q
+    v = _sand[k](x - k[0] * 256, z - k[1] * 256) if _sand[k] is not None else np.nan; return float(v) if np.isfinite(v) and abs(float(v) - y) < 3 else y
 for n, r in enumerate(lg):
     f = np.array([np.sin(r[3]), np.cos(r[3])]); s = np.array([f[1], -f[0]]); y = r[1]
     for k, a, b, yw in (('swimsign', 3., 9., r[3]), ('volleyball', -26., 22., r[3] + np.pi / 2), ('volleyball', -26., 38., r[3] + np.pi / 2), ('shower', -58., -14., r[3])):
         x, z = r[[0, 2]] + f * a + s * b
-        if (k != 'volleyball' or n % 2) and free(x, z, r=3.5 if k == 'volleyball' else 1, road=6 if k != 'shower' else 1.5): put(k, x, y - (.0 if a > 0 else -.25), z, yw)
-    for j in range(230):  # a ragged band behind the sand
-        x, z = r[[0, 2]] + f * rng.normal(-66, 5) + s * rng.uniform(-190, 190)
-        if free(x, z, r=.5, road=4, house=3) and np.sin(z * .09) + np.sin(z * .31 + 2) > -.5: put('bush_seaoats', x, y + .1, z, 0, rng.uniform(.7, 1.25))
+        if free(x, z, r=3.5 if k == 'volleyball' else 1, road=6 if k != 'shower' else 1.5): put(k, x, sand(x, z, y), z, yw)
+    ew = lambda a, b: r[[0, 2]] + f * a + s * b
+    for j in range(430):  # a ragged band behind the sand, in drifts
+        x, z = ew(rng.normal(-66, 5.5), rng.uniform(-190, 190))
+        if free(x, z, r=.35, road=4, house=3) and np.sin(z * .09) + np.sin(z * .31 + 2) + .6 * np.sin(z * .83) > -.55: put('bush_seaoats', x, sand(x, z, y) - .03, z, 0, rng.uniform(.65, 1.2))
+    for b in np.arange(-190, 190, 3.0):  # posts and ropes along the foot of the dune, open where the paths come through
+        if abs((b + 190) % 95 - 47) < 4: continue
+        x, z = ew(-55.5 + 1.2 * np.sin(b * .03), b)
+        if free(x, z, r=.6, road=3, house=2): put('ropefence', x, sand(x, z, y), z, r[3])
+    for j in range(95):  # people's camps: thick by the towers and the water, thin toward the dune
+        a, b = -rng.gamma(2., 8.) + 6, rng.normal(0, 85); x, z = ew(max(-50, a), b); k = ('beach_a', 'beach_b', 'beach_c', 'beach_c')[int(rng.integers(0, 4))]
+        if not free(x, z, r=2.6, road=6, house=2): continue
+        h = sand(x, z, y); put(k, x, h, z, r[3] + np.pi + rng.normal(0, .35))
+        if rng.random() < .5: put('umbrella', x + 1.7 * np.cos(r[3]), sand(x, z, y), z - 1.7 * np.sin(r[3]), 0)
+    for b in (-47, 0, 52, 98):
+        x, z = ew(-51, b + 3)
+        if free(x, z, r=1.5, road=3, house=2): put('beachbin', x, sand(x, z, y), z, r[3])
 # stands for bicycles and rows of bollards near the terraces
 for r in T['cafe'][::14]:
     for a in rng.uniform(0, 6.28, 6):
         x, z = r[0] + np.cos(a) * 5, r[2] + np.sin(a) * 5
         if free(x, z, r=1.6, road=.6, house=.8): put('bikerack', x, r[1], z, r[3]); break
+# sacks on the kerb: beside big bins, and here and there by the street bins of the shopping streets
+for r in T['dumpster']:
+    for a in rng.uniform(0, 6.28, 8):
+        x, z = r[0] + np.cos(a) * 1.9, r[2] + np.sin(a) * 1.9
+        if free(x, z, r=1.5, road=.3, house=.4): put('rubbish', x, r[1], z, r[3] + rng.normal(0, .3)); break
+for r in T['bin']:
+    if rng.random() > .10: continue
+    for a in rng.uniform(0, 6.28, 6):
+        x, z = r[0] + np.cos(a) * 1.25, r[2] + np.sin(a) * 1.25
+        if free(x, z, r=1.0, road=.35, house=.4): put('rubbish', x, r[1], z, r[3] + rng.normal(0, .5), rng.uniform(.8, 1.05)); break
+# one box of switches at every junction with lights
+seen = []
+for r in T['signal']:
+    if any((r[0] - a) ** 2 + (r[2] - b) ** 2 < 45 ** 2 for a, b in seen): continue
+    for d_ in (2.2, 3.2, 4.5):
+        for a in np.arange(0, 6.28, .5):
+            x, z = r[0] + np.cos(a) * d_, r[2] + np.sin(a) * d_
+            if free(x, z, r=1.2, road=1.3, house=.7): put('cabinet', x, r[1], z, r[3]); seen.append((r[0], r[2])); break
+        else: continue
+        break
 out = {k: np.array(v, 'f4') for k, v in out.items()}; out['wire'] = np.array(wires, 'f4').reshape(-1, 6); bx.write(ROOT + '/public/biscayne/props/extra.binz', out, {}); print({k: len(v) for k, v in out.items()}, os.path.getsize(ROOT + '/public/biscayne/props/extra.binz') // 1024, 'KB')

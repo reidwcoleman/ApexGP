@@ -1,16 +1,19 @@
 import * as THREE from 'three/webgpu';
 import type { Ctx } from '../ctx';
 import { vnoise } from './sim';
-/** The live picture behind the title: down from over the sea to the car on Ocean Drive, then slowly round it */
-const V = THREE.Vector3, sm = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * t * (t * (t * 6 - 15) + 10); };
+import { HOME, SHOTS, type Frame } from './title_paths';
+/** The live picture behind the title: a reel of long shots (title_paths.ts) with a black cut between them. The car stands on Ocean Drive all the while; only the first shot has it, so `Drive` goes on from there without a cut */
 export class Title {
-  private t = 0; private fly = 7.5; constructor(private c: Ctx, private p: any) {}
+  /** seconds into the shot; which one */ private t = 0; shot = 0; /** where the city has to be loaded: not the car */ spot: { x: number; z: number } | null = null; private look = new THREE.Vector3(); /** ?reel=1 starts with the second */ constructor(private c: Ctx, private p: any) { this.shot = Number(c.q.get('reel') ?? 0) % SHOTS.length; if (this.shot) queueMicrotask(() => this.set(this.shot)); }
   /** short = without the flight (coming back from the garage) */
-  start(short = false) { this.t = short ? this.fly : 0; if (short) this.p.cams.cut(); }
+  start(short = false) { this.set(0); this.t = short ? SHOTS[0].arrive : 0; if (short) this.p.cams.cut(); }
+  private set(k: number) { const s = SHOTS[k]; this.shot = k; this.t = 0; this.spot = s.focus ? { x: s.focus[0], z: s.focus[1] } : null; this.c.env.hour = s.hour ?? this.p.settings.hour; }
+  /** the car's own hour and place again; true = it was somewhere else and a cut is needed */ home(): boolean { const was = this.shot; if (was) this.set(0); return !!was; }
   camera(dt: number) {
-    this.t += Math.min(dt, .05); const s = this.p.sim, spec = this.p.spec, F = s.F, L = s.L, base = new V(s.x + F[0] * spec.ahead, s.y, s.z + F[2] * spec.ahead), t = Math.max(0, this.t - this.fly), a = .62 + .42 * Math.sin(t * .055), d = 6.7 - .9 * Math.sin(t * .055), h = .82 + .28 * (1 - Math.cos(t * .043)); const at = (az: number, dist: number, up: number) => new V(base.x + (F[0] * Math.cos(az) + L[0] * Math.sin(az)) * dist, base.y + up, base.z + (F[2] * Math.cos(az) + L[2] * Math.sin(az)) * dist);
-    const end = at(a, d, h), k = sm(this.t / this.fly), cam = this.c.camera; const from = at(1.15, 230, 92), mid = at(.85, 46, 15), q = 1 - k, pos = from.multiplyScalar(q * q).addScaledVector(mid, 2 * q * k).addScaledVector(end, k * k); pos.x += vnoise(this.t * .5, 1) * .02; pos.y += vnoise(this.t * .6, 9) * .02;
-    // the car stands right of the middle: the name is on the left
-    const wide = cam.aspect > 1.2 ? 1 : 0, to = base.clone().sub(pos).setY(0).normalize(), aim = base.clone(); aim.y += .62 + .55 * (wide ? 0 : 1) + q * 9; aim.x += to.z * 1.55 * wide * k; aim.z -= to.x * 1.55 * wide * k; cam.position.copy(pos); cam.up.set(0, 1, 0); cam.lookAt(aim); const fov = 34 + 16 * q; if (Math.abs(cam.fov - fov) > .01 || cam.near !== .12) { cam.fov = fov; cam.near = .12; cam.updateProjectionMatrix(); }
+    const s = SHOTS[this.shot], cam = this.c.camera, base = this.p.sim, here = this.p.screen === 'title'; if (here || this.t < s.arrive) this.t += Math.min(dt, .05);
+    if (here && this.t > s.length && !this.p.fade) { const n = (this.shot + 1) % SHOTS.length; this.p.black(async () => { if (this.p.screen !== 'title') return; this.set(n); this.p.follow(); await new Promise((r) => setTimeout(r, SHOTS[n].focus || s.focus ? 900 : 250)); }); }
+    const f: Frame = s.at(this.t, Math.hypot(base.x - HOME.x, base.z - HOME.z) < 40 ? { x: base.x, y: base.y, z: base.z, yaw: base.yaw } : HOME), wide = cam.aspect > 1.2 ? 1 : 0; cam.position.set(f.p[0] + vnoise(this.t * .5, 1) * .02, f.p[1] + vnoise(this.t * .6, 9) * .02, f.p[2]); this.look.set(f.to[0], f.to[1], f.to[2]);
+    // the name is on the left: what matters stands right of the middle
+    const d = Math.hypot(f.to[0] - f.p[0], f.to[2] - f.p[2]) || 1, off = wide * f.aside * d; this.look.x += (f.to[2] - f.p[2]) / d * off; this.look.z -= (f.to[0] - f.p[0]) / d * off; if (!wide) this.look.y += .55 * f.aside * 4; cam.up.set(0, 1, 0); cam.lookAt(this.look); if (Math.abs(cam.fov - f.fov) > .01 || cam.near !== .12) { cam.fov = f.fov; cam.near = .12; cam.updateProjectionMatrix(); }
   }
 }

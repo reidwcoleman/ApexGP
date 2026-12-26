@@ -6,7 +6,7 @@ from shapely.ops import polygonize, unary_union
 sys.path[:0] = [os.path.dirname(__file__), os.path.dirname(os.path.dirname(__file__))]
 import bx
 from proj import KX, KZ, LAT0, LON0, xz, ll
-SRC, OUT, WORK = 'assets-src/biscayne/geo/', 'public/biscayne/geo/', 'assets-src/biscayne/geo/work/'
+SRC, OUT, WORK = 'assets-src/biscayne/geo/', os.environ.get('GEO_OUT', 'public/biscayne/geo/'), os.environ.get('GEO_WORK', 'assets-src/biscayne/geo/work/')          # (both can point to a copy: build there, then move everything over at once)
 os.makedirs(WORK, exist_ok=True); os.makedirs(OUT, exist_ok=True)
 B = (*xz(25.802, -80.208), *xz(25.752, -80.115))   # x0, z0 (north west), x1, z1 (south east)
 BOX = shapely.box(*B); T = 256
@@ -63,6 +63,9 @@ def _land():
     return shapely.make_valid(land.difference(inner)), inner
 LAND, INNER = cached('land', _land)
 
+def shoreline():
+    """the ocean beach's waterline"""
+    coast = unary_union([LineString(w['p']) for w in ways if w['t'].get('natural') == 'coastline']); beach = polys(unary_union(areas(lambda t: t.get('natural') == 'beach'))); return coast.intersection(beach.buffer(12)).intersection(shapely.box(2500, -3000, 5000, 1700))
 class Land:
     """height of the land: the USGS model without its bridges and holes, smoothed, kept between 1.15 and 3.4 m"""
     S = 4.
@@ -104,6 +107,23 @@ def smooth_line(p, r=6., step=3.):
             k = min(r, lu * .3, lv * .3); o += [b + u / lu * k * .5, b + v / lv * k * .5] if k > .25 else [b]
         p = np.array(o + [p[-1]])
     return p
+
+def uturn(a, b, h, R=4.6):
+    """turning round at the end of a street: a swing to the right, then a full circle to the left, back into the other lane (a drop shape with one radius)"""
+    m = (a[:2] + b[:2]) / 2; u = np.array([np.cos(h), np.sin(h)]); w = np.array([-u[1], u[0]]); off = (a[:2] - m) @ w; sg = 1 if off >= 0 else -1; off = abs(off); w = w * sg
+    if off >= R: ang = np.linspace(0, np.pi, 14); q = np.array([m + w * off * np.cos(x) + u * off * np.sin(x) for x in ang])
+    else:
+        D = np.sqrt((2 * R) ** 2 - (R + off) ** 2); O, C_ = m + w * (off + R), m + u * D; b0 = np.arctan2(D, R + off); up = [O + R * (-w * np.cos(x) + u * np.sin(x)) for x in np.linspace(0, b0, 6)]; ar = [C_ + R * (w * np.cos(x) + u * np.sin(x)) for x in np.linspace(-b0, np.pi + b0, 16)[1:-1]]; dn = [m * 2 + u * 2 * ((p - m) @ u) - (p - m) * 1. for p in up][::-1]; dn = [m + u * ((p - m) @ u) - w * ((p - m) @ w) for p in up][::-1]; q = np.array(up + ar + dn)
+    q[0], q[-1] = a[:2], b[:2]; return np.c_[q, np.full(len(q), a[2])]
+def loop(p, R=5.3):
+    """a street that turns back on itself in a point gets the round end that it has in life"""
+    c = cum(p); L = c[-1]
+    if L < 40: return p
+    s = np.arange(9., L - 9, 1.); h = lambda t: (lambda d: np.arctan2(d[:, 1], d[:, 0]))(at(p, t + .8, c) - at(p, t - .8, c)); t = np.abs((h(s + 7) - h(s - 7) + np.pi) % (2 * np.pi) - np.pi)
+    if t.max() < np.radians(138): return p
+    m = float(s[np.flatnonzero(t > t.max() - .05)].mean()); a, b = at(p, [m - 8.5, m + 8.5], c); 
+    if np.hypot(*(a - b)) > 15: return p
+    q = uturn(np.r_[a[:2], 0], np.r_[b[:2], 0], float(h(np.array([m - 8.5]))[0]), R)[:, :2]; print('  round end at', at(p, [m], c)[0].round().tolist()); return np.concatenate([cut(p, 0, m - 8.6), q, cut(p, m + 8.6, L)])
 
 def unary_union(l):      # noqa: replaces shapely's everywhere below: snaps to a 1/1024 m grid when the exact way fails
     l = list(l) if not hasattr(l, 'geom_type') else l

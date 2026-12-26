@@ -4,6 +4,7 @@ import type { ClipName, PeopleSystem, PersonView } from '../people/api';
 import { loadLife } from '../life/data';
 import { Folks } from '../life/folk';
 import { GearBox } from '../life/gear';
+import { Voices } from '../life/voice';
 /** People in the streets, at the tables, on the beach: life/folk.ts thinks, people/* draws. ctx.sys.crowd: `folks`, `onRoad` (who stands on the roadway, for the drivers).
  *  Listens to: scare, crash, driver_out, driver_in. Sends: shout {x, y, z, female, why: danger | cheer | fear | hit | angry}. */
 let c: Ctx, F: Folks | null = null, gear: GearBox | null = null, ms = 0, helpT = 0;
@@ -13,6 +14,7 @@ const sys: System & Record<string, any> = {
   name: 'crowd', onRoad: [] as any[],
   async init(ctx) {
     c = ctx; if (c.q.get('crowd') === '0') { sys.update = undefined; return; } const [life, water] = await Promise.all([loadLife(c), fetch(ROOT + 'geo/water.json').then((r) => r.json())]), P = c.sys.people as PeopleSystem | undefined; if (!P?.spawn) { sys.update = undefined; return; } gear = new GearBox(); await gear.init(c).catch((e) => { console.warn('crowd: no gear', e); gear = null; }); F = new Folks(c, life, P, water.beach, gear); const n = c.q.get('crowd'); F.max = n ? Number(n) : c.quality === 'low' ? 110 : c.quality === 'medium' ? 170 : c.quality === 'ultra' ? 320 : 280; sys.folks = F; sys.onRoad = F.onRoad;
+    new Voices(c);
     c.on('scare', (e) => F!.scare(e.x, e.z, e.r ?? 15, e.why ?? '')); c.on('crash', (e) => F!.crash(e.x, e.z, e.v));
     c.on('driver_out', (e) => { const v = P.spawn({ seed: e.seed, place: 'street', x: e.x, y: e.y, z: e.z, yaw: Math.atan2(e.x - e.cx, e.z - e.cz) }); const s = Math.sin(e.yaw), q = Math.cos(e.yaw); out.set(e.car, { v, t: 0, hx: e.x + s * 1.5, hz: e.z + q * 1.5, x: e.x, y: e.y, z: e.z, yaw: Math.atan2(q, -s), cx: e.cx, cz: e.cz, back: false }); });
     c.on('driver_in', (e) => { const o = out.get(e.car); if (o) { o.v.remove(); out.delete(e.car); } }); c.progress('crowd', 1);

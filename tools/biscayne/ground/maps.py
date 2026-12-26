@@ -7,7 +7,7 @@ Run: tools/biscayne/heavy.sh cpu assets-src/biscayne/venv/bin/python tools/bisca
 import os, sys
 sys.path[:0] = ['tools/biscayne/geo', 'tools/biscayne']
 from base import *
-DST = 'public/biscayne/ground/'; os.makedirs(DST, exist_ok=True); T = 256
+DST = os.environ.get('GROUND_OUT', 'public/biscayne/ground/'); os.makedirs(DST, exist_ok=True); T = 256
 def segs(g):
     """edges with the inside on their left (x to the right, z up)"""
     from shapely.geometry.polygon import orient
@@ -81,6 +81,18 @@ def decals():
     r[:, 3] = np.mod(r[:, 3], 2 * np.pi); bx.write(DST + 'decals.binz', dict(p=r[:, :3].astype('f4'), s=r[:, 3:6].astype('f4'), t=r[:, 6].astype('u1'), seed=(r[:, 7] * 255).astype('u1'), start=st), dict(tiles=tiles), small=dict(p=(1 / 32, 1 / 32, 1 / 16), s=(1 / 64, 1 / 64, 1 / 64))); print('decals', len(r), 'of', len(rows), np.bincount(r[:, 6].astype(int)), os.path.getsize(DST + 'decals.binz') / 1e6)
 def shore():
     b = np.array(json.load(open(OUT + 'water.json'))['beach']); o = np.argsort(b[:, 1]); b = b[o]; zs = np.arange(-3000, 1304, 4.); x = np.interp(zs, b[:, 1], b[:, 0]); from scipy.ndimage import gaussian_filter1d; x = gaussian_filter1d(x, 1.2, mode='nearest'); json.dump(dict(z0=-3000, dz=4, x=[round(float(v), 2) for v in x]), open(DST + 'shore.json', 'w'), separators=(',', ':')); print('shore', len(x), x.min(), x.max(), 'monotone', (np.diff(b[:, 1]) > 0).all())
+def boats():
+    """rounds for the boats that are under way: along the shores of every open stretch of water, clear of land, bridges, docks and moorings -> boats.json { loops: [[x, z, x, z ...], ...] } (a point every 24 m)"""
+    RG = load('regions'); th, _ = bx.read(OUT + 'things.binz'); no = [LAND.buffer(38), load('docks').buffer(30), unary_union([p['poly'] for p in RG['pc']]).buffer(16)]; w = polys(BOX.buffer(-60).difference(polys(unary_union(no)))); moor = np.concatenate([th[k][:, [0, 2]] for k in ('boat', 'yacht')]); mt = STRtree(shapely.points(moor)); out = []
+    for p in sorted(parts(polys(w.buffer(-14).buffer(14))), key=lambda p: -p.area)[:9]:
+        for inset in (22, 70):
+            for q in parts(polys(p.buffer(-inset))):
+                if q.exterior.length < 900: continue
+                r = polys(Polygon(q.exterior).buffer(-24, quad_segs=6).buffer(24, quad_segs=6)); 
+                for u in parts(r):
+                    l = u.exterior; n = int(l.length / 24); s = np.arange(n) * l.length / n; c = shapely.get_coordinates(l.interpolate(s)); from scipy.ndimage import gaussian_filter1d; c = gaussian_filter1d(c, 1.2, axis=0, mode='wrap'); near = np.array([len(mt.query(Point(a).buffer(13), predicate='intersects')) for a in c]); wet = shapely.contains_xy(w, *c.T)
+                    if n > 30 and wet.all() and (near > 0).mean() < .04: out.append([round(float(v), 1) for a in c for v in a]); print('  round', round(l.length), 'moorings near', int((near > 0).sum()), c[0].round().tolist())
+    json.dump(dict(loops=out), open(DST + 'boats.json', 'w'), separators=(',', ':')); print('boats: rounds', len(out), os.path.getsize(DST + 'boats.json') // 1024, 'KB')
 WX, WZ, WS = (-4900, -2850), (5100, 3150), 4.9
 def water():
     """land, boats, wakes and shadows of towers go; what is left is spread under them"""
@@ -94,6 +106,8 @@ def water():
         d = cv2.GaussianBlur(w, (0, 0), s); q = cv2.GaussianBlur(c, (0, 0), s) / np.maximum(d, 1e-6)[..., None]; t = np.clip(d * (6 if s < 100 else 1e4), 0, 1) * (1 - have); out += q * t[..., None]; have += t
     k = cv2.GaussianBlur(w, (0, 0), 1.5)[..., None]; c = c + 0; out = np.where(w[..., None] > 0, c * k + out * (1 - k), out)
     # the two flights of the photograph differ east of x = 3300 in the south: carried over smoothly
-    im = cv2.resize(out, (W, H), interpolation=cv2.INTER_AREA); al = 255 - np.clip(cv2.resize(dist.astype('f4'), (W, H)), 0, 80) / 80 * 255; Image.fromarray(np.dstack([im, al]).clip(0, 255).astype('u1'), 'RGBA').save(DST + 'water.webp', quality=82, method=6, alpha_quality=90); Image.fromarray(im.clip(0, 255).astype('u1')).save('assets-src/biscayne/ground/water.jpg'); print('water', os.path.getsize(DST + 'water.webp') / 1e6)
+    im = cv2.resize(out, (W, H), interpolation=cv2.INTER_AREA); al = 255 - np.clip(cv2.resize(dist.astype('f4'), (W, H)), 0, 80) / 80 * 255; al = np.maximum(al, 3)          # (where the picture is wholly transparent the packer throws its colours away)
+    slow = cv2.GaussianBlur(im, (0, 0), 14); lu = im.mean(2, keepdims=True) / np.maximum(slow.mean(2, keepdims=True), 1); im = np.where(lu < .82, slow * .86, np.where(lu > 1.3, slow * 1.25, im)); im = cv2.GaussianBlur(im, (0, 0), 1.2)          # blots left by shadows of ships and bridges
+    Image.fromarray(np.dstack([im, al]).clip(0, 255).astype('u1'), 'RGBA').save(DST + 'water.webp', quality=84, method=6, alpha_quality=90, exact=True); Image.fromarray(im.clip(0, 255).astype('u1')).save('assets-src/biscayne/ground/water.jpg'); print('water', os.path.getsize(DST + 'water.webp') / 1e6)
 if __name__ == '__main__':
-    for n in sys.argv[1:] or ['lines', 'decals', 'shore', 'water']: globals()[n]()
+    for n in sys.argv[1:] or ['lines', 'decals', 'shore', 'water', 'boats']: globals()[n]()

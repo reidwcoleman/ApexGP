@@ -13,7 +13,7 @@ const sys: System & CarsApi & Record<string, any> = {
   name: 'cars', SPECS, PAINTS, LIGHT, heroes, fleet: null as any,
   make(id: HeroId, o: CarOpts = {}): CarView { const v = makeHero(c, id, o); live.add(v); const r = v.remove; v.remove = () => { live.delete(v); r(); }; return v; },
   async init(ctx) { c = ctx; const q = ctx.q; let k = 0; const many = sys.fleet = new Many(ctx), just = q.get('fleet')?.split(','); await Promise.all([...heroes.map(async (h) => { await loadHero(h); c.progress('cars', ++k / 6); }), q.get('fleet') === '0' ? null : many.load((f) => c.progress('cars', .5 + f / 2), just && just[0] !== '1' ? just : undefined)]); if (q.get('only') === 'cars' || q.has('car')) turntable(q); },
-  update(dt) { for (const v of live) v.frame(dt); if (sys.turn) sys.turn(dt); if (sys.drive) sys.drive(dt); (sys.fleet as Many).update(); },
+  update(dt) { let rear = false; for (const v of live) { v.frame(dt); rear ||= !!v.rear && v.group.visible; } (sys.fleet as Many).rear = rear; if (sys.turn) sys.turn(dt); if (sys.drive) sys.drive(dt); (sys.fleet as Many).update(); },
   stats() { return { cars: live.size, fleet: sys.fleet.count, shown: (sys.fleet as Many).shown }; },
 };
 /** a floor and one car, for looking */

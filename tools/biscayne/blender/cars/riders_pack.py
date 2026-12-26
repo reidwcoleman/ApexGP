@@ -7,5 +7,5 @@ def person(i):
 # note: coarse() needs seams in the picture kept: joined by place, each corner takes the old one that suits it
 if __name__ == '__main__':
     for i, n in enumerate(ORDER):
-        av = n.split('_', 1)[1]; b, h = (Image.open(glob.glob(f'{A}{av}/*_{q}_color.tga')[0]).convert('RGB') for q in ('body', 'head')); S.paste(b.resize((512, 256), Image.LANCZOS), (i % 4 * 512, i // 4 * 512)); S.paste(h.resize((256, 256), Image.LANCZOS), (i % 4 * 512, i // 4 * 512 + 256)); s = person(i); sh = K.Shade(s['P'], False); out[f'p{i}'] = K.pack(s, 1.2, sh, .3); q, e = K.budget(s, 1500, 0, .004, hi=.03, f=K.coarse); out[f'q{i}'] = K.pack(q, 1.2, sh, .3); print(i, len(q['P']), e)
+        av = n.split('_', 1)[1]; b, h = (Image.open(glob.glob(f'{A}{av}/*_{q}_color.tga')[0]).convert('RGB') for q in ('body', 'head')); S.paste(b.resize((512, 256), Image.LANCZOS), (i % 4 * 512, i // 4 * 512)); S.paste(h.resize((256, 256), Image.LANCZOS), (i % 4 * 512, i // 4 * 512 + 256)); s = person(i); sh = K.Shade(s['P'], False); out[f'p{i}'] = K.pack(s, 1.2, sh, .3); q, e = K.budget(s, 3600, 0, .002, hi=.03, f=K.coarse); out[f'q{i}'] = K.pack(q, 1.2, sh, .3); print(i, len(q['P']), e)
     S.save(K.OUT + '/people.webp', quality=86); K.save(K.OUT + '/people.binz', out, dict(order=ORDER))

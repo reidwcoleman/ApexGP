@@ -52,7 +52,7 @@ def along(e, sg, gap, out=.7, a=8., b=8., jit=0.):
     if not len(s): return np.zeros((0, 2)), np.zeros(0), s
     q = at(np.c_[e['p'][:, :2], e['e']], s); u = at(e['p'][:, :2], s + .5) - at(e['p'][:, :2], s - .5); u /= np.maximum(np.hypot(*u.T), 1e-6)[:, None]; n = np.c_[-u[:, 1], u[:, 0]] * sg; w = np.interp(s, e['Ws'], e['W'][1 if sg > 0 else 0]); return q[:, :2] + n * (w + out)[:, None], yaw_of(-n), s
 def main():
-    S = Put(); T_ = S.t; zo = lambda p: np.array(IDS)[zone_of(*np.asarray(p).reshape(-1, 2).T)]
+    global S_RD; S = Put(); T_ = S.t; S_RD = S.rd; zo = lambda p: np.array(IDS)[zone_of(*np.asarray(p).reshape(-1, 2).T)]
     beach = ('ocean_drive', 'south_beach', 'south_pointe'); isles = ('star_island', 'palm_island', 'venetian', 'sunset_isles')
     mid = np.array([at(e['p'][:, :2], [e['L'] / 2])[0] for e in E]); ez = zo(mid)
     # ---- signals: a mast on the far right corner, its arm over the lanes it speaks to
@@ -225,10 +225,24 @@ def main():
                 d = (b - a) / max(np.hypot(*(b - a)), 1e-6); n = np.array([-d[1], d[0]])
                 for s in np.arange(0, 9, .5):
                     if S.road.distance(Point(a + d * s)) > 1.2: S.many('bollard', [a + d * s + n * o for o in np.arange(-6, 6.1, 1.5)], 0, 1, None, r=.2, off_road=.6); break
-    port(S); trees(S, zo); out = {}
+    port(S); trees(S, zo); clear(T_); out = {}
     for k in SORTS: a = np.array(T_[k], float).reshape(-1, 6); a = a[np.lexsort((np.floor(a[:, 2] / 64), np.floor(a[:, 0] / 64)))]; out[k] = (np.round(a * [64, 256, 64, 256, 64, 256]) / [64, 256, 64, 256, 64, 256]).astype('f4')
     bx.write(OUT + 'things.binz', out, dict(sorts=SORTS), small={k: (1 / 64, 1 / 256, 1 / 64, 1 / 256, 1 / 64, 1 / 256) for k in SORTS}); print({k: len(v) for k, v in out.items()}, 'MB %.2f' % (os.path.getsize(OUT + 'things.binz') / 1e6))
 
+def clear(t):
+    """nothing stands where cars drive: what is nearer than 1.15 m to the middle of a lane (a parked car: its body over the lane) goes, and so do cars parked on a crossing or away from every kerb"""
+    from lanes import zebra
+    low = STRtree([LineString(l['q'][:, :2]) for l in LN if l['q'][:, 2].max() < 4.5 and 'loop' not in l]); zb = STRtree([LineString(w['p']).buffer(1.9) for w in ways if len(w['p']) > 1 and zebra(w['t'])]); lots = RG['lots']; n = {}
+    for k, v in t.items():
+        if not v or k in ('ac_roof', 'lamp_highway', 'pool', 'yacht', 'boat', 'cruise_ship', 'container'): continue
+        a = np.array(v, float); g = shapely.points(a[:, [0, 2]]); ok = np.ones(len(a), bool)
+        if k == 'parked':
+            f = np.c_[np.sin(a[:, 3]), np.cos(a[:, 3])] * 2.3; s = np.c_[f[:, 1], -f[:, 0]] / 2.3 * .93; c = a[:, [0, 2]]; body = shapely.polygons(np.stack([c + f + s, c + f - s, c - f - s, c - f + s], 1)); q, _ = low.query(body, predicate='dwithin', distance=.95); ok[q] = False; q, _ = zb.query(body, predicate='intersects'); ok[q] = False
+            inlot = shapely.contains_xy(lots, *c.T); d = shapely.distance(S_RD.geometries[S_RD.nearest(g)], g); ok &= inlot | (d < 1.75)
+        else: q, _ = low.query(g, predicate='dwithin', distance=1.15); ok[q] = False
+        if k == 'fig': q, _ = low.query(g, predicate='dwithin', distance=6.2); w = np.zeros(len(a), bool); w[q] = True; w &= ok; t['oak'].extend([r for r, o in zip(v, w) if o]); ok &= ~w          # (its hanging roots come down four metres from the trunk: beside a street an oak stands instead)
+        n[k] = int((~ok).sum()); t[k] = [r for r, o in zip(v, ok) if o]
+    print('taken off lanes and crossings', {k: v for k, v in n.items() if v})
 def port(S):
     """Dodge Island: cruise ships at the terminals on its north side (seen all along the MacArthur Causeway), container stacks and quay cranes on the south side"""
     A, u = np.array([-1974., -454.]), np.array([.9149, .4037]); n = np.array([u[1], -u[0]]); LB = LAND.boundary; shapely.prepare(LB)

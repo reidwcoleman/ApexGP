@@ -16,5 +16,5 @@ export function waveTexture(): THREE.DataArrayTexture {
       hr[a] += r; hi[a] += m; hr[b] += r; hi[b] -= m; const xr = -m * e.i, xi = r * e.i, zr = -m * e.j, zi = r * e.j; sr[a] += xr - zi; si[a] += xi + zr; sr[b] += xr + zi; si[b] += -xi + zr; }
     for (const [re, im] of [[sr, si], [hr, hi]] as const) { for (let j = 0; j < N; j++) fft(re, im, N, j * N, 1); for (let i = 0; i < N; i++) fft(re, im, N, i, N); }
     const o = f * N * N * 4; for (let q = 0; q < N * N; q++) { const x = sr[q], z = si[q]; data[o + q * 4] = Math.max(0, Math.min(255, (x / RANGE * .5 + .5) * 255 + .5)); data[o + q * 4 + 1] = Math.max(0, Math.min(255, (z / RANGE * .5 + .5) * 255 + .5)); data[o + q * 4 + 2] = Math.min(255, (x * x + z * z) / (RANGE * RANGE) * 255 + .5); data[o + q * 4 + 3] = Math.max(0, Math.min(255, (hr[q] * 5 * .5 + .5) * 255)); } }
-  const t = new THREE.DataArrayTexture(data as any, N, N, FRAMES); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; return t;
+  const t = new THREE.DataArrayTexture(data as any, N, N, FRAMES); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 2; t.needsUpdate = true; return t;
 }

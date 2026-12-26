@@ -72,7 +72,7 @@ export class Clouds {
   /** one strip a frame; everything within a dozen frames after a jump in time or weather */
   update(r: THREE.WebGPURenderer, sun: THREE.Vector3, amount: number, wind: [number, number], dt: number) {
     this.off.x -= wind[0] * 1.6 * dt / 1000; this.off.y -= wind[1] * 1.6 * dt / 1000; const jump = this.stale || this.sun.angleTo(sun) > .05 || Math.abs(this.am - amount) > .06, back = 1 - this.front, slow = 420;
-    if (this.fadeT >= 0) { this.fadeT += dt / (this.quick ? .12 : 2.5); if (this.fadeT >= 1) { this.front = back; this.fade = 0; this.fadeT = -1; this.x = -1; } else this.fade = this.fadeT; return; }
+    if (this.fadeT >= 0) { if (jump) this.quick = true; /* no slow crossing into a picture of another hour */ this.fadeT += dt / (this.quick ? .12 : 2.5); if (this.fadeT >= 1) { this.front = back; this.fade = 0; this.fadeT = -1; this.x = -1; } else this.fade = this.fadeT; return; }
     if (this.x < 0 || (jump && !this.quick)) { this.x = 0; this.quick = jump; this.stale = false; this.sun.copy(sun); this.am = amount; this.offs[back].copy(this.off); this.pass.u.off.value.copy(this.off); }
     const n = Math.ceil(this.w / (this.quick ? 8 : slow)), t = this.pano[back]; t.viewport.set(this.x, 0, Math.min(n, this.w - this.x), this.h); t.scissor.copy(t.viewport); this.pass.render(r, t, 0, 0, this.x > 0); this.x += n; if (this.x >= this.w) { this.fadeT = 0; this.version++; }
   }

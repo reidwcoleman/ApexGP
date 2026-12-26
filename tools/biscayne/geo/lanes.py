@@ -28,7 +28,27 @@ def bez(p0, h0, p1, h1, n=None):
             if a > .5 and b > .5: f = 4 / 3 * np.tan(turn / 4) / np.tan(turn / 2) if turn < 2.8 else .6; k0, k1 = min(a * max(f, .4), L * .8), min(b * max(f, .4), L * .8)
     a, b, c, e = p0, p0 + u0 * k0, p1 - u1 * k1, p1; t = np.linspace(0, 1, 60)[:, None]; q = (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * e; s = cum(q); L = s[-1]; n = n or max(2, int(np.ceil(L / (1.6 if turn > .35 else 4.)))) + 1; return at(q, np.linspace(0, L, n), s)
 
+def soft(q, R=5.6):
+    """a line whose sharp corners are opened to about R metres; its ends stay"""
+    c = cum(q); n = max(4, int(c[-1])); p = at(q, np.linspace(0, c[-1], n + 1), c); ds = c[-1] / n
+    for _ in range(70):
+        l = np.zeros_like(p); l[1:-1] = (p[:-2] + p[2:]) / 2 - p[1:-1]; k = np.hypot(*l[:, :2].T) * 2 / ds ** 2; m = np.convolve(k > 1 / R, np.ones(5), 'same') > 0
+        if not m[1:-1].any(): break
+        p = p + l * (m * .5)[:, None]
+    keep = [0]
+    for i in range(1, len(p) - 1):
+        a, d = p[keep[-1], :2], p[i + 1, :2] - p[keep[-1], :2]; w = p[keep[-1] + 1:i + 1, :2] - a
+        if np.abs(d[0] * w[:, 1] - d[1] * w[:, 0]).max() / max(np.hypot(*d), 1e-6) > .07 or np.hypot(*(p[i + 1, :2] - a)) > 4.2: keep.append(i)
+    return p[keep + [len(p) - 1]]
+def zebra(t):
+    """how a mapped crossing is painted: None, 'lines', 'ladder', 'brick'"""
+    m = t.get('crossing:markings', ''); k = t.get('crossing', '')
+    if t.get('footway') != 'crossing' or t.get('highway') != 'footway' or t.get('bridge') or m == 'no' or k == 'unmarked' or not m and k not in ('marked', 'traffic_signals', 'uncontrolled', 'zebra'): return None
+    if 'surface' in m: return 'brick'
+    if m == 'lines' or 'dashes' in m or 'dots' in m: return 'lines'
+    return 'ladder'          # what Florida paints at lights and across main roads
 def main():
+    XW = [LineString(w['p']) for w in ways if len(w['p']) > 1 and zebra(w['t'])]; XT = STRtree(XW)
     inc = {}
     for i, e in enumerate(E): e['ix'] = i; inc.setdefault(e['c0'], []).append((i, 0)); inc.setdefault(e['c1'], []).append((i, 1))
     ntag = {n['id']: n['t'] for n in nodes if 'highway' in n['t']}; names = sorted({e['name'] for e in E}); nid = {n: i for i, n in enumerate(names)}
@@ -50,10 +70,16 @@ def main():
                     s0 = ls.project(Point(raw)); s0 = s0 if k == 0 else L - s0
                     if s0 < v + 9: w = max(w, min(s0 + 2.9, L * .45))
                     break
+            for m_ in (range(e['b'] + e['c'], len(e['off'])) if k else range(e['b'])):          # .. and wherever one is painted across an arriving lane
+                l_ = LineString(at(np.c_[side(e['p'][:, :2], e['off'][m_])], np.linspace(0, 1, 60) * cum(side(e['p'][:, :2], e['off'][m_]))[-1]))
+                for x_ in XT.query(l_, predicate='intersects'):
+                    for g_ in shapely.get_parts(l_.intersection(XW[x_])):
+                        s0 = ls.project(g_.centroid); s0 = s0 if k == 0 else L - s0
+                        if s0 < v + 11: w = max(w, min(s0 + 2.8, L * .46))
             trim[i, k] = (v, w)                      # (where lanes that leave begin, where lanes that arrive stop)
     LN = []                                          # lanes: p, kind, cls, road, w, ...
     def lane_line(e, off, fwd, a, b):
-        q = cut(np.c_[e['p'][:, :2], e['e']], a, max(b, a + .5)); xy = side(q, off); q = np.c_[xy, q[:, 2]]; c = cum(q); n = max(1, int(np.ceil(c[-1] / 4.))); q = at(q, np.linspace(0, c[-1], n + 1), c); return q if fwd else q[::-1]
+        q = cut(np.c_[e['p'][:, :2], e['e']], a, max(b, a + .5)); xy = side(q, off); q = np.c_[xy, q[:, 2]]; c = cum(q); n = max(1, int(np.ceil(c[-1] / 4.))); h = np.unwrap(np.arctan2(*np.diff(at(q, np.linspace(0, c[-1], max(2, int(c[-1] / 2)) + 1), c)[:, :2], axis=0).T)); q = soft(q) if c[-1] > 6 and len(h) > 2 and np.abs(h[2:] - h[:-2]).max() > .62 else at(q, np.linspace(0, c[-1], n + 1), c); return q if fwd else q[::-1]
     byleg = {}
     for i, e in enumerate(E):
         if e['inner']: continue
@@ -217,13 +243,6 @@ def finish():
     from sample import World
     LN, sigs, names = load('net0'); W = World(); heights(LN, W); write(LN, sigs, names, W)
 
-def uturn(a, b, h, R=4.6):
-    """turning round at the end of a street: a swing to the right, then a full circle to the left, back into the other lane (a drop shape with one radius)"""
-    m = (a[:2] + b[:2]) / 2; u = np.array([np.cos(h), np.sin(h)]); w = np.array([-u[1], u[0]]); off = (a[:2] - m) @ w; sg = 1 if off >= 0 else -1; off = abs(off); w = w * sg
-    if off >= R: ang = np.linspace(0, np.pi, 14); q = np.array([m + w * off * np.cos(x) + u * off * np.sin(x) for x in ang])
-    else:
-        D = np.sqrt((2 * R) ** 2 - (R + off) ** 2); O, C_ = m + w * (off + R), m + u * D; b0 = np.arctan2(D, R + off); up = [O + R * (-w * np.cos(x) + u * np.sin(x)) for x in np.linspace(0, b0, 6)]; ar = [C_ + R * (w * np.cos(x) + u * np.sin(x)) for x in np.linspace(-b0, np.pi + b0, 16)[1:-1]]; dn = [m * 2 + u * 2 * ((p - m) @ u) - (p - m) * 1. for p in up][::-1]; dn = [m + u * ((p - m) @ u) - w * ((p - m) @ w) for p in up][::-1]; q = np.array(up + ar + dn)
-    q[0], q[-1] = a[:2], b[:2]; return np.c_[q, np.full(len(q), a[2])]
 def strong(LN, sigs, groups):
     """keeps only lanes from which every other kept lane can be reached"""
     G = nx.DiGraph(); G.add_nodes_from(range(len(LN)))
@@ -279,7 +298,12 @@ def walks(W):
             d, j = t.query(G.nodes[n]['p'])
             if d < 130: G.add_edge(n, bn[j], w=4., k=3)
     keep = [c for c in nx.connected_components(G) if sum(np.hypot(*(G.nodes[a]['p'] - G.nodes[b]['p'])) for a, b in G.subgraph(c).edges) > 120]; G = G.subgraph(set().union(*keep)); N = list(G); ix = {n: i for i, n in enumerate(N)}; p = np.array([G.nodes[n]['p'] for n in N]); ok = (p[:, 0] > B[0]) & (p[:, 0] < B[2]) & (p[:, 1] > B[1]) & (p[:, 1] < B[3])
-    y, _, _ = W.at(p[:, 0], p[:, 1], land_h(*p.T)); ok &= np.isfinite(y); ed = [(ix[a], ix[b], d['w'], d['k']) for a, b, d in G.edges(data=True) if ok[ix[a]] and ok[ix[b]]]; print('walk nodes', ok.sum(), 'edges', len(ed), 'parts', len(keep)); return p, np.where(ok, y, 0), ed
+    pv = polys(unary_union([g for n, g in load('plan') if n in ('sidewalk', 'paver', 'path')])).buffer(-.55); pv = polys(unary_union([q for q in parts(pv) if q.area > 2])); pt = STRtree(parts(pv)); y, kd, _ = W.at(p[:, 0], p[:, 1], land_h(*p.T)); cross_ = {N[i] for i in ()}; ends_ = {a for a, b, d in G.edges(data=True) if d['k'] == 1} | {b for a, b, d in G.edges(data=True) if d['k'] == 1}; moved = 0
+    for i, n in enumerate(N):          # mapped lines that run on the asphalt are drawn over to the pavement beside them
+        if not ok[i] or kd[i] not in (0, 8, 6, 3) or isinstance(n, tuple) and n[0] == 'b' or G.degree(n) and all(d['k'] == 1 for *_, d in G.edges(n, data=True)): continue
+        j = pt.nearest(Point(p[i])); q = np.array(shapely.shortest_line(pt.geometries[j], Point(p[i])).coords[0])
+        if np.hypot(*(q - p[i])) < 7: p[i] = q; moved += 1
+    y, _, _ = W.at(p[:, 0], p[:, 1], land_h(*p.T)); print('walk corners moved to the pavement', moved); ok &= np.isfinite(y); ed = [(ix[a], ix[b], d['w'], d['k']) for a, b, d in G.edges(data=True) if ok[ix[a]] and ok[ix[b]]]; print('walk nodes', ok.sum(), 'edges', len(ed), 'parts', len(keep)); return p, np.where(ok, y, 0), ed
 
 def write(LN, sigs, names, W):
     wp, wy, we = walks(W); used = {l['sig'] for l in LN} - {-1}; ls = np.r_[0, np.cumsum([len(l['p']) for l in LN])]; ns = np.r_[0, np.cumsum([len(l['nx']) for l in LN])]; ys = np.r_[0, np.cumsum([len(l['yield']) for l in LN])]; sg = [s for s in sigs if used & set(s['groups'])]

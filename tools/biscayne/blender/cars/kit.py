@@ -33,6 +33,11 @@ def simplify(s, err, nw=.35):
     I = np.concatenate(out); c = f[I]; tri = c.reshape(-1, 3)
     fl = lambda a: a.reshape(-1, a.shape[-1])[c].reshape(-1, 3, a.shape[-1]); g = lambda a: a[tri[:, 0] // 3]
     return clean(dict(P=fl(s['P']), N=fl(s['N']), ao=fl(s['ao']), mat=g(s['mat']), col=fl(s['col']), uv=fl(s['uv']), part=g(s['part'])))
+def unite(s, deg=24):
+    """one normal per place where the old ones nearly agree (sources split them by a degree or two, and every split is a seam that simplifying must respect), and no colour or picture: for paint"""
+    P = s['P']; A = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1); _, iv = np.unique(np.round(P.reshape(-1, 3) / .0004).astype(np.int32), axis=0, return_inverse=True); iv = iv.ravel(); N = s['N'].reshape(-1, 3); w = np.repeat(A, 3) + 1e-9; o = np.argsort(iv, kind='stable'); st = np.searchsorted(iv[o], np.arange(iv.max() + 2)); n = np.diff(st); R = np.zeros_like(N); lim = np.cos(np.radians(deg))
+    for j in range(int(min(n.max(), 40))): ok = n[iv] > j; g = o[np.minimum(st[iv] + j, len(o) - 1)]; m = ok & ((N[g] * N).sum(1) > lim); R[m] += N[g[m]] * w[g[m], None]
+    R /= np.maximum(np.linalg.norm(R, axis=1, keepdims=True), 1e-12); return dict(s, N=R.reshape(-1, 3, 3).astype(np.float32), col=np.full_like(s['col'], .5), uv=np.zeros_like(s['uv']))
 # far levels: things that look alike join, so that their seams may go
 ALIKE = {'dark': 'gloss', 'plastic': 'gloss', 'carbon': 'gloss', 'grille': 'gloss', 'under': 'gloss', 'mirror': 'satin', 'chrome': 'satin', 'reflector': 'satin', 'drl': 'low', 'rubber': 'gloss', 'leather': 'gloss', 'suede': 'gloss', 'stitch': 'gloss', 'cloth': 'gloss', 'clear': 'glass', 'brake': 'tail', 'redglass': 'tail'}
 def alike(s): r = dict(s); m = s['mat'].copy(); [m.__setitem__(s['mat'] == M[a], M[b]) for a, b in ALIKE.items()]; r['mat'] = m; return r
@@ -112,10 +117,10 @@ class Shade:
 def shaded(s, sh, reach=.8):
     """works out the shade at every corner of the full model, before anything is simplified"""
     f, iv = weld(s); a = sh.at(s['P'].reshape(-1, 3)[f], s['N'].reshape(-1, 3)[f], reach); return dict(s, ao=a[iv].reshape(-1, 3, 1).astype(np.float32))
-def straight(s, lim=.82):
+def straight(s, lim=.82, paint=.55):
     """after simplifying, a big face may hang on a corner of a rolled edge and take its odd normal: those corners get the area-weighted normal of the faces around them"""
     P, N = s['P'], s['N'].copy(); c = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); A = np.linalg.norm(c, axis=1); f = c / np.maximum(A, 1e-12)[:, None]; _, iv = np.unique(np.round(P.reshape(-1, 3) / .0008).astype(np.int32), axis=0, return_inverse=True); iv = iv.ravel(); n = len(iv); face = np.repeat(np.arange(len(P)), 3); o = np.argsort(iv, kind='stable'); st = np.searchsorted(iv[o], np.arange(iv.max() + 2))
-    bad = np.flatnonzero(((N * f[:, None]).sum(2).ravel() < lim) & (A[face] > 1e-9)); R = N.reshape(-1, 3)
+    bad = np.flatnonzero(((N * f[:, None]).sum(2).ravel() < np.where(np.isin(s['mat'][face], [M['paint'], M['paint2']]), paint, lim)) & (A[face] > 1e-9)); R = N.reshape(-1, 3)
     for i in bad: g = face[o[st[iv[i]]:st[iv[i] + 1]]]; me = f[face[i]]; g = g[(f[g] @ me) > .75]; v = (f[g] * A[g, None]).sum(0); R[i] = v / max(np.linalg.norm(v), 1e-12) if len(g) else me
     return dict(s, N=R.reshape(-1, 3, 3))
 def fill(s, box, longest=.9, mat='paint'):

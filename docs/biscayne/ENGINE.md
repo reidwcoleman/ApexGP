@@ -42,8 +42,18 @@ Mirrors, occlusion and bounce are worked out from this frame and used by the mat
 
 ## What costs what (M1, 1600x900, high, measured with `BB.bench` and `BB.eng.costs()`)
 Empty stage 4.2 ms altogether (processor 0.6). Shading everything on the screen once about 5-6 ms: sun shadows 2-3, mirrors 1.5, screen light 1.5, contact 1, lamps .5. Three draws cost about 7 microseconds of processor per object **per pass** (picture, each shadow map, reflections): merge and instance. Leaves cost most: every layer of cut-out cards is shaded, so keep them few and tight, set `thinNode` (cheaper light path) and use far LODs early.
-Qualities: low .5 inner size, no mirrors or occlusion; medium .58; high .67; ultra .85. The inner picture shrinks by itself (down to `min`) when frames take over 21 ms, and grows back.
+Qualities (inner size; widest finished picture): low .6, 1280 dots, no mirrors, occlusion or contact shadows, 8 lamps a cell; medium .58, 1600; high .67, 1920; ultra .85, 2560. The inner picture shrinks by itself (down to `min`) when frames take over 21 ms, and grows back.
 
 ## For tests
 `BB.eng.screen.show.value = 1..6` movement, joined frames, occlusion, bounce, mirrors, normals+gloss (0 = picture). `BB.eng.screen.photo = {focus: 6, stop: 1.8}` depth of field. `BB.eng.costs()` ms of each part. `?gpu` then `BB.eng.timings()`. `?cut=sun,contact,screen,mirror,lamps` leaves light out. `?dyn=0` fixed inner size. `?salt=7` first-visit (cold) shader time. `BB.eng.pending` programs still being built: things appear when theirs is ready, the picture never waits. **While loading, `await (window.BB?.eng ?? eng).warm(objects)`** (also `ctx.sys.engine.warm`) builds them ahead.
 `?only=_engine_test` the engine's yard (street, balls, neon, 300 lamps); `?only=_engine_ground,buildings,props&at=2940,-357,0` real streets on a plain ground.
+
+## Movement, joining, exposure (Dec 25, evening)
+* **Movement of things** (`real.ts`, "(4)"): the engine keeps each object's old place itself; a thing in several pieces, or one that was out of sight, no longer gets a false movement. Materials with `transparent = true` never write movement (smoke, glass, marks keep that of what is behind them): before, one puff of tyre smoke smeared half the screen.
+* **Movement blur**: the shutter is open `screen.shutter` = 1/260 s whatever the frame rate, at most 1.8 % of the picture height long; 0 on a cut. A camera cut is found by itself (a jump of more than 2.2 m beyond the car's way, or a turn over 25 degrees in a frame) and forgets the old frames.
+* **Joining frames**: what was just uncovered (another surface nearer in the last frame, or a moving thing on a standing one) starts anew, filled only from dots of the same surface. Shade and mirrors for uncovered places are looked up where the screen had the same distance; right behind the player's car always so (`tail` in `light.ts`): its shade travels with it.
+* **Exposure**: the eye may open 4.2 times by day (it used to stop at 2, so shaded streets stayed murky). `screen.local` lifts dark parts and holds bright ones by a wide average of the picture (.30 day, .14 night). The film draws very bright colours in before the curve: brake lamps stay red, sodium amber.
+* **Haze round lamps**: real values for clear air (nearly nothing), eight times that in full rain. Far lamps are points.
+* **Rain**: streaks at least a dot wide, crowns on the ground (`c.ground.at`), a few soft drops on the camera's glass (`screen.wetLens`, none in the driver's seat or with a free camera).
+* **Tests**: `BB.tick(n, dt)` draws n frames of exactly dt seconds and stands still, `BB.pause(false)` goes on: frames that follow each other can be compared whatever the load. `BB.eng.screen.exposure(BB.ctx.renderer)`. `?cut=uncover`.
+* **WebGL**: works in the whole game without people (their system needs WebGPU); the first start takes about a minute of shader building.

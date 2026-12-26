@@ -24,7 +24,7 @@ export type ClipName =
   // together
   | 'talk' | 'talk2' | 'talk_excited' | 'listen' | 'listen2' | 'laugh' | 'shrug' | 'point' | 'angry'
   // doing something
-  | 'phone_text' | 'phone_call' | 'film' | 'photo' | 'wave' | 'wave2' | 'drink' | 'cheer' | 'cheer2' | 'clap' | 'dance' | 'dance2' | 'dance3' | 'work' | 'carry'
+  | 'phone_text' | 'phone_call' | 'film' | 'photo' | 'wave' | 'wave2' | 'drink' | 'cheer' | 'cheer2' | 'clap' | 'dance' | 'dance2' | 'dance3' | 'work' | 'carry' | 'hold_cup'
   // sitting (the seat is SEAT m above the feet, see below) and lying
   | 'sit' | 'sit2' | 'sit_talk' | 'sit_wait' | 'sit_table' | 'sit_drive' | 'lounge' | 'lie_back' | 'lie_front' | 'sit_towel'
   // fright
@@ -45,7 +45,7 @@ export interface PersonView {
   /** play a clip; fade in seconds. layer 'upper' leaves the legs to move(). A clip that does not loop ends by itself and gives way to what was before. play(null, .3, { layer: 'upper' }) stops a layer */
   play(clip: ClipName | null, fade?: number, o?: { loop?: boolean; layer?: Layer }): void;
   /** turn head and eyes (and a little of the back) to a world point; null = straight ahead. Beyond what a neck can do they give up by themselves */ look(x: number | null, y?: number, z?: number): void;
-  /** something in the right hand; 'phone' alone changes no pose: play('phone_text' | 'film' | 'phone_call', .3, { layer: 'upper' }) */ hold(what: Held | null): void;
+  /** something in the right hand: the arm holds it by itself (a cup upright before the chest, a bag at a straight arm), whatever the rest of the body does; 'phone' alone changes no pose: play('phone_text' | 'film' | 'phone_call', .3, { layer: 'upper' }) */ hold(what: Held | null): void;
   /** mouth moves as in talk, 0..1 */ talk(k: number): void;
   /** hit: thrown with this speed (m/s), falls, lies, gets up again after a while. No gore */ knock(vx: number, vy: number, vz: number): void;
   remove(): void;
