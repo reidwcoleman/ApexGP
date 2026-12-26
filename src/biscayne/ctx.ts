@@ -19,6 +19,7 @@ export interface Movers { all: Set<Mover>; near(x: number, z: number, r: number)
 export interface Lamps { add(l: { x: number; y: number; z: number; r: number; g: number; b: number; power: number; reach: number; /** 0..1 on: read each frame */ on?: () => number; night?: boolean; /** [x,y,z,cos half angle] makes it a spot */ dir?: [number, number, number, number]; /** false = no glow in the air round it (what drives: the glows are set anew only now and then, and hung behind the car as a ball of haze) */ air?: boolean }): { x: number; y: number; z: number; dir?: [number, number, number, number]; remove(): void } }
 export interface Env {
   /** hours 0..24 */ hour: number; /** 0 dry .. 1 pouring */ rain: number; /** 0 dry .. 1 soaked ground (follows rain, dries slowly) */ wet: number; /** 0 day .. 1 night (lamps, windows, neon) */ night: number; /** 0 clear .. 1 overcast */ cloud: number; wind: [number, number];
+  /** 0 none .. 1 a thunderstorm at its height (dark cloud base, lightning, gusts) */ storm: number; /** 0 clear air .. 1 thick sea fog */ fog: number; /** 0..1 how hard it blows at this moment, on top of `wind` (comes and goes in seconds) */ gust: number; /** 0..1 light of a lightning stroke in this frame */ flash: number;
   /** toward the sun (or the moon at night) */ sun: THREE.Vector3;
 }
 /** the same as TSL uniforms, for materials: import { U } from './uniforms' */
