@@ -1628,6 +1628,15 @@ Spectators carry a second pose and a head weight; `props.ts` moves them and turn
 `feel.mjs` measures lean, dive, ride and turn-in against typical real figures: check it after changing springs. `hitch.mjs` finds real stutters even when the Mac is busy (best of several runs, frame by frame). `cost.mjs` compares what a frame costs in two builds, turn about (this Mac is often busy, so fps alone misleads).
 Credits in `public/trailbrake-credits.html` must stay.
 
+## Biscayne (`biscayne.html`, `src/biscayne`)
+A supercar in the real Miami, at true scale: South Beach, the causeways and islands, Downtown, Brickell, Wynwood, Little Havana. Three.js r186 with WebGPU and TSL only (no WebGL version: `play/gate.ts` says so
+politely, and guesses the quality from the graphics chip until the player picks one). Start with `docs/biscayne/DESIGN.md`; each part has its own page beside it (ENGINE, GEO, GROUND, BUILDINGS, PROPS, PEOPLE, PLAY).
+
+The map is made from OpenStreetMap, NAIP photographs and the USGS elevation model by `tools/biscayne/geo` and `ground`; buildings, crowds and traffic grow from those tables in the browser (`build/`, `life/`). Models: Blender
+(`tools/biscayne/blender`), people `tools/biscayne/people`. Big sources live in `assets-src/biscayne` (not in git). Dev server: `npx vite -c tools/biscayne/dev.config.mjs` (port 5391).
+Look with `node tools/biscayne/view.mjs "drive=1&auto=1&hour=17.6&place=ocean_drive_10" out.jpg '[["1",6000]]'`; check with `drive_test.mjs`, `play_test.mjs`, `title_test.mjs`, `perf.mjs`; wrap anything heavy in `tools/biscayne/heavy.sh gpu|blender|cpu`.
+The build packs the small files (`tools/biscayne/packs.mjs`). Credits in `public/biscayne-credits.html` and `docs/biscayne/credits` must stay: the map is ODbL, the cars are CC BY, the people MIT.
+
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic driving game in nine places (`places.ts`, the Places menu, `?at=<id>`): six real circuits (Spa, Monza, Zandvoort, Silverstone,

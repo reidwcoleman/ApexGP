@@ -4,13 +4,14 @@ import { ROOT } from './bx';
 import { done, openPacks } from './packs';
 import { makeGround, makeLamps, makeMovers, makeSolids } from './shared';
 import { makeEngine, rendererOptions } from './engine';
+import { gate, watch } from './play/gate';
 /** Starts the parts, runs the frame. `?only=ground,buildings` starts just those; a part that fails is reported and left out, the rest go on. */
 const PARTS: [string, () => Promise<any>][] = Object.entries(import.meta.glob('./sys/*.ts')).map(([f, go]) => [f.replace(/.*\/(\w+)\.ts/, '$1'), go as any]);
 const ORDER = ['ground', 'water', 'buildings', 'props', 'cars', 'people', 'traffic', 'crowd', 'player', 'audio', 'hud'];
-await openPacks();
-/** what the player chose last time (play/save.ts) */ const kept = (() => { try { return JSON.parse(localStorage.getItem('biscayne.v1') ?? '{}').settings?.quality; } catch { return ''; } })();
 const q = new URLSearchParams(location.search), canvas = document.getElementById('gl') as HTMLCanvasElement;
-const quality = ((q.get('q') || kept) as Quality) || 'high', renderer = new THREE.WebGPURenderer({ canvas, antialias: false, powerPreference: 'high-performance', trackTimestamp: q.has('gpu'), ...(await rendererOptions(q)) }); await renderer.init();
+/** what the player chose, or what suits this machine; without WebGPU the page says so and stays there (play/gate.ts) */ const able = await gate(q); if (!able) await new Promise(() => {});
+await openPacks();
+const quality = able as Quality, renderer = new THREE.WebGPURenderer({ canvas, antialias: false, powerPreference: 'high-performance', trackTimestamp: q.has('gpu'), ...(await rendererOptions(q)) }); await renderer.init();
 const camera = new THREE.PerspectiveCamera(58, 1, .12, 9000), scene = new THREE.Scene(), bus = new Map<string, ((d: any) => void)[]>(), prog: Record<string, number> = {};
 const nums = (k: string) => q.get(k)?.split(',').map(Number), at = nums('at') ?? [0, 0, 0], movers = makeMovers();
 const ctx: Ctx = { renderer, scene, camera, quality, q, env: { hour: Number(q.get('hour') ?? 17.6), rain: Number(q.get('rain') ?? 0), wet: Number(q.get('wet') ?? q.get('rain') ?? 0), night: 0, cloud: Number(q.get('cloud') ?? .25), wind: [2.4, -1.1], sun: new THREE.Vector3(0, 1, 0) }, ground: makeGround(), solids: makeSolids(), movers, lamps: makeLamps(), focus: { x: at[0], y: 2, z: at[1], vx: 0, vz: 0, yaw: at[2] || 0 }, sys: {},
@@ -29,7 +30,7 @@ for (const [i, [n]] of want.entries()) { const wait = NEEDS[n] ?? want.slice(0, 
 await Promise.all(up.values()); for (const [n] of want) if (order[n]) live.push(order[n]);
 let last = performance.now(), t = 0, frames = 0; const ms: number[] = []; let paused = false;
 const step = (dt: number) => { t += dt; movers.turn(); for (const s of live) if (s.update) { try { s.update(dt, t); } catch (e) { failed[s.name] = String((e as Error)?.stack ?? e).slice(0, 600); console.error(`[${s.name}] stopped:`, e); live.splice(live.indexOf(s), 1); break; } } if (ctx.sys.freeCam) hold(ctx.sys.freeCam); };
-renderer.setAnimationLoop((now: number) => { const real = Math.min(.1, Math.max(.001, (now - last) / 1000)); ms.push(now - last); if (ms.length > 240) ms.shift(); last = now; if (paused) return; const a = performance.now(); step(real * (ctx.sys.timeScale ?? 1)); eng.frame(real, t); cpu = cpu * .95 + (performance.now() - a) * .05; if (++frames === 3) void drawn().then(() => { document.body.dataset.ready = '1'; }); });
+renderer.setAnimationLoop((now: number) => { const real = Math.min(.1, Math.max(.001, (now - last) / 1000)); ms.push(now - last); if (ms.length > 240) ms.shift(); last = now; if (paused) return; const a = performance.now(); step(real * (ctx.sys.timeScale ?? 1)); eng.frame(real, t); cpu = cpu * .95 + (performance.now() - a) * .05; if (++frames === 3) void drawn().then(() => { document.body.dataset.ready = '1'; watch(quality, q, () => (window as any).BB.stats().fps, () => !eng.tier || eng.scale <= eng.tier.min + .02, () => ctx.sys.player?.screen === 'title'); }); });
 /** ready = really on the screen: the graphics chip builds its programs behind our back, for seconds the first time */
 const drawn = async () => { const d = (renderer.backend as any).device; if (d) { await d.queue.onSubmittedWorkDone(); while (eng.pending > 0) await new Promise((r) => setTimeout(r, 50)); const n = frames; while (frames < n + 24) await new Promise((r) => setTimeout(r, 30)); await d.queue.onSubmittedWorkDone(); } };
  let cpu = 0;

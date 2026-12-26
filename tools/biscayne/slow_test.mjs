@@ -1,0 +1,5 @@
+// a machine that cannot keep up: every frame is held for 60 ms; the title must step the quality down by itself, and stop at low
+import { chromium } from 'playwright-core'; import { CHROME } from '../chrome.mjs';
+const b=await chromium.launch({executablePath:CHROME,headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--enable-unsafe-webgpu','--use-angle=metal','--mute-audio']}),p=await b.newPage({viewport:{width:1280,height:720}}); let n=0; p.on('load',()=>n++); p.on('pageerror',e=>console.log('ERR',String(e)));
+await p.addInitScript("const r=requestAnimationFrame.bind(window);window.requestAnimationFrame=f=>r(t=>{const a=performance.now();while(performance.now()-a<55);f(t)})");
+await p.goto('http://localhost:5391/biscayne.html'); const t0=Date.now(); let was=''; while(Date.now()-t0<110000){ const s=await p.evaluate(()=>[localStorage['biscayne.auto'],window.BB?.ctx.quality,!!document.body?.dataset.ready,window.BB?.stats().fps].join(' ')).catch(()=>'(reloading)'); const k=s.split(' ').slice(0,3).join(' '); if(k!==was) console.log(Math.round((Date.now()-t0)/1000)+'s',s,'loads',n); was=k; await p.waitForTimeout(700); } await b.close();
