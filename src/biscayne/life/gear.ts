@@ -9,7 +9,7 @@ const { attribute, vec3, vec4, float, Fn, sin, cos, select, mix, positionPreviou
 export type GearKind = 'labrador' | 'terrier' | 'scooter' | 'board' | 'umbrella';
 export interface Gear { /** turn = the angle of the wheels, or where the dog is in its stride (rad); swing = how far the legs go, 0..1 */ set(x: number, y: number, z: number, yaw: number, turn?: number, swing?: number, lean?: number): void; remove(): void; kind: GearKind }
 interface Leash { set(ax: number, ay: number, az: number, bx: number, by: number, bz: number): void; remove(): void }
-const CAP = 40, W = 16; interface One { d: Float32Array; first: boolean }
+const CAP = 64, W = 16; interface One { d: Float32Array; first: boolean }
 const LEASH = 14;
 export class GearBox {
   private sorts = new Map<string, { near: THREE.Mesh; far: THREE.Mesh | null; list: One[] }>(); private leash!: { mesh: THREE.Mesh; list: Float32Array[] }; private group = new THREE.Group();

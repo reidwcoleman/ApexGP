@@ -4,7 +4,7 @@
 export type Place = 'beach' | 'street' | 'party' | 'business' | 'sport' | 'worker' | 'police';
 /** what a clip is played on: the whole body, or only from the ribs up (a phone in the hand while the legs walk) */
 export type Layer = 'full' | 'upper';
-export type Held = 'phone' | 'cup' | 'bag';
+export type Held = 'phone' | 'cup' | 'bag' | /** (the arm only: life/folk.ts draws the umbrella itself, in the hand: PersonView.grip) */ 'umbrella';
 
 export interface SpawnOpts {
   /** a body by name (P.bodies); left out: one that suits the place */ body?: string;
@@ -28,7 +28,7 @@ export type ClipName =
   // sitting (the seat is SEAT m above the feet, see below) and lying
   | 'sit' | 'sit2' | 'sit_talk' | 'sit_wait' | 'sit_table' | 'sit_drive' | 'lounge' | 'lie_back' | 'lie_front' | 'sit_towel'
   // fright
-  | 'cower' | 'panic' | /** beside somebody who lies there */ 'kneel';
+  | 'cower' | 'panic' | /** beside somebody who lies there */ 'kneel' | /** both hands before the mouth */ 'mouth' | /** both hands in the hair */ 'hands_head' | /** sits on the ground and holds what hurts: his left knee, left forearm, left brow */ 'hurt_leg' | 'hurt_arm' | 'hurt_head' | /** the same in a skirt */ 'hurt_low';
 
 export interface ClipInfo { name: ClipName; seconds: number; loop: boolean; /** m/s at its own pace, 0 on the spot */ speed: number }
 
@@ -46,6 +46,7 @@ export interface PersonView {
   play(clip: ClipName | null, fade?: number, o?: { loop?: boolean; layer?: Layer }): void;
   /** turn head and eyes (and a little of the back) to a world point; null = straight ahead. Beyond what a neck can do they give up by themselves */ look(x: number | null, y?: number, z?: number): void;
   /** something in the right hand: the arm holds it by itself (a cup upright before the chest, a bag at a straight arm), whatever the rest of the body does; 'phone' alone changes no pose: play('phone_text' | 'film' | 'phone_call', .3, { layer: 'upper' }) */ hold(what: Held | null): void;
+  /** where the right fist is that holds the umbrella (world); false = that hand is busy or on the ground, nothing can be held */ grip(out: { x: number; y: number; z: number }): boolean;
   /** mouth moves as in talk, 0..1 */ talk(k: number): void;
   /** hit: thrown with this speed (m/s), falls, lies, gets up again after a while. No gore */ knock(vx: number, vy: number, vz: number): void;
   /** throws himself out of the way: head and arms first, this fast (m/s); lies a moment, gets up by himself (state 'down', 'rising', 'up' as after a knock) */ dive(vx: number, vy: number, vz: number): void;

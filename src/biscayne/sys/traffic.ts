@@ -1,5 +1,5 @@
 import type * as THREE from 'three/webgpu';
-import type { Ctx, Mover, System } from '../ctx';
+import { KIND, type Ctx, type Mover, type System } from '../ctx';
 import { LIGHT, SPECS, type CarsApi, type FleetHandle, type FleetType } from '../cars/api';
 import { Car, Traffic, type Actor } from '../life/drive';
 import { shareOf } from '../cars/crush';
@@ -38,6 +38,7 @@ const sys: System & Record<string, any> = {
     T = new Traffic(life.net, {
       get hour() { return c.env.hour; }, get night() { return c.env.night; }, get rain() { return c.env.rain; }, focus: c.focus, player: null, people: [], hidden: (x, y, z) => life.hidden(x, y, z, 360), seen: (x, y, z) => { const e = c.camera.matrixWorld.elements, dx = x - e[12], dy = y - e[13], dz = z - e[14], d = Math.hypot(dx, dy, dz) || 1; return d < 20 || -(dx * e[8] + dy * e[9] + dz * e[10]) / d > .25; }, zone: (x, z) => life.zones.at(x, z),
       pick: (r, zone, x, z) => { const q = r * 7919 % 1, t = fleet()?.pick(r, false, zone) ?? 'sedan', /* (more fast and open cars where they are shown off) */ w = /ocean|south_beach|brickell|star|bayfront/.test(zone) && q < .07 && !/bus|van|truck|police|taxi/.test(t) ? (q < .045 ? 'coupe' : q < .055 ? 'muscle' : 'convertible') : t; return x === undefined ? w : fleet()?.vary(w, x, z!, r, false, zone) ?? w; }, spec: (t: FleetType) => SPECS[t], walls: (x, z, r, w, p) => c.solids.near(x, z, r, w, (a, b, d, e, f, g) => p(a, b, d, e, f, g)), ground: G,
+      open(x, y, z, r) { const g = c.ground.at(x, z, y + .3); if (!g || !(g.kind === KIND.asphalt || g.kind === KIND.bridge || g.kind === KIND.parking || g.kind === KIND.curb) || Math.abs(g.y - y) > .4) return false; let ok = true; c.solids.near(x, z, r, (x0, z0, x1, z1, y0, y1) => { if (y1 < y + .3 || y0 > y + 1.6) return; const dx = x1 - x0, dz = z1 - z0, k = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x0 + dx * k - x, z0 + dz * k - z) < r) ok = false; }, (px, pz, pr, y0, y1) => { if (y1 > y + .3 && y0 < y + 1.6 && Math.hypot(px - x, pz - z) < pr + r) ok = false; }); if (ok) for (const m of c.movers.near(x, z, r + 3)) if (m.kind === 'car' && !(m.tag instanceof Car)) { const s = Math.sin(m.yaw), q = Math.cos(m.yaw), dx = x - m.x, dz = z - m.z; if (Math.abs(dx * s + dz * q) < m.hl + r && Math.abs(dx * q - dz * s) < m.hw + r) { ok = false; break; } } return ok; },
       say(what, k, d) {
         if (what === 'new') { const F = fleet(); if (F) handles.set(k, F.add(k.type, { seed: k.seed, at: [k.x, k.z] })); }
         else if (what === 'gone') { handles.get(k)?.remove(); handles.delete(k); const m = movers.get(k); if (m) { c.movers.all.delete(m); movers.delete(k); } if (k.out) c.emit('driver_in', { car: k.id }); }

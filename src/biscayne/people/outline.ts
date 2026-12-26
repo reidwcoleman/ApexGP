@@ -8,7 +8,6 @@ function lines(s: { kind?: string; id?: string; length: number; height: number }
   if (/scooter|motorbike/.test(id)) return [L, .7, L - .3, .95, 0, 1.05, -L, .8];
   if (/bus|boxtruck/.test(id)) return [L, h * .7, L - .12, h * .97, L - .4, h, -L, h];
   if (/van$/.test(id) && h > 2.1) return [L, .95, L - .25, 1.15, L - .75, 1.4, L - 1.3, h - .1, L - 1.8, h, -L, h];
-  if (id === 'minivan') return [L, .7, L - .2, .95, L - .85, 1.12, L - 1.9, h - .06, L - 2.4, h, -L, h - .2];
   if (h > 1.65) return id === 'pickup' ? [L, .8, L - .2, 1.05, L - 1.35, 1.18, L - 2.05, h - .05, L - 3.1, h, L - 3.35, 1.2, -L, 1.2] : [L, .74, L - .2, .98, L - 1.3, 1.12, L - 2.05, h - .06, L - 2.6, h, -L + .3, h - .08, -L, h * .6];
   return [L, .52, L - .2, .70, L - 1.3, .92, L - 2.15, h - .03, L - 2.7, h, -L + 1.35, h - .08, -L + .75, .98, -L, .9];
 }

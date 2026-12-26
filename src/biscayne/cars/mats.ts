@@ -76,7 +76,7 @@ export function solid(s: SolidIn) {
     }
     if (!s.cheap) If(is('reflector').and(P.z.lessThan(0)), () => { col.mulAssign(vec3(.42, .30, .30)); }); // smoked bowls behind red lamps
     If(is('left', 'right'), () => { col.assign(select(P.z.lessThan(0), vec3(.2, .004, .003), col)); });
-    if (s.broken) If(s.broken.greaterThan(.5).and(is('low', 'high', 'drl', 'reflector', 'tail', 'brake', 'left', 'right', 'reverse', 'lens')), () => { const b = splinters(face2(P, N)); col.assign(mix(col.mul(.45), vec3(.008), b.x)); ro.assign(mix(ro.add(.15), float(.8), b.x)); me.mulAssign(b.x.oneMinus()); nr.assign(bend(N, b.zw.mul(.5).mul(b.x.oneMinus()))); oc.mulAssign(b.x.mul(.6).oneMinus()); });
+    if (s.broken) If(s.broken.greaterThan(.5).and(is('low', 'high', 'drl', 'reflector', 'tail', 'brake', 'left', 'right', 'reverse', 'lens')), () => { /* a smashed lamp: the housing gapes dark, the bowl hangs crooked in it and is scratched dull, a shard or two of it is still bright */ const b = splinters(face2(P, N).mul(.8).add(.31)), dull = is('low', 'high', 'reflector').select(float(.42), float(.22)); col.assign(mix(col.mul(dull), vec3(.007), b.x)); ro.assign(mix(max(ro, .22), float(.7), b.x)); me.mulAssign(b.x.oneMinus()); nr.assign(bend(N, vec2(.22, -.30).add(b.zw.mul(.25)).mul(b.x.oneMinus()))); oc.mulAssign(b.x.mul(.6).oneMinus()); });
     if (s.plate) If(is('plate'), () => { col.assign(s.plate!(s.uv)); });
     if (s.tex) If(is('tex', 'texpaint'), () => { const t = s.tex!(s.uv, s.col.r); col.assign(t.rgb); ro.assign(t.a); });
     if (s.mirror) If(is('mirror'), () => { const m = seen; em.assign(m.rgb.mul(m.a)); col.mulAssign(m.a.oneMinus().mul(.98).add(.02)); me.mulAssign(m.a.oneMinus()); });

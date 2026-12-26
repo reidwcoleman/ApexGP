@@ -18,7 +18,7 @@ export class Knock {
     const spin = v * give / Math.max(.5, hy) * (light ? .8 : .55); b.wx = -vz / v * spin; b.wz = vx / v * spin; b.wx *= -1; b.wz *= -1; if (!light) { b.vx *= .8; b.vz *= .8; }
     this.bodies.push(b); this.byRow.set(k.name + r, b); for (const h of this.P.lampsOf.get(k)?.get(r) ?? []) h.remove(); if (k.model.meta.lamps) R[o + 11] = 0;
     if (k.name === 'hydrant') { this.jets.push({ x: R[o], y: R[o + 1], z: R[o + 2], t: 0 }); if (this.jets.length > 3) this.jets.shift(); }
-    this.c.emit('prop_down', { type: k.name, x: R[o], y: R[o + 1], z: R[o + 2], mass, v, vx, vz, by: by?.id, kind: by?.kind }); this.c.emit('scare', { x: R[o], z: R[o + 2], r: 14, why: 'crash' });
+    /* a laid table is one row here: struck, it flies apart into table and chairs (cars/pieces.ts), and the row itself is not drawn any more */ const set = k.name === 'cafe' && k.model.lods[0] ? { geo: k.model.lods[0].geo, row: R.slice(o, o + 12) } : undefined; if (set) R[o + 3] = 0; this.c.emit('prop_down', { type: k.name, x: R[o], y: R[o + 1], z: R[o + 2], mass, v, vx, vz, by: by?.id, kind: by?.kind, set }); this.c.emit('scare', { x: R[o], z: R[o + 2], r: 14, why: 'crash' });
   }
   update(dt: number) {
     this.sway(dt); const c = this.c, F = c.focus; for (const j of this.jets) j.t += dt; this.jets = this.jets.filter((j) => j.t < 90);

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Ctx } from '../ctx';
 import { KIND } from '../ctx';
-import { loadBx } from '../bx';
+import { loadBx, ROOT } from '../bx';
 import { LAYER } from '../gfx/shadows';
 import { loadKit, sharpen, WRAP, type Kit } from '../ground/kit';
 import { decalMat, farMat, hardMat, paintMat, roadMat, softMat } from '../ground/mats';
@@ -61,6 +61,7 @@ export default { name: 'ground',
   async init(c: Ctx) {
     s.c = c; c.camera.layers.enable(LAYER.main); /* (the plain engine does not do it) */ s.group = new THREE.Group(); s.group.name = 'ground'; c.scene.add(s.group); let n = 0; const tick = () => c.progress('ground', Math.min(.8, ++n / 32)); state = new THREE.DataTexture(new Uint8Array(64 * 64), 64, 64, THREE.RedFormat); state.minFilter = state.magFilter = THREE.NearestFilter; state.needsUpdate = true;
     for (let i = 0; i < 2; i++) { const w = new Worker(new URL('../ground/worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { const f = wait.get(e.data.id); wait.delete(e.data.id); if (e.data.error) console.error('[ground worker]', e.data.error); f?.(e.data.out ?? null); }; w.onerror = (e) => console.error('[ground worker]', e.message); w.postMessage({ base: document.baseURI }); workers.push(w); }
+    void fetch(ROOT + 'geo/map.json').then((r) => r.json()).then((m) => (m.places as { x: number; z: number }[]).map((p) => [p.x, p.z])).catch(() => []).then((starts) => workers.forEach((w) => w.postMessage({ starts })));
     const kit = s.kit = await loadKit(tick); sharpen(kit, c.renderer); for (const [ix, iz] of kit.tiles) have.add(`${ix}_${iz}`); s.mats = { road: roadMat(kit), hard: hardMat(kit), soft: softMat(kit), paint: paintMat(kit), decals: decalMat(kit), shade: new THREE.MeshStandardNodeMaterial() }; for (const t of [kit.mapA, kit.mapB]) (c.renderer as any).initTexture(t);
     s.skids = new Skids(c, kit, s.group); await far(kit); const solid = await ask<{ walls: Float32Array; posts: Float32Array }>('walls'); if (solid) { c.solids.addWalls('geo', solid.walls); c.solids.addPosts('geo', solid.posts); }
     // the first streets stand before the game begins

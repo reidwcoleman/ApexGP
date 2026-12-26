@@ -26,7 +26,7 @@ export const WRAP = 4;
 export async function loadKit(tick: () => void) {
   const pic = async (f: string, srgb: boolean) => { const t = new THREE.Texture(await bitmap(f) as any); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.needsUpdate = true; tick(); return t; };
   const [[sC, sN], [dC, dN], aerial, map] = await Promise.all([pair('s', 'n', 12, 1024, 8, tick), pair('d', 'dn', 12, 512, 8, tick), pic('../geo/aerial_0.webp', true), fetch(ROOT + 'geo/map.json').then((r) => r.json()), loadShore()]);
-  const S = MAP * WRAP, mapA = new THREE.DataTexture(new Uint16Array(S * S * 2).fill(0), S, S, THREE.RGFormat, THREE.HalfFloatType), mapB = new THREE.DataTexture(new Uint8Array(S * S * 4), S, S); for (const t of [mapA, mapB]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; }
+  const S = MAP * WRAP, mapA = new THREE.DataTexture(new Uint16Array(S * S * 2).fill(0), S, S, THREE.RGFormat, THREE.HalfFloatType), mapB = new THREE.DataTexture(new Uint8Array(S * S * 4), S, S); for (const t of [mapA, mapB]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.userData.once = true; t.needsUpdate = true; }
   /** the rectangle (x0, z0, x1, z1) in which the maps are loaded */ const mapAt = uniform(new THREE.Vector4(0, 0, 0, 0));
   return { sC, sN, dC, dN, aerial, noise: noiseTex(), mapA, mapB, mapAt, bounds: map.bounds as number[], tiles: map.tiles as [number, number][] };
 }

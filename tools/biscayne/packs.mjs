@@ -2,7 +2,7 @@
  *  By hand: node tools/biscayne/packs.mjs <folder with biscayne's files>   (changes that folder: only ever a copy) */
 import fs from 'node:fs'; import path from 'node:path'; import { createHash } from 'node:crypto';
 /** the cars that stand in the streets at the start; must be the same as FIRST in src/biscayne/cars/fleet.ts */
-export const FIRST_CARS = 'sedan cuv compact cuv2 crossover electric pickup taxi classic59 scooter'.split(' ');
+export const FIRST_CARS = 'sedan cuv compact cuv2 cuv3 saloon crossover electric pickup taxi classic59 scooter'.split(' ');
 /** [name, needed before the first frame, which files]; the first rule that fits takes the file. What fits none stays a file of its own (workers and <img> fetch those) */
 const RULES = [
   ['map', true, /^(geo\/(map\.json|water\.json|net\.binz|things\.binz|buildings\.binz|skyvis\.webp|aerial_0\.webp)|life\/gear\.binz)$/],
