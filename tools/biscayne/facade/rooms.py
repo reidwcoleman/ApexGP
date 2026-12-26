@@ -2,7 +2,7 @@
 The camera stands as far in front of the opening as the room is deep, so the back wall covers the middle half of the picture: the shader relies on that."""
 import bpy, math, random, sys
 from mathutils import Vector
-OUT = '/Users/reidcoleman/ApexGP-miami/assets-src/biscayne/buildings/rooms/'
+import os; OUT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'assets-src/biscayne/buildings/rooms')) + '/'
 want = [int(a) for a in sys.argv[sys.argv.index('--') + 1:]] if '--' in sys.argv else list(range(16))
 M = {}
 def mat(c, r=.6, m=0, e=0, noise=0, scale=8):
