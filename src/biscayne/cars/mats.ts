@@ -13,6 +13,7 @@ const LOOK: Record<string, [number, number, number, number, number]> = {
   low: [.62, .64, .68, .1, .92], high: [.62, .64, .68, .1, .92], drl: [.62, .64, .68, .25, .2], brake: [.16, .002, .002, .14, 0], tail: [.16, .002, .002, .14, 0], left: [.45, .16, .02, .2, 0], right: [.45, .16, .02, .2, 0], reverse: [.6, .6, .62, .2, 0], plate: [.8, .8, .8, .4, 0], grille: [.012, .012, .013, .45, 0], screen: [.004, .004, .005, .08, 0], sirenR: [.3, .004, .004, .12, 0], sirenB: [.006, .02, .32, .12, 0], skin: [.42, .2, .13, .5, 0], mirror: [.9, .92, .94, .02, 1], redglass: [.2, .003, .003, .08, 0], amber: [.5, .12, .008, .1, 0], under: [.012, .012, .012, .85, 0], glow: [.02, .02, .02, .4, 0], stitch: [.35, .05, .03, .8, 0], lens: [.6, .62, .66, .05, .3], decal: [.6, .6, .6, .4, 0],
 };
 const tab = MATS.map((m) => { const l = LOOK[m] ?? [.05, .05, .05, .6, 0]; return new THREE.Vector4(l[0], l[1], l[2], l[3]); });
+/** colour, roughness, metal of a plain material by its number (for parts that come off, pieces.ts) */ export const LOOKS_OF = (id: number): [number, number, number, number, number] => LOOK[MATS[id]] ?? [.05, .05, .05, .6, 0];
 const LOOKS = uniformArray(tab as any, 'vec4') as any, METAL = MATS.map((m) => LOOK[m]?.[4] ?? 0), METALS = uniformArray(METAL as any, 'float') as any;
 
 /** a vertex place that has not moved within the car since the last frame (the velocity buffer must be told) */
@@ -34,7 +35,8 @@ export const rainDrops = Fn(([uv, steep, amount]: any) => {
   return out;
 });
 /** road dust: more near the ground, in clouds. 0..1 */
-export const dustAt = (P: any, N: any, dirt: any) => { const n = texture(D(), face2(P, N).mul(.55)).b; return saturate(smoothstep(.75, .05, P.y).mul(.8).add(N.y.max(0).mul(.35)).add(n.sub(.5).mul(.9))).mul(dirt); };
+export const dustAt = (P: any, N: any, dirt: any) => { const n = texture(D(), face2(P, N).mul(.55)).b, low = smoothstep(.70, .06, P.y); return saturate(low.mul(low).mul(.95).add(N.y.max(0).mul(.16)).add(n.sub(.5).mul(low.mul(.7).add(.16)))).mul(dirt); };
+/** colour of road film: ground stone and rubber, hardly brown */ export const FILM = vec3(.155, .143, .125);
 
 export interface SolidIn { id: any; ao: any; /** place in the car, metres */ P: any; /** unit normal in the car's frame */ N: any; col: any; uv: any; /** car frame -> view */ toView: (n: any) => any; /** rgb glow of a lamp material */ glow: (id: any) => any; dirt: any; /** wheel frame: place from the hub (x across), and [tyre radius, rim radius, half width] */ hub?: { P: any; dim: any; /** normal in the wheel's own frame, if N is not */ N?: any; on?: any }; caliper?: any; rim?: any; trim?: any; heat?: any; plate?: (uv: any) => any; tex?: (uv: any, page: any) => any; screen?: (uv: any) => any; /** what a mirror shows here: rgb light, a = 1 when there is a picture */ mirror?: (P: any) => any; /** cheap = far or many: no fine relief */ cheap?: boolean; /** 1 = a lamp here is smashed */ broken?: any }
 /** colour, roughness, metal, normal (car frame), glow and shade for everything that is neither paint nor glass */
@@ -54,7 +56,7 @@ export function solid(s: SolidIn) {
         ro.assign(mix(.62, .86, tread)); const du = texture(D(), vec2(a.mul(3), r.mul(4))).b; col.assign(mix(col, vec3(.09, .08, .068), s.dirt.mul(.5).add(.035).mul(du)));
       });
       If(is('disc'), () => { // cast iron or carbon-ceramic: rings from the pads, drilled holes
-        const n = fract(sin(floor(r.mul(2600)).mul(12.9898)).mul(43758.5453)); ro.assign(mix(.22, .42, n)); col.mulAssign(mix(.72, 1.05, n)); const f = saturate(abs(HN.x).mul(4).sub(3)), rr = r.div(R.y); if (!s.cheap) { const k = floor(rr.mul(9)), w = float(26), q = a.mul(w).add(k.mul(.37)), c = vec2(fract(q).sub(.5).mul(r).mul(6.283).div(w), fract(rr.mul(9)).sub(.5).mul(R.y).div(9)), hole = smoothstep(.0052, .0044, length(c)).mul(step(.52, rr)).mul(step(rr, .93)).mul(f); col.mulAssign(hole.mul(.95).oneMinus()); me.mulAssign(hole.oneMinus()); } if (s.heat) em.addAssign(mix(vec3(1, .03, .002), vec3(1, .17, .02), s.heat).mul(s.heat.mul(s.heat).mul(mix(float(1.2), float(2.2), U.night))).mul(f).mul(smoothstep(.45, .7, rr)));
+        const n = fract(sin(floor(r.mul(2600)).mul(12.9898)).mul(43758.5453)); if (!s.cheap) nr.assign(normalize(N.add(vec3(0, H.y, H.z).div(r).mul(n.sub(.5).mul(.55))))); /* (the rings throw light sideways: spokes of light across the disc) */ ro.assign(mix(.24, .40, n)); col.mulAssign(mix(.72, 1.05, n)); const f = saturate(abs(HN.x).mul(4).sub(3)), rr = r.div(R.y); if (!s.cheap) { const k = floor(rr.mul(9)), w = float(26), q = a.mul(w).add(k.mul(.37)), c = vec2(fract(q).sub(.5).mul(r).mul(6.283).div(w), fract(rr.mul(9)).sub(.5).mul(R.y).div(9)), hole = smoothstep(.0052, .0044, length(c)).mul(step(.52, rr)).mul(step(rr, .93)).mul(f); col.mulAssign(hole.mul(.95).oneMinus()); me.mulAssign(hole.oneMinus()); } if (s.heat) em.addAssign(mix(vec3(1, .03, .002), vec3(1, .17, .02), s.heat).mul(s.heat.mul(s.heat).mul(mix(float(1.2), float(2.2), U.night))).mul(f).mul(smoothstep(.45, .7, rr)));
       });
       If(is('rim'), () => { if (s.rim) { col.assign(s.rim.rgb); ro.assign(s.rim.w); me.assign(1); } const du = texture(D(), H.yz.mul(2.2)).b; const bd = saturate(du.add(s.dirt).sub(.55)).mul(.5).add(smoothstep(.2, .02, abs(HN.x)).mul(.12)); col.assign(mix(col, vec3(.05, .045, .04), bd)); ro.assign(mix(ro, .75, bd)); me.mulAssign(bd.oneMinus()); });
     }
@@ -62,16 +64,17 @@ export function solid(s: SolidIn) {
     If(is('carbon'), () => { // 2 x 2 twill under clear resin: warp and weft lean different ways and take the light in turn
       const uv = face2(P, N).mul(1000 / 2.2), c = floor(uv), k = c.x.add(c.y).mul(.25), warp = step(.5, fract(k)), f = fract(uv).sub(.5), t = select(warp.greaterThan(.5), vec2(f.x.mul(.9), 0), vec2(0, f.y.mul(.9))); const fine = saturate(float(1.25).sub(fwidth(uv.x).add(fwidth(uv.y)).mul(.8))); nr.assign(bend(N, t.mul(.55).mul(fine))); col.mulAssign(mix(1, mix(.55, 1.7, warp), fine)); ro.assign(.34); me.assign(.5); coat.assign(1);
     });
-    if (s.cheap) If(is('low', 'reflector'), () => { // a lamp of a street car is one flat face in the model: behind its glass sits a bowl of small mirrors, each looking elsewhere, darker toward its rim
-      const uv = face2(P, N).mul(vec2(34, 26)), c = fract(uv).sub(.5), fine = saturate(float(1.5).sub(fwidth(uv.x).add(fwidth(uv.y)).mul(1.6))), t = hash2(floor(uv)); nr.assign(bend(N, c.mul(1.5).add(t.xy.sub(.5).mul(.7)).mul(fine.mul(.8).add(.12)))); col.mulAssign(t.z.mul(.5).add(.38)); ro.assign(mix(float(.32), float(.16), fine)); col.mulAssign(smoothstep(.5, .42, max(abs(c.x), abs(c.y))).mul(.6).mul(fine).add(fine.oneMinus().mul(.6)).add(.4)); });
+    if (s.cheap) If(is('low', 'reflector'), () => { // a lamp of a street car is one flat face in the model: behind its glass stands a bowl of upright flutes, darker toward the edge of each
+      const q = P.x.mul(62).add(P.z.mul(50)), c = fract(q).sub(.5), fine = saturate(float(1.5).sub(fwidth(q).mul(1.5))), t = hash2(vec2(floor(q), 4)); nr.assign(bend(N, vec2(c.mul(1.1).add(t.x.sub(.5).mul(.25)), t.y.sub(.5).mul(.22)).mul(fine.mul(.8).add(.1)))); col.mulAssign(t.z.mul(.22).add(.62)); ro.assign(mix(float(.30), float(.17), fine)); col.mulAssign(mix(float(.8), smoothstep(.5, .34, abs(c)).mul(.4).add(.6), fine)); });
     if (!s.cheap) {
       If(is('leather', 'plastic', 'stitch'), () => { const g = texture(D(), face2(P, N).mul(select(id.equal(M.leather), float(11), float(16)))), k = near.mul(select(id.equal(M.leather), float(.9), float(.45))); nr.assign(bend(N, g.rg.sub(.502).mul(k))); ro.addAssign(g.b.sub(.5).mul(.05)); if (s.trim) col.assign(select(id.equal(M.leather), s.trim, col)); });
       If(is('suede', 'cloth'), () => { const g = texture(D(), face2(P, N).mul(9)); col.mulAssign(g.a.mul(.5).add(.7)); });
       If(is('grille'), () => { // a honeycomb cut into black
         const uv = face2(P, N).mul(90), q = vec2(uv.x, uv.y.mul(1.1547)), r0 = q.add(vec2(fract(floor(q.y).mul(.5)), 0)), c = fract(r0).sub(.5), e = max(abs(c.x), abs(c.x).mul(.5).add(abs(c.y).mul(.866))), web = smoothstep(.36, .42, e); const fine = saturate(float(1.4).sub(fwidth(uv.x).add(fwidth(uv.y)).mul(1.2))); col.mulAssign(mix(float(.7), web.mul(1.6), fine)); oc.mulAssign(mix(float(.6), web.mul(.85).add(.15), fine)); });
-      If(is('reflector', 'low', 'high', 'lens'), () => { const uv = face2(P, N).mul(140), c = fract(uv).sub(.5); nr.assign(bend(N, c.mul(near).mul(.35))); });
-      If(is('brake', 'tail', 'left', 'right', 'redglass', 'reverse'), () => { const uv = face2(P, N).mul(260), c = fract(uv).sub(.5); nr.assign(bend(N, c.mul(near).mul(.22))); });
+      If(is('reflector', 'low', 'high', 'lens'), () => { const uv = face2(P, N).mul(210), c = fract(uv).sub(.5), fine = saturate(float(1.4).sub(fwidth(uv.x).add(fwidth(uv.y)).mul(1.1))); nr.assign(bend(N, c.mul(fine).mul(.30))); ro.assign(mix(ro.add(.10), ro, fine)); });
+      If(is('brake', 'tail', 'left', 'right', 'redglass', 'amber', 'reverse'), () => { const uv = face2(P, N).mul(260), c = fract(uv).sub(.5); nr.assign(bend(N, c.mul(near).mul(.22))); /* inside a lens the light is lost toward its rim */ col.mulAssign(mix(float(.75), smoothstep(.5, .1, max(c.x.abs(), c.y.abs())).mul(.5).add(.5), near)); });
     }
+    if (!s.cheap) If(is('reflector').and(P.z.lessThan(0)), () => { col.mulAssign(vec3(.42, .30, .30)); }); // smoked bowls behind red lamps
     If(is('left', 'right'), () => { col.assign(select(P.z.lessThan(0), vec3(.2, .004, .003), col)); });
     if (s.broken) If(s.broken.greaterThan(.5).and(is('low', 'high', 'drl', 'reflector', 'tail', 'brake', 'left', 'right', 'reverse', 'lens')), () => { const b = splinters(face2(P, N)); col.assign(mix(col.mul(.45), vec3(.008), b.x)); ro.assign(mix(ro.add(.15), float(.8), b.x)); me.mulAssign(b.x.oneMinus()); nr.assign(bend(N, b.zw.mul(.5).mul(b.x.oneMinus()))); oc.mulAssign(b.x.mul(.6).oneMinus()); });
     if (s.plate) If(is('plate'), () => { col.assign(s.plate!(s.uv)); });
@@ -79,7 +82,7 @@ export function solid(s: SolidIn) {
     if (s.mirror) If(is('mirror'), () => { const m = seen; em.assign(m.rgb.mul(m.a)); col.mulAssign(m.a.oneMinus().mul(.98).add(.02)); me.mulAssign(m.a.oneMinus()); });
     if (s.screen) If(is('screen'), () => { em.assign(s.screen!(s.uv)); });
     // rain and dust lie on everything outside
-    const d = dustAt(P, N, s.dirt).mul(select(is('tyre', 'leather', 'suede', 'screen', 'skin', 'cloth'), float(0), float(.7))); col.assign(mix(col, vec3(.17, .145, .115), d)); ro.assign(mix(ro, .85, d)); me.mulAssign(d.oneMinus()); coat.mulAssign(d.oneMinus());
+    const d = dustAt(P, N, s.dirt).mul(select(is('tyre', 'leather', 'suede', 'screen', 'skin', 'cloth'), float(0), float(.7))); col.assign(mix(col, FILM, d)); ro.assign(mix(ro, .85, d)); me.mulAssign(d.oneMinus()); coat.mulAssign(d.oneMinus());
     return vec4(col, 1);
   })();
   return { color: body, rough: ro, metal: me, normal: s.toView(nr), glow: em, ao: oc, coat };

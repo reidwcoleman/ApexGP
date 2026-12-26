@@ -33,10 +33,11 @@ export class Rigid implements Box {
   }
   private push2(px: number, pz: number, nx: number, nz: number, J: number) { this.vx += nx * J / this.mass; this.vz += nz * J / this.mass; this.w += ((pz - this.z) * nx - (px - this.x) * nz) * J / this.inertia; }
   /** something that does not move stands in the way: n points away from it */
-  private block(px: number, pz: number, nx: number, nz: number, deep: number, onWall?: (x: number, z: number, nx: number, nz: number, v: number) => void) { this.x += nx * deep * .8; this.z += nz * deep * .8; const v = this.at(px, pz, nx, nz); if (v < 0) { const J = -v * 1.18 / this.ease(px, pz, nx, nz); this.push2(px, pz, nx, nz, J); const u = this.at(px, pz, -nz, nx), F = Math.max(-J * .35, Math.min(J * .35, -u / this.ease(px, pz, -nz, nx))); this.push2(px, pz, -nz, nx, F); if (v < -1.5) onWall?.(px, pz, nx, nz, -v); } }
+  private block(px: number, pz: number, nx: number, nz: number, deep: number, onWall?: (x: number, z: number, nx: number, nz: number, v: number) => void) { this.x += nx * deep * .8; this.z += nz * deep * .8; const v = this.at(px, pz, nx, nz); if (v < 0) { const J = -v * (v < -4 ? 1.05 : 1.14) / this.ease(px, pz, nx, nz); this.push2(px, pz, nx, nz, J); const u = this.at(px, pz, -nz, nx), F = Math.max(-J * .42, Math.min(J * .42, -u / this.ease(px, pz, -nz, nx))); this.push2(px, pz, -nz, nx, F); if (v < -1.5) onWall?.(px, pz, nx, nz, -v); } }
 }
 /** two cars run into each other: both are pushed. Returns the speed of the blow (0 = they were parting) */
 export function clash(a: Rigid, b: Rigid, k: Contact): number {
   const ta = b.mass / (a.mass + b.mass); a.x -= k.nx * k.depth * ta * .8; a.z -= k.nz * k.depth * ta * .8; b.x += k.nx * k.depth * (1 - ta) * .8; b.z += k.nz * k.depth * (1 - ta) * .8;
-  const v = a.at(k.x, k.z, k.nx, k.nz) - b.at(k.x, k.z, k.nx, k.nz); if (v <= 0) return 0; const J = v * 1.15 / (a.ease(k.x, k.z, k.nx, k.nz) + b.ease(k.x, k.z, k.nx, k.nz)); a.push(k.x, k.z, k.nx, k.nz, -J); b.push(k.x, k.z, k.nx, k.nz, J); return v;
+  const v = a.at(k.x, k.z, k.nx, k.nz) - b.at(k.x, k.z, k.nx, k.nz); if (v <= 0) return 0; const J = v * (v > 4 ? 1.05 : 1.12) / (a.ease(k.x, k.z, k.nx, k.nz) + b.ease(k.x, k.z, k.nx, k.nz)); a.push(k.x, k.z, k.nx, k.nz, -J); b.push(k.x, k.z, k.nx, k.nz, J);
+  /* bent into each other they grind along */ const tx = -k.nz, tz = k.nx, u = a.at(k.x, k.z, tx, tz) - b.at(k.x, k.z, tx, tz), F = Math.max(-J * .4, Math.min(J * .4, u / (a.ease(k.x, k.z, tx, tz) + b.ease(k.x, k.z, tx, tz)))); a.push(k.x, k.z, tx, tz, -F); b.push(k.x, k.z, tx, tz, F); return v;
 }

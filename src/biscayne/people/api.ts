@@ -49,6 +49,11 @@ export interface PersonView {
   /** mouth moves as in talk, 0..1 */ talk(k: number): void;
   /** hit: thrown with this speed (m/s), falls, lies, gets up again after a while. No gore */ knock(vx: number, vy: number, vz: number): void;
   /** throws himself out of the way: head and arms first, this fast (m/s); lies a moment, gets up by himself (state 'down', 'rising', 'up' as after a knock) */ dive(vx: number, vy: number, vz: number): void;
+  /** struck by a car (which goes on pushing by itself) */ struck(vx: number, vy: number, vz: number): void;
+  /** dead: stays where he comes to rest (state 'down' for good) */ kill(): void; readonly dead: boolean;
+  /** seconds he sits there and holds the place before he limps away */ sore: number; /** 1.. 0: drags a leg */ limp: number;
+  /** blood soaks through round this place, k 0..1 */ wound(where: 'head' | 'brow' | 'chest' | 'back' | 'hip' | 'thigh' | 'shin' | 'arm', k: number, side?: number): void;
+  /** the lowest of his wounds in the world now; null = none */ source(out: { x: number; y: number; z: number; w: number }): { x: number; y: number; z: number; /** which of them */ w: number } | null;
   remove(): void;
 }
 

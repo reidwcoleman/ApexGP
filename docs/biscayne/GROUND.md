@@ -26,3 +26,9 @@
 * A webp with alpha 0 loses its colours: `water.webp` is written with alpha >= 3 and `exact=True`, else the bay is made of streaks.
 * Water costs per dot: anisotropy of the wave picture is 2, waves finer than a dot are not looked up but counted as roughness, the sea bed deeper than 26 cm is not drawn. Beach from above: 5.8 ms -> 3.8 ms, channel 5.1 -> 3.3 (of which the engine's light is about 2.5).
 * `blades: 1` in a `Look` (grass): wet it gets darker, never glossy, and holds no puddles.
+## Streets that are used (Dec 26)
+* **Road** (`roadMat`): every lane is laid in strips of its own tone (`strip`), trenches cut for pipes are long patches with a rim of tar (`cut`, `cutRim`: one 19 m cell in four per lane, none where turning lanes cross). A trench must differ in tone from the road, or only its rim shows and it looks like a drawn frame.
+* **`leaves(T, much)`** lays fallen leaves and scraps of paper on road, pavement and grass within 19 m: thick in the gutter and against the kerb, few on the lanes. One cell lookup a dot.
+* **Pavement**: slabs differ more, one in thirty was poured anew, black algae where it stays damp, spills, dirt along the joints. **Grass**: clumps of weeds; `props/lawn.ts` darkens its blades with the same noise.
+* No new looks at pictures except one in the grass. Asking `T.noise` twice for the same thing costs twice: take a channel of one that is there.
+* **Dec 26, noon**: no asphalt patch (decal 5) within 8 m of a place where the car is put down (`starts` in `worker.ts`, from `geo/map.json`). Patches are paler, with ragged edges and a tar rim that comes and goes. Paint wears thin (a share of the dots goes, the joined frames make a film of it) and more along the wheel tracks; it used to be cut at one height of the noise, which gave black holes.

@@ -23,6 +23,7 @@ export class Hurt {
   heat = 0;
   private block = 0;
   private cooked = false;
+  /** it does not drive any more */ dead = false;
   /** the way each wheel points off straight (rad, + right) */ toe = [0, 0, 0, 0];
   /** share of its grip each wheel still has */ grip = [1, 1, 1, 1];
   drag = 1;
@@ -32,7 +33,7 @@ export class Hurt {
   }
   /** share of the engine that is left */
   get power() {
-    return this.on ? (1 - 0.38 * this.block * this.share) * (this.cooked ? 0.55 : 1 - 0.15 * sm(0.8, 1, this.heat)) : 1;
+    return this.dead ? 0 : this.on ? (1 - 0.38 * this.block * this.share) * (this.cooked ? 0.55 : 1 - 0.15 * sm(0.8, 1, this.heat)) : 1;
   }
   /** how fast it can still be driven, against a whole one */
   get pace() {
@@ -40,7 +41,7 @@ export class Hurt {
   }
   /** 0 whole .. 1 finished, for the little drawing: front, rear, left, right */
   get state() {
-    return [clamp(this.worn[0] / 0.42, 0, 1), clamp(this.worn[1] / 0.42, 0, 1), clamp(this.worn[2] / 0.22, 0, 1), clamp(this.worn[3] / 0.22, 0, 1)];
+    return [clamp(this.worn[0] / 0.85, 0, 1), clamp(this.worn[1] / 0.85, 0, 1), clamp(this.worn[2] / 0.34, 0, 1), clamp(this.worn[3] / 0.34, 0, 1)];
   }
   /** struck at (x, z) (x left, z forward), pushed along (nx, nz), v m/s straight in, D m deep. `at` is where the wheels are, `eng` 1 when the engine sits behind the driver. Says in words what has gone */
   take(x: number, z: number, nx: number, nz: number, v: number, what: string, D: number, off: number[], at: { x: number; z: number }[], eng: number): string[] {
@@ -65,14 +66,18 @@ export class Hurt {
         }
       }
     const w = this.worn;
-    if (w[0] > 0.17) {
-      const l = sm(0.15, 0.48, w[0]) * (hard > 0.4 ? 1 : 0.4);
+    if (w[0] > 0.3) {
+      const l = sm(0.26, 0.8, w[0]) * (hard > 0.4 ? 1 : 0.4);
       if (l > 0.1 && this.leak <= 0.1) say.push('Radiator leaking');
       this.leak = Math.max(this.leak, l);
     }
-    const b = sm(0.2, 0.56, w[eng]);
+    const b = sm(0.34, 0.9, w[eng]);
     if (b > 0.15 && this.block <= 0.15) say.push('Engine damaged');
     this.block = Math.max(this.block, b);
+    if (this.on && !this.dead && this.share > 0.5 && (w[0] > 0.86 || w[1] > 0.88)) {
+      this.dead = true;
+      say.push('Wrecked: press R');
+    }
     this.sum();
     return say;
   }
@@ -107,7 +112,7 @@ export class Hurt {
     this.worn.fill(0);
     this.lost.fill(0);
     this.leak = this.heat = this.block = 0;
-    this.cooked = false;
+    this.cooked = this.dead = false;
     this.sum();
   }
 }

@@ -4,23 +4,28 @@ import type { Ctx, System } from '../ctx';
 import { LIGHT, PAINTS, SPECS, type CarOpts, type CarView, type CarsApi, type HeroId } from '../cars/api';
 import { loadHero, makeHero } from '../cars/hero';
 import { Many } from '../cars/fleet';
+import { UnderMany } from '../cars/under';
 import { detailTile } from '../cars/detail';
-import { settle } from '../cars/debris';
+import { street } from '../cars/wreck';
+import { ready, settle } from '../cars/debris';
+import { parts, tumble, warm, type Piece } from '../cars/pieces';
+import { burst, crashFx, gouge, smoulder, start } from '../fx/crash';
 import { afterwards, pause } from '../packs';
 const { Fn, vec3, positionWorld, mix, smoothstep, abs, float, texture } = TSL as any;
 /** All vehicles. `ctx.sys.cars.make('fulgor', { paint: 'giallo' })`, `ctx.sys.cars.fleet.add('sedan')`: see cars/api.ts.
  *  Turntable: ?only=cars&car=fulgor&paint=giallo[&turn=1][&lights=2][&fleet=1] */
-let c: Ctx; const live = new Set<any>(), heroes: HeroId[] = ['fulgor', 'marea', 'brisa'], there = new Set<HeroId>();
+let c: Ctx, shades: UnderMany | null = null; const look = new THREE.Vector3(), live = new Set<any>(), heroes: HeroId[] = ['fulgor', 'marea', 'brisa'], there = new Set<HeroId>();
 /** the player's own car is loaded first, the other two when the drive has begun or the garage asks */
 const have = async (h: HeroId, aside = false) => { if (!there.has(h)) await loadHero(h, aside); there.add(h); };
 const mine = (q: URLSearchParams): HeroId[] => { let kept = ''; try { kept = JSON.parse(localStorage.getItem('biscayne.v1') ?? '{}').car; } catch { /* (nothing kept) */ } const w = q.get('car'); return q.get('only') || w === 'all' || w?.includes(',') ? heroes : [heroes.find((h) => h === w) ?? heroes.find((h) => h === kept) ?? 'fulgor']; };
 const sys: System & CarsApi & Record<string, any> = {
   name: 'cars', SPECS, PAINTS, LIGHT, heroes, fleet: null as any, /** can `make` be asked for it yet? */ ready: (id: HeroId) => there.has(id), /** loads what is missing of the player's cars */ have: (id?: HeroId) => Promise.all((id ? [id] : heroes).map((h) => have(h))),
   make(id: HeroId, o: CarOpts = {}): CarView { const v = makeHero(c, id, o); live.add(v); const r = v.remove; v.remove = () => { live.delete(v); r(); }; return v; },
-  async init(ctx) { c = ctx; const q = ctx.q; let k = 0; const many = sys.fleet = new Many(ctx), just = q.get('fleet')?.split(','); const now = mine(q); for (const h of heroes) if (!now.includes(h)) afterwards(() => pause(400).then(() => have(h, true))); await Promise.all([...now.map(async (h) => { await have(h); c.progress('cars', ++k / 6); }), q.get('fleet') === '0' ? null : many.load((f) => c.progress('cars', .5 + f / 2), just && just[0] !== '1' ? just : undefined)]); if (q.get('only') === 'cars' || q.has('car')) turntable(q); },
-  update(dt) { let rear = false; for (const v of live) { v.frame(dt); rear ||= !!v.rear && v.group.visible; } (sys.fleet as Many).rear = rear; settle(dt); if (sys.turn) sys.turn(dt); if (sys.drive) sys.drive(dt); (sys.fleet as Many).update(); },
-  stats() { return { cars: live.size, fleet: sys.fleet.count, shown: (sys.fleet as Many).shown }; },
+  async init(ctx) { c = ctx; start(c); ready(c); street(c); const w = warm(); c.scene.add(w); setTimeout(() => w.removeFromParent(), 20000); const q = ctx.q; let k = 0; const many = sys.fleet = new Many(ctx), just = q.get('fleet')?.split(','); const now = mine(q); for (const h of heroes) if (!now.includes(h)) afterwards(() => pause(400).then(() => have(h, true))); await Promise.all([...now.map(async (h) => { await have(h); c.progress('cars', ++k / 6); }), q.get('fleet') === '0' ? null : many.load((f) => c.progress('cars', .5 + f / 2), just && just[0] !== '1' ? just : undefined)]); if (q.get('only') === 'cars' || q.has('car')) turntable(q); },
+  update(dt) { let rear = false; for (const v of live) { v.frame(dt); rear ||= !!v.rear && v.group.visible; } (sys.fleet as Many).rear = rear; settle(dt); tumble(dt, rub); smoulder(dt); if (sys.turn) sys.turn(dt); if (sys.drive) sys.drive(dt); (sys.fleet as Many).update(); c.camera.getWorldDirection(look); (shades ??= new UnderMany(sys.fleet as Many, c.scene)).update(c.camera.position, look); },
+  stats() { return { cars: live.size, fleet: sys.fleet.count, shown: (sys.fleet as Many).shown, parts: parts.list.length, stains: crashFx.stains, harmed: crashFx.sources }; },
 };
+/** a torn-off part drags over the road: sparks, a scratch behind it */ let rubT = 0; const rub = (p: Piece, x: number, y: number, z: number, v: number) => { const t = performance.now(); if (t - rubT < 45) return; rubT = t; const a = p.on ? 1 : Math.hypot(p.vx, p.vz) || 1, F = c.focus, dx = p.on ? Math.sin(F.yaw) : p.vx / a, dz = p.on ? Math.cos(F.yaw) : p.vz / a; c.sys.player?.fx?.sparks(x, y + .02, z, 0, 0, dx * v * .5, dz * v * .5, 2); gouge(x, y, z, dx, dz, Math.min(.9, v * .05), .06, .35); }; void burst;
 /** a floor and one car, for looking */
 function turntable(q: URLSearchParams) {
   const m = new THREE.MeshStandardNodeMaterial(); m.colorNode = Fn(() => { const p = positionWorld.xz, n = texture(detailTile(), p.mul(.23)).b, f = texture(detailTile(), p.mul(1.9)).a, l = smoothstep(.06, .05, abs(p.x.sub(2.6))); return mix(vec3(.052).add(n.mul(.03)).add(f.mul(.035)), vec3(.62), l.mul(n.mul(.4).add(.6))); })() as any; m.roughnessNode = float(.88); const g = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), m); g.receiveShadow = true; c.scene.add(g);

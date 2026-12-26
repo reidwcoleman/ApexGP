@@ -9,10 +9,11 @@ import { Knock } from '../props/knock';
 import { makeJets } from '../props/jet';
 import { Wires } from '../props/wires';
 import { Lawn } from '../props/lawn';
+import { Birds, Drift } from '../props/small';
 import { testYard } from '../props/testyard';
 /** Everything that stands about in the city: palms, trees, gardens, street furniture, the beach, boats. See docs in tools/biscayne/blender/props/README.md
  *  ctx.sys.props: `.placer.put(model, x, y, z, yaw, size, [r, g, b, own])` stands one more thing up (call `.scatter.build()` after), `.knock.fell(key, i, vx, vz, null)`, events prop_down {type, x, y, z, mass, v, by} and prop_bump */
-/** ?thin=1: palm leaflets as narrow as they are (for comparing) */ const thin = new URLSearchParams(location.search).has('thin'); let S: Scatter, P: Placer, K: Knock, G: Lawn | null = null, F: FarField | null = null, W: Wires | null = null, c: Ctx, jets: (k: Knock) => void, clock = 0;
+/** ?thin=1: palm leaflets as narrow as they are (for comparing) */ const thin = new URLSearchParams(location.search).has('thin'); let D: Drift | null = null, B: Birds | null = null; let S: Scatter, P: Placer, K: Knock, G: Lawn | null = null, F: FarField | null = null, W: Wires | null = null, c: Ctx, jets: (k: Knock) => void, clock = 0;
 const json = (f: string) => fetch(ROOT + f).then((r) => (r.ok && /json/.test(r.headers.get('content-type') ?? '') ? r.json() : null)).catch(() => null);
 export default { name: 'props',
   async init(ctx: Ctx) { c = ctx; let left = 14; const total = left, tick = <A>(p: Promise<A>) => p.then((v) => (c.progress('props', 1 - --left / total), v));
@@ -22,10 +23,10 @@ export default { name: 'props',
     const plant = { soft: plantMaterial(leaf, leafN, bark, barkN), solid: plantMaterial(leaf, leafN, bark, barkN, true) }, hard = { soft: hardMaterial(tex, texN, signs, ads, names.tex), solid: hardMaterial(tex, texN, signs, ads, names.tex, true) }, models: Record<string, Model> = { ...plants, ...hards };
     S = new Scatter(c); P = new Placer(c, S, models, { plant, hard }, map, names.id); K = new Knock(c, S, P); jets = makeJets(S.group);
     const tables: Record<string, Table> = things ? { ...(things.a as any) } : testYard(); for (const [k, v] of Object.entries(extra?.a ?? {})) { const o = tables[k]; if (o) { const j = new Float32Array(o.length + v.length); j.set(o); j.set(v as any, o.length); tables[k] = j; } else tables[k] = v as any; }
-    if (c.quality !== 'low') G = new Lawn(c, S.group);
+    if (c.quality !== 'low') { G = new Lawn(c, S.group); if (!yard) { D = new Drift(c, S.group, c.quality === 'medium' ? 90 : 170); B = new Birds(c, S.group); } }
     P.all(tables); const trees = S.kinds.filter((k) => k.model.H), list = Object.keys(cells ?? {}), reach = (n: string) => P.kinds.get(n)?.opts.far.at(-1) ?? 100; if (trees.length && list.length) F = new FarField(trees, new Map(list.map((n, i) => [n, i])), farMaterial(far, farN, list.map((n) => [...cells[n], reach(n), models[n]?.H ?? 8])), Math.min(...list.map(reach)), c, S.group); if (tables.wire?.length) W = new Wires(c, S.group, tables.wire); },
-  update(dt: number, t: number) { frameNo.value = (frameNo.value + 1) % 64; clockWas.value = clockNow.value; clockNow.value = t; carAt.value.set(c.focus.x, c.focus.y + .7, c.focus.z); dotWide.value = thin ? 0 : 2 * Math.tan(c.camera.fov * Math.PI / 360) / (c.sys.engine?.size?.[1] ?? innerHeight); K.update(dt); jets(K); this.lights(t); S.update(); F?.update(); G?.update(); W?.update(); },
+  update(dt: number, t: number) { frameNo.value = (frameNo.value + 1) % 64; clockWas.value = clockNow.value; clockNow.value = t; carAt.value.set(c.focus.x, c.focus.y + .7, c.focus.z); dotWide.value = thin ? 0 : 2 * Math.tan(c.camera.fov * Math.PI / 360) / (c.sys.engine?.size?.[1] ?? innerHeight); K.update(dt); jets(K); this.lights(t); S.update(); F?.update(); G?.update(); W?.update(); D?.update(dt); B?.update(dt); },
   /** traffic signals: asked from the traffic part a few times a second, a plain clock until it is there */
   lights(t: number) { if (t - clock < .12) return; clock = t; const tr = c.sys.traffic, code: any = { red: 0, yellow: 1, green: 2 }; for (const s of P.signals) { let v: number; const st = tr?.signal?.(s.group); if (st) v = code[st] ?? 0; else { const p = (t + (s.group % 2) * 15) % 30; v = p < 12 ? 2 : p < 15 ? 1 : 0; } if (s.ped) v = v === 0 ? 1 : v === 1 ? 0 : 0; if (v !== s.last) { s.last = v; s.kind.rows[s.row * ROW + 11] = v; S.touch(s.kind); } } },
-  stats() { return { draws: S.drawn, tris: Math.round(S.tris), uploads: S.uploads, ms: +S.cost.toFixed(2), kinds: S.kinds.length, things: S.kinds.reduce((a, k) => a + k.n, 0), down: K.bodies.length, grass: G?.count ?? 0, far: F?.count ?? 0 }; },
-  get scatter() { return S; }, get placer() { return P; }, get knock() { return K; } };
+  stats() { return { draws: S.drawn, tris: Math.round(S.tris), uploads: S.uploads, ms: +S.cost.toFixed(2), kinds: S.kinds.length, things: S.kinds.reduce((a, k) => a + k.n, 0), down: K.bodies.length, grass: G?.count ?? 0, leaves: D?.flying ?? 0, birds: B?.shown ?? 0, far: F?.count ?? 0 }; },
+  get scatter() { return S; }, get placer() { return P; }, get knock() { return K; }, get birds() { return B; }, get drift() { return D; } };

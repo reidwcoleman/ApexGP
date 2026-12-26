@@ -1,6 +1,8 @@
+import type * as THREE from 'three/webgpu';
 import type { Ctx, Mover, System } from '../ctx';
 import { LIGHT, SPECS, type CarsApi, type FleetHandle, type FleetType } from '../cars/api';
 import { Car, Traffic, type Actor } from '../life/drive';
+import { shareOf } from '../cars/crush';
 import { loadLife, type Life } from '../life/data';
 import { GREEN, YELLOW } from '../life/net';
 import { ParkedCars } from '../life/parked';
@@ -23,8 +25,10 @@ const place = (k: Car) => ({ x: k.x + Math.sin(k.yaw) * k.spec.ahead, z: k.z + M
 function lamps(k: Car, dark: boolean): number {
   let b: number = dark ? LIGHT.low : k.seed % 5 < 3 ? LIGHT.drl : 0; if (k.brakeLamp) b |= LIGHT.brake; if (k.hazard) b |= LIGHT.left | LIGHT.right; else if (k.turnSig < 0) b |= LIGHT.left; else if (k.turnSig > 0) b |= LIGHT.right; if (k.siren) b |= LIGHT.siren | LIGHT.low; if (k.flash > 0 && (k.flash * 7 | 0) % 2 === 0) b |= LIGHT.high | LIGHT.low; return b;
 }
+/** who strikes it just now: the share of the blow, his paint */ let from: { own: number; tint?: THREE.Color } | null = null;
+/** the drawn car of a mover: the player's, one of the traffic, a parked one */ const bodyOf = (m: Mover): { paintColor: THREE.Color; scrape(x: number, y: number, z: number, dx: number, dz: number, k: number, tint?: THREE.Color): void; thump?(x: number, y: number, z: number, nx: number, ny: number, nz: number, v: number, whole?: boolean): void } | null => (m.kind === 'player' ? c.sys.player?.view : (m.tag as any)?.h ?? handles.get(m.tag)) ?? null;
 function mover(k: Car): Mover {
-  const m: Mover = { id: ID0 + k.id, kind: 'car', x: k.x, y: k.y, z: k.z, vx: 0, vz: 0, yaw: k.yaw, hl: k.hl, hw: k.hw, mass: k.spec.mass, tag: k, struck(x, z, nx, nz, v, by) { T.strike(k, x, z, nx, nz, v, by.mass); if (v > 1.5) handles.get(k)?.hit(x, k.y + .6, z, nx, 0, nz, v); } }; return m;
+  const m: Mover = { id: ID0 + k.id, kind: 'car', x: k.x, y: k.y, z: k.z, vx: 0, vz: 0, yaw: k.yaw, hl: k.hl, hw: k.hw, mass: k.spec.mass, tag: k, struck(x, z, nx, nz, v, by) { const n = T.count.crash; from = { own: shareOf(k.spec.mass, by.mass), tint: bodyOf(by)?.paintColor }; T.strike(k, x, z, nx, nz, v, by.mass); if (T.count.crash === n && v > 2.5) handles.get(k)?.hit(x, k.y + .6, z, nx, 0, nz, v * from.own, 'car', from.tint); from = null; } }; return m;
 }
 const sys: System & Record<string, any> = {
   name: 'traffic', cars: [] as Car[], clock: 0,
@@ -32,20 +36,20 @@ const sys: System & Record<string, any> = {
     c = ctx; life = await loadLife(c); const fleet = () => (c.sys.cars as CarsApi | undefined)?.fleet, G = (x: number, z: number, near: number) => c.ground.at(x, z, near)?.y ?? near - .4;
     const at = c.q.get('traffic'), N = at !== null ? Number(at) : c.quality === 'low' ? 90 : c.quality === 'medium' ? 120 : 155; if (N === 0) { sys.update = undefined; }
     T = new Traffic(life.net, {
-      get hour() { return c.env.hour; }, get night() { return c.env.night; }, get rain() { return c.env.rain; }, focus: c.focus, player: null, people: [], hidden: (x, y, z) => life.hidden(x, y, z, 360), zone: (x, z) => life.zones.at(x, z),
+      get hour() { return c.env.hour; }, get night() { return c.env.night; }, get rain() { return c.env.rain; }, focus: c.focus, player: null, people: [], hidden: (x, y, z) => life.hidden(x, y, z, 360), seen: (x, y, z) => { const e = c.camera.matrixWorld.elements, dx = x - e[12], dy = y - e[13], dz = z - e[14], d = Math.hypot(dx, dy, dz) || 1; return d < 20 || -(dx * e[8] + dy * e[9] + dz * e[10]) / d > .25; }, zone: (x, z) => life.zones.at(x, z),
       pick: (r, zone, x, z) => { const q = r * 7919 % 1, t = fleet()?.pick(r, false, zone) ?? 'sedan', /* (more fast and open cars where they are shown off) */ w = /ocean|south_beach|brickell|star|bayfront/.test(zone) && q < .07 && !/bus|van|truck|police|taxi/.test(t) ? (q < .045 ? 'coupe' : q < .055 ? 'muscle' : 'convertible') : t; return x === undefined ? w : fleet()?.vary(w, x, z!, r, false, zone) ?? w; }, spec: (t: FleetType) => SPECS[t], walls: (x, z, r, w, p) => c.solids.near(x, z, r, w, (a, b, d, e, f, g) => p(a, b, d, e, f, g)), ground: G,
       say(what, k, d) {
         if (what === 'new') { const F = fleet(); if (F) handles.set(k, F.add(k.type, { seed: k.seed, at: [k.x, k.z] })); }
         else if (what === 'gone') { handles.get(k)?.remove(); handles.delete(k); const m = movers.get(k); if (m) { c.movers.all.delete(m); movers.delete(k); } if (k.out) c.emit('driver_in', { car: k.id }); }
         else if (what === 'horn') c.emit('horn', { x: k.x, y: k.y + 1, z: k.z, by: ID0 + k.id, dur: d, type: k.type });
         else if (what === 'skid') c.emit('skid', { x: k.x, y: k.y, z: k.z, v: k.v });
-        else if (what === 'crash') { if (d.v > 1.2) { handles.get(k)?.hit(d.x, k.y + .6, d.z, d.nx, 0, d.nz, d.v); if (!me || Math.hypot(d.x - me.x, d.z - me.z) > 4) c.emit('crash', { x: d.x, y: k.y + .6, z: d.z, v: d.v, by: ID0 + k.id }); } }
+        else if (what === 'crash') { if (d.v > 1.2) { const h = handles.get(k); h?.hit(d.x, k.y + .6, d.z, d.nx, 0, d.nz, d.v * (from?.own ?? d.own ?? 1), from || d.own ? 'car' : 'wall', from?.tint); if (h && k.rig && h.damage > .42) k.rig.hurt = Math.max(k.rig.hurt, 20); /* (it does not drive on like this) */ if (!me || Math.hypot(d.x - me.x, d.z - me.z) > 4) c.emit('crash', { x: d.x, y: k.y + .6, z: d.z, v: d.v, by: ID0 + k.id }); } }
         else if (what === 'driver_out' || what === 'driver_in') { const h = handles.get(k) as any, s = Math.sin(k.yaw), q = Math.cos(k.yaw), e = k.spec.eye; if (h && 'driver' in h) { if (what === 'driver_out') { k.handle = h.driver; h.driver = -1; } else if (k.handle !== null) h.driver = k.handle; } /* he gets out on his side (the car's left) */ const w = k.hw + .55; c.emit(what, { car: k.id, x: k.x + q * w + s * e[2], y: k.y, z: k.z - s * w + q * e[2], yaw: k.yaw, cx: k.x, cz: k.z, seed: k.seed }); }
       },
     }, life.things.busstop); T.max = N; sys.cars = T.cars; sys.sim = T; sys.net = life.net; parked = sys.parked = new ParkedCars(c, life, T);
     c.on('crash', (e) => { if (me && e.by === me.id && e.v > 3) wild += Math.min(.4, e.v * .03); }); const hoot = (e: any) => { if (e?.by !== undefined || !me) return; T.hoot(me.x, me.z, me.yaw); }; c.on('horn', hoot); c.on('flash', hoot); c.progress('traffic', 1);
   },
-  /** a parked car that drives off keeps its body */ adopt(k: Car, h: FleetHandle) { handles.set(k, h); },
+  bodyOf, /** a parked car that drives off keeps its body */ adopt(k: Car, h: FleetHandle) { handles.set(k, h); },
   /** test: a police car now */ call() { return patrol = T.dispatch(); }, /** the car's driver-side door */ door(k: { x: number; z: number; yaw: number; type: FleetType }) { const sp = SPECS[k.type], s = Math.sin(k.yaw), q = Math.cos(k.yaw), w = sp.width / 2 + .42; return { x: k.x + q * w + s * sp.eye[2], z: k.z - s * w + q * sp.eye[2] }; },
   signal(g: number) { const s = life?.net.light(g, T.t); return s === GREEN ? 'green' : s === YELLOW ? 'yellow' : 'red'; },
   at(x: number, z: number, r: number): Car[] { return T.cars.filter((k) => (k.x - x) ** 2 + (k.z - z) ** 2 < r * r); },

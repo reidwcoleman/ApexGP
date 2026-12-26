@@ -1067,9 +1067,11 @@ export class CarSim {
     this.vx += (nx * j + tx * jt) / m;
     this.vz += (nz * j + tz * jt) / m;
     w[1] += (rn * j + rt * jt) / Iy;
-    const lean = clamp((j / m) * 0.06, 0, 0.5);
-    w[0] += nz * lean;
-    w[2] -= nx * lean;
+    /* struck in front the nose dives, struck in the side the body rolls the way it is pushed */
+    const lean = clamp((j / m) * 0.06, 0, 0.38),
+      ahead = nx * F[0] + nz * F[2],
+      aside = nx * L[0] + nz * L[2];
+    for (let i = 0; i < 3; i++) w[i] += (-L[i] * ahead * 0.55 - F[i] * aside) * lean;
     this.r = dot(w, U);
     this.impact = Math.max(this.impact, Math.min(1, -vn / 12));
     return -vn;

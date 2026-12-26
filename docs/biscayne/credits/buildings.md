@@ -10,3 +10,4 @@
 | Letters in `signs.webp`: Limelight, Federo, Righteous, Josefin Sans, Bebas Neue, Poiret One, Fascinate, Pacifico, Lobster, Bungee, Playfair Display, Alfa Slab One, Kaushan Script, Montserrat, Anton, Oswald, Staatliches, Tilt Neon, Sacramento, Monoton | their authors, through Google Fonts | SIL Open Font License | github.com/google/fonts | drawn into one picture (`tools/biscayne/facade/signs.py`); posters, menus and all names are invented here |
 
 Photographs from Wikimedia Commons were only looked at for reference; none is in the game.
+* `facade/m10.webp` (leaves on walls and shrubs): drawn by our own `tools/biscayne/facade/ivy.py`, no source pictures.

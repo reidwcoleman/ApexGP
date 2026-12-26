@@ -7,3 +7,5 @@
 | Prints on shirts, dresses and shorts (stripes, checks, leaves, flowers, pleats...) | made here | `src/biscayne/people/patterns.ts` | ours | drawn while loading |
 
 The MIT licence of the library asks that its notice travels with copies: "Copyright (c) Microsoft Corporation. MIT License."
+
+Blood, sheet, sounds of blows (Dec 26): made by the program itself, no outside sources.

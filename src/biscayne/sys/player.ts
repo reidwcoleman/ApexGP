@@ -11,6 +11,7 @@ import { Bot } from '../play/bot';
 import { Tiles, loadCity, type City } from '../play/city';
 import { Fun, type Toast } from '../play/fun';
 import { Fx } from '../play/fx';
+import { wallMark } from '../fx/crash';
 import { RoadMarks } from '../play/marks';
 import { Title } from '../play/title';
 import { Garage } from '../play/garage';
@@ -36,12 +37,12 @@ class Player implements System {
     this.me = { id: PLAYER_ID, kind: 'player', x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, hl: this.spec.length / 2, hw: this.spec.width / 2, mass: this.spec.mass, struck: () => {} /* (blows are worked out here, in collide.ts, for both sides) */ }; c.movers.all.add(this.me); this.mount();
     const at = q.get('at')?.split(',').map(Number), p = this.city.places.find((p) => p.id === q.get('place')) ?? this.city.places[0]; if (at && !q.has('place')) { const n = this.city.net.near(at[0], at[1], undefined, at[2], 400); await this.put(n?.x ?? at[0], n?.z ?? at[1], n?.yaw ?? at[2] ?? 0, n?.y); } else await this.put(p.x, p.z, p.yaw, p.y);
     this.autoOn = q.get('auto') === '1'; const straight = q.get('drive') === '1' || this.autoOn || (q.has('only') && !q.has('title')) || q.has('cam'); this.screen = straight ? 'drive' : 'title'; if (straight) { this.fade = 0; this.view?.inside(this.cams.view === 'cockpit'); } else this.title.start();
-    c.on('prop_down', (e: any) => { if (e.by !== PLAYER_ID) return; const v = this.sim.speed || 1; this.sim.tap(-this.sim.vx / v, -this.sim.vz / v, e.x, e.z, Math.min(400, e.mass * .6)); this.view?.hit(e.x, e.y + .5, e.z, -this.sim.vx / v, 0, -this.sim.vz / v, Math.min(9, v * .4)); this.cams.bump(.3); this.keys.rumble(.6, .5, 120); this.fun.crash(e.mass > 60 ? v : 0); this.rides.bump(e.mass > 60 ? v : 0); });
+    c.on('prop_down', (e: any) => { if (e.by !== PLAYER_ID) return; const v = this.sim.speed || 1; this.sim.tap(-this.sim.vx / v, -this.sim.vz / v, e.x, e.z, Math.min(700, e.mass * .85)); this.view?.hit(e.x, e.y + .5, e.z, -this.sim.vx / v, 0, -this.sim.vz / v, v * Math.min(.62, .09 + e.mass * .0022), e.mass > 90 ? 'post' : 'prop'); this.cams.bump(.3); this.keys.rumble(.6, .5, 120); this.fun.crash(e.mass > 60 ? v : 0); this.rides.bump(e.mass > 60 ? v : 0); });
     c.progress('player', 1);
   }
   say(t: Toast) { this.toasts.push(t); }
   /** a new car body for the same place */
-  private mount() { const s = specOf(this.id); void s; this.body = new Body(this.sim, this.c.solids, this.c.movers, this.me, this.spec, (b) => this.bumped(b)); this.sim.after = () => this.body.step(this.dtStep); this.sim.hurt.set(this.settings.damage); this.me.hl = this.spec.length / 2; this.me.hw = this.spec.width / 2; this.me.mass = this.spec.mass; }
+  private mount() { const s = specOf(this.id); void s; this.body = new Body(this.sim, this.c.solids, this.c.movers, this.me, this.spec, (b) => this.bumped(b)); this.body.onRub = (x, z, nx, nz, along, what, by) => this.rubbed(x, z, nx, nz, along, what, by); this.sim.after = () => this.body.step(this.dtStep); this.sim.hurt.set(this.settings.damage); this.me.hl = this.spec.length / 2; this.me.hw = this.spec.width / 2; this.me.mass = this.spec.mass; }
   private dtStep = 1 / 240; /** the last place where all was well */ private sane = [0, 2, 0, 0];
   setCar(id: HeroId, paint?: string, remember = true) {
     const C = this.c.sys.cars; if (this.view && C?.ready && !C.ready(id)) { /* (still on its way: sys/cars.ts loads the other cars after the start) */ this.wish = id; void C.have(id).then(() => { if (this.wish === id) this.setCar(id, paint, remember); }); return; } this.wish = id;
@@ -51,11 +52,11 @@ class Player implements System {
   }
   private surface: any; private wish = '';
   /** no cars part: a box with wheels, so that the rest can be tried */
-  private plain(): CarView { const s = this.spec, g = new THREE.Group(), m = new THREE.MeshStandardNodeMaterial({ color: 0xd24a10, roughness: .4 }), b = new THREE.Mesh(new THREE.BoxGeometry(s.width, .6, s.length), m), t = new THREE.Mesh(new THREE.BoxGeometry(s.width * .7, .45, s.length * .4), m); b.position.set(0, .5, s.ahead); t.position.set(0, .95, s.ahead - .2); b.castShadow = true; g.add(b, t); g.rotation.order = 'YXZ'; this.c.scene.add(g); const st: any = {}; return { id: this.id, spec: s, group: g, state: st, set(o) { Object.assign(st, o); if (o.x !== undefined) { g.position.set(st.x, st.y, st.z); g.rotation.set(st.pitch, st.yaw, st.roll); } }, hit() {}, damage: 0, repair() {}, inside(on) { g.visible = !on; }, eye: (o) => { g.updateMatrixWorld(); return o.set(...s.eye).applyMatrix4(g.matrixWorld); }, repaint() {}, screen() {}, remove() { g.removeFromParent(); } }; }
+  private plain(): CarView { const s = this.spec, g = new THREE.Group(), m = new THREE.MeshStandardNodeMaterial({ color: 0xd24a10, roughness: .4 }), b = new THREE.Mesh(new THREE.BoxGeometry(s.width, .6, s.length), m), t = new THREE.Mesh(new THREE.BoxGeometry(s.width * .7, .45, s.length * .4), m); b.position.set(0, .5, s.ahead); t.position.set(0, .95, s.ahead - .2); b.castShadow = true; g.add(b, t); g.rotation.order = 'YXZ'; this.c.scene.add(g); const st: any = {}; return { id: this.id, spec: s, group: g, state: st, set(o) { Object.assign(st, o); if (o.x !== undefined) { g.position.set(st.x, st.y, st.z); g.rotation.set(st.pitch, st.yaw, st.roll); } }, hit: () => 0, scrape() {}, paintColor: new THREE.Color(), damage: 0, repair() {}, inside(on) { g.visible = !on; }, eye: (o) => { g.updateMatrixWorld(); return o.set(...s.eye).applyMatrix4(g.matrixWorld); }, repaint() {}, screen() {}, remove() { g.removeFromParent(); } }; }
   /** puts the car somewhere at once (the ground there must arrive first) */
   async put(x: number, z: number, yaw: number, y?: number, v = 0) {
     this.frozen = true; const f = this.c.focus; f.x = x; f.z = z; f.y = y ?? 3; f.vx = f.vz = 0; f.yaw = yaw; this.sim.x = x; this.sim.z = z; this.sim.y = y ?? 3; await this.tiles?.around(x, z); const t0 = performance.now(); while (!this.c.ground.loaded(x, z) && this.city.known(x, z) && performance.now() - t0 < 15000) { this.c.sys.ground?.update?.(1 / 60, 0); await new Promise((r) => setTimeout(r, 30)); }
-    this.sim.place(x, z, yaw, v, (y ?? this.c.ground.at(x, z)?.y ?? 2) + .5); this.sim.hurt.mend(); this.view?.repair(); this.hands.reset(); this.cams.cut(); this.sunk = 0; this.stuck = 0; if (this.bot) this.bot = null; this.frozen = false; this.show(0); this.follow();
+    this.sim.place(x, z, yaw, v, (y ?? this.c.ground.at(x, z)?.y ?? 2) + .5); this.sim.hurt.mend(); this.view?.repair(); this.body?.mend(); this.hands.reset(); this.cams.cut(); this.sunk = 0; this.stuck = 0; if (this.bot) this.bot = null; this.frozen = false; this.show(0); this.follow();
   }
   /** it stays black until the new place runs evenly: fronts of the houses up, new programs built, ten short frames in a row. Never longer than 2.8 s */
   private calm() { const c = this.c, t0 = performance.now(); let last = t0, good = 0; return new Promise<void>((ok) => { const stop = setTimeout(ok, 2800), f = (t: number) => { good = t - last < 30 ? good + 1 : 0; last = t; const B = c.sys.buildings; if (t - t0 > 120 && good >= 10 && !(c.sys.engine?.pending > 0) && !(this.screen !== 'garage' && B?.missing?.(80) > 0)) { clearTimeout(stop); ok(); } else if (t - t0 < 2800) requestAnimationFrame(f); }; requestAnimationFrame(f); }); }
@@ -87,11 +88,16 @@ class Player implements System {
     else if ((a === 'up' || a === 'down') && this.settings.manual) this.sim.change(a === 'up' ? 1 : -1); else if (a === 'enter' && this.fun.here && !this.fun.run && !this.rides.ride && this.sim.speed < 14) this.sprint(this.fun.here);
   }
   sprint(s: any) { this.black(async () => { this.screen = 'drive'; this.c.sys.timeScale = 1; await this.put(s.x, s.z, s.yaw, s.y); this.fun.begin(s); this.route = { ...s.way, name: s.to.name }; }); }
+  /** metal along a wall or another car: scratches on both, sparks, streaks on the plaster */
+  private rubbed(x: number, z: number, nx: number, nz: number, along: number, what: 'wall' | 'car', by?: Mover) {
+    const s = this.sim, y = s.y + .58, k = Math.min(1, along / 14); if (along > 5 && Math.random() < .7) this.fx.sparks(x, y - .15, z, nx, nz, s.vx, s.vz, 1 + Math.round(k * 4)); const P = this.view?.paintColor; if (!P) return; if (what === 'wall') { const l = Math.max(.12, along * .035 * .75); const [mx, mz, ml] = this.body.fits(x, z, l); wallMark(mx, Math.min(y - .05, this.body.top - .14), mz, nx, nz, ml, .11 + Math.random() * .05, P, .25 + k * .5); }
+    if (!this.settings.damage) return; const h = by ? this.c.sys.traffic?.bodyOf?.(by) : null; this.view!.scrape(x, y, z, nx, nz, .25 + k * .6, h?.paintColor); h?.scrape(x, y, z, -nx, -nz, .25 + k * .6, P);
+  }
   private bumped(b: Bump) {
     const c = this.c, s = this.sim, k = Math.min(1, b.v / 14); if (b.what === 'person') { this.cams.bump(.1); c.emit('scare', { x: b.x, z: b.z, r: 22, why: 'hit' }); c.emit('play:person', b); return; }
     this.cams.bump(.2 + k); this.keys.rumble(.4 + k, .3 + k, 120 + 200 * k); if (b.v > 1.5) { c.emit('crash', { x: b.x, y: b.y, z: b.z, v: b.v, by: PLAYER_ID, with: b.with?.id, what: b.what }); if (b.v > 3) c.emit('scare', { x: b.x, z: b.z, r: 12 + b.v * 1.2, why: 'crash' }); }
-    if (b.v > 1.2 && this.settings.damage) { this.view?.hit(b.x, b.y, b.z, b.nx, 0, b.nz, b.v); const lx = (b.x - s.x) * s.L[0] + (b.z - s.z) * s.L[2], lz = (b.x - s.x) * s.F[0] + (b.z - s.z) * s.F[2]; for (const t of s.hurt.take(lx, lz, b.nx * s.L[0] + b.nz * s.L[2], b.nx * s.F[0] + b.nz * s.F[2], b.v, b.what === 'car' ? 'car' : b.what === 'post' ? 'post' : 'wall', Math.max(0, b.v - 3) * .011, [], s.wheels, this.id === 'marea' || this.id === 'fulgor' ? 1 : 0)) this.say({ title: t, kind: 'bad' }); }
-    if (b.v > 2.2 || (b.what === 'wall' && s.scrape > .3)) this.fx.sparks(b.x, b.y, b.z, b.nx, b.nz, s.vx, s.vz, Math.min(26, 3 + b.v * 1.3)); this.fun.crash(b.v); this.rides.bump(b.v);
+    if (b.v > 1.2 && this.settings.damage) { const by = b.with ? this.c.sys.traffic?.bodyOf?.(b.with) : null, gave = this.view?.hit(b.x, b.y, b.z, b.nx, 0, b.nz, b.own, b.what === 'car' ? 'car' : b.what === 'post' ? 'post' : 'wall', by?.paintColor) ?? 0; const lx = (b.x - s.x) * s.L[0] + (b.z - s.z) * s.L[2], lz = (b.x - s.x) * s.F[0] + (b.z - s.z) * s.F[2]; for (const t of s.hurt.take(lx, lz, b.nx * s.L[0] + b.nz * s.L[2], b.nx * s.F[0] + b.nz * s.F[2], b.own, b.what === 'car' ? 'car' : b.what === 'post' ? 'post' : 'wall', gave, [], s.wheels, this.id === 'marea' || this.id === 'fulgor' ? 1 : 0)) this.say({ title: t, kind: 'bad' }); }
+    if (b.v > 2 && b.what === 'wall') { const [mx, mz, ml] = this.body.fits(b.x, b.z, .35 + b.v * .03); wallMark(mx, Math.min(b.y - .05, (b.top ?? 99) - .16 - b.v * .012), mz, b.nx, b.nz, ml, .16 + b.v * .012, this.view!.paintColor, .3 + b.v * .05); } this.fun.crash(b.v); this.rides.bump(b.v);
   }
   /** ground under the car is water: it splashes, floats a moment, goes down; then back on a road */
   private water(dt: number) {
