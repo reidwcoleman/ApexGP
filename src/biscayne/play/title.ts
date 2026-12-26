@@ -6,8 +6,8 @@ import { HOME, SHOTS, type Frame } from './title_paths';
 export class Title {
   /** seconds into the shot; which one */ private t = 0; shot = 0; /** where the city has to be loaded: not the car */ spot: { x: number; z: number } | null = null; private look = new THREE.Vector3(); /** ?reel=1 starts with the second */ constructor(private c: Ctx, private p: any) { this.shot = Number(c.q.get('reel') ?? 0) % SHOTS.length; if (this.shot) queueMicrotask(() => this.set(this.shot)); }
   /** short = without the flight (coming back from the garage) */
-  start(short = false) { this.set(0); this.t = short ? SHOTS[0].arrive : 0; if (short) this.p.cams.cut(); }
-  private set(k: number) { const s = SHOTS[k]; this.shot = k; this.t = 0; this.spot = s.focus ? { x: s.focus[0], z: s.focus[1] } : null; this.c.env.hour = s.hour ?? this.p.settings.hour; }
+  start(short = false) { if (this.p.screen !== 'title') return; /* (?drive=1: the loading screen calls this too) */ this.set(0); this.t = short ? SHOTS[0].arrive : 0; if (short) this.p.cams.cut(); }
+  private set(k: number) { const s = SHOTS[k]; this.shot = k; this.t = 0; this.spot = s.focus ? { x: s.focus[0], z: s.focus[1] } : null; this.c.env.hour = s.hour ?? (this.c.q.has('hour') ? Number(this.c.q.get('hour')) : this.p.settings.hour); }
   /** the car's own hour and place again; true = it was somewhere else and a cut is needed */ home(): boolean { const was = this.shot; if (was) this.set(0); return !!was; }
   camera(dt: number) {
     const s = SHOTS[this.shot], cam = this.c.camera, base = this.p.sim, here = this.p.screen === 'title'; if (here || this.t < s.arrive) this.t += Math.min(dt, .05);
