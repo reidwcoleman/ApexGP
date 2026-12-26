@@ -1,0 +1,67 @@
+"""What the map's tables do not have: motorway signs, power lines, parking signs, one-way signs, volleyball, showers, dune grass, bollards, bike stands.  venv python place.py -> public/biscayne/props/extra.binz (same rows as things.binz; `wire` = x0 y0 z0 x1 y1 z1)"""
+import sys, os, json, numpy as np
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..')); sys.path[:0] = [ROOT + '/tools/biscayne', ROOT + '/tools/biscayne/geo']; import bx
+from scipy.spatial import cKDTree
+from shapely.geometry import Point, Polygon; from shapely.strtree import STRtree; import shapely
+G = ROOT + '/public/biscayne/geo/'; rng = np.random.default_rng(12); T, _ = bx.read(G + 'things.binz'); N, nm = bx.read(G + 'net.binz'); M = json.load(open(G + 'map.json')); B, _ = bx.read(G + 'buildings.binz')
+Z = [(z['id'], Polygon(z['poly']).buffer(0)) for z in M['zones']]; zone = lambda x, z: next((i for i, p in Z if p.contains(Point(x, z))), '')
+houses = STRtree([Polygon(B['pts'][a:b]).buffer(0) for a, b in zip(B['start'][:-1], B['start'][1:])]); lp = N['lp']; ls = N['ls'].astype(int); lanes = [lp[a:b] for a, b in zip(ls[:-1], ls[1:])]; allp = np.concatenate(lanes); LT = cKDTree(allp[:, [0, 2]]); lw = np.repeat(N['width'], np.diff(ls)); taken = cKDTree(np.concatenate([v[:, [0, 2]] for k, v in T.items() if len(v) and k not in ('ac_roof', 'yacht', 'boat', 'pool', 'bush')])); out = {}; mine = []
+def free(x, z, r=.8, road=.5, house=.5):
+    d, i = LT.query([x, z], k=8)
+    if (d < lw[i] / 2 + road).any(): return False
+    if taken.query([x, z])[0] < r or any((x - a) ** 2 + (z - b) ** 2 < r * r for a, b in mine[-400:]): return False
+    return len(houses.query(Point(x, z), predicate='dwithin', distance=house)) == 0
+def put(k, x, y, z, yaw, sc=1., seed=None): out.setdefault(k, []).append((x, y, z, yaw, sc, rng.random() if seed is None else seed)); mine.append((x, z))
+yaw_of = lambda d: np.arctan2(d[0], d[1])
+def walk(p, gap, a=12): s = np.r_[0, np.cumsum(np.hypot(*np.diff(p[:, [0, 2]], axis=0).T))]; q = np.arange(a, s[-1] - 8, gap); return [(np.array([np.interp(t, s, p[:, k]) for k in range(3)]), (lambda u: u / max(np.hypot(*u), 1e-6))(np.array([np.interp(t + 1, s, p[:, k]) - np.interp(t - 1, s, p[:, k]) for k in (0, 2)]))) for t in q]
+right = lambda d: np.array([-d[1], d[0]])   # right-hand side of travel (x east, z south)
+# motorway signs: the outermost right lane, every 700 m or so
+for i, p in enumerate(lanes):
+    if N['cls'][i] > 1 or N['kind'][i] or N['right'][i] >= 0: continue
+    L = np.hypot(*np.diff(p[:, [0, 2]], axis=0).T).sum()
+    if L < 100: continue
+    for q, d in walk(p, 90, 60):
+        o = next((o for f in (2.2, 3, 3.8, 4.6, 5.6) for o in [q[[0, 2]] + right(d) * (N['width'][i] / 2 + f)] if free(*o, r=1.2, road=.8, house=2)), None)
+        if o is not None and q[1] < 4.5 and not any((o[0] - r[0]) ** 2 + (o[1] - r[2]) ** 2 < 260 ** 2 for r in out.get('gantry', [])): put('gantry', o[0], q[1], o[1], yaw_of(-d), 1, int(rng.integers(0, 4)))
+# wooden poles and wires down one side of the older streets
+done = set(); wires = []
+for i, p in enumerate(lanes):
+    if N['kind'][i] or N['cls'][i] not in (3, 4) or N['right'][i] >= 0 or len(p) < 6: continue
+    m = p[len(p) // 2]; z = zone(m[0], m[2]); d0 = p[-1][[0, 2]] - p[0][[0, 2]]
+    if z not in ('overtown', 'little_havana', 'wynwood', 'edgewater') or not (d0[1] > abs(d0[0]) or d0[0] > abs(d0[1])): continue   # only the lanes going south or east: one side of each street
+    last = None
+    for q, d in walk(p, 38, 7):
+        hit = None
+        for off in (1.3, 1.8, 2.4, 3.1):
+            o = q[[0, 2]] + right(d) * (N['width'][i] / 2 + off)
+            if free(*o, r=1., road=.7, house=.6) and q[1] < 5: hit = o; break
+        if hit is None: last = None; continue
+        ya = yaw_of(d); put('powerpole', hit[0], q[1] - .05, hit[1], ya); cur = (hit, q[1], ya)
+        if last and np.hypot(*(hit - last[0])) < 60:
+            for x, h, zz in ((-1.1, 10.6, .14), (-.45, 10.6, .14), (.45, 10.6, .14), (1.1, 10.6, .14), (-.4, 8.45, .13), (.4, 8.4, .13), (.0, 7.6, .16)): e = []; [e.extend((c[0] + x * np.cos(y) + zz * np.sin(y), b + h, c[1] - x * np.sin(y) + zz * np.cos(y))) for c, b, y in (last, cur)]; wires.append(e)
+        last = cur
+# little signs on posts beside ordinary streets
+for i, p in enumerate(lanes):
+    if N['kind'][i] or N['cls'][i] not in (2, 3, 4) or N['right'][i] >= 0: continue
+    z = zone(*p[len(p) // 2][[0, 2]]); L = np.hypot(*np.diff(p[:, [0, 2]], axis=0).T).sum()
+    for j, (q, d) in enumerate(walk(p, 58, 16 + 9 * (i % 4))):
+        if q[1] > 5: continue
+        o = q[[0, 2]] + right(d) * (N['width'][i] / 2 + (3.0 if z in ('ocean_drive', 'south_beach') else 1.0)); k = ('sign_tow', 'sign_nopark', 'sign_speed', 'sign_tow')[(i + j) % 4] if z in ('ocean_drive', 'south_beach', 'south_pointe', 'downtown', 'brickell') else ('sign_speed' if (i * 7 + j) % 9 == 0 else None)
+        if k == 'sign_speed' and N['speed'][i] > 16: continue
+        if k and rng.random() < .7 and free(*o, r=.7, road=.35, house=.3): put(k, o[0], q[1] + .13, o[1], yaw_of(-d))
+# the beach: nets, showers, warnings, sea oats on the dune
+beach = [z['poly'] for z in M['zones'] if z['id'] == 'ocean_drive']; lg = T['lifeguard']
+for n, r in enumerate(lg):
+    f = np.array([np.sin(r[3]), np.cos(r[3])]); s = np.array([f[1], -f[0]]); y = r[1]
+    for k, a, b, yw in (('swimsign', 3., 9., r[3]), ('volleyball', -26., 22., r[3] + np.pi / 2), ('volleyball', -26., 38., r[3] + np.pi / 2), ('shower', -58., -14., r[3])):
+        x, z = r[[0, 2]] + f * a + s * b
+        if (k != 'volleyball' or n % 2) and free(x, z, r=3.5 if k == 'volleyball' else 1, road=6 if k != 'shower' else 1.5): put(k, x, y - (.0 if a > 0 else -.25), z, yw)
+    for j in range(230):  # a ragged band behind the sand
+        x, z = r[[0, 2]] + f * rng.normal(-66, 5) + s * rng.uniform(-190, 190)
+        if free(x, z, r=.5, road=4, house=3) and np.sin(z * .09) + np.sin(z * .31 + 2) > -.5: put('bush_seaoats', x, y + .1, z, 0, rng.uniform(.7, 1.25))
+# stands for bicycles and rows of bollards near the terraces
+for r in T['cafe'][::14]:
+    for a in rng.uniform(0, 6.28, 6):
+        x, z = r[0] + np.cos(a) * 5, r[2] + np.sin(a) * 5
+        if free(x, z, r=1.6, road=.6, house=.8): put('bikerack', x, r[1], z, r[3]); break
+out = {k: np.array(v, 'f4') for k, v in out.items()}; out['wire'] = np.array(wires, 'f4').reshape(-1, 6); bx.write(ROOT + '/public/biscayne/props/extra.binz', out, {}); print({k: len(v) for k, v in out.items()}, os.path.getsize(ROOT + '/public/biscayne/props/extra.binz') // 1024, 'KB')

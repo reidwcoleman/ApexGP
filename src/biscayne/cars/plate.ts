@@ -1,0 +1,9 @@
+import * as THREE from 'three/webgpu';
+/** A plate in the Florida manner (green embossed letters over a pale orange fruit), without the state's own artwork */
+const plates = new Map<string, THREE.Texture>();
+export function drawPlate(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, text: string) {
+  g.save(); g.translate(x, y); g.scale(w / 512, h / 256); const s = g.createLinearGradient(0, 0, 0, 256); s.addColorStop(0, '#f4f7f1'); s.addColorStop(1, '#e9f0e2'); g.fillStyle = s; g.fillRect(0, 0, 512, 256);
+  g.globalAlpha = .5; g.fillStyle = '#f39a3a'; g.beginPath(); g.arc(238, 142, 44, 0, 7); g.fill(); g.beginPath(); g.arc(290, 146, 40, 0, 7); g.fill(); g.fillStyle = '#4c9a45'; g.beginPath(); g.ellipse(268, 92, 40, 12, -.5, 0, 7); g.fill(); g.beginPath(); g.ellipse(222, 92, 30, 9, .5, 0, 7); g.fill(); g.globalAlpha = 1;
+  g.textAlign = 'center'; g.fillStyle = '#1c6b3c'; g.font = '800 34px Arial'; g.fillText('BISCAYNE BAY', 256, 42); g.font = '700 22px Arial'; g.fillText('SUNSHINE COAST', 256, 242); g.font = '700 118px "Arial Narrow", Arial'; g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.85)'; g.strokeText(text, 257, 176, 440); g.fillText(text, 256, 174, 440); g.fillStyle = '#e8c21a'; g.fillRect(440, 14, 40, 26); g.fillStyle = '#888'; for (const [a, b] of [[60, 20], [452, 20], [60, 236], [452, 236]]) { g.beginPath(); g.arc(a, b, 6, 0, 7); g.fill(); } g.strokeStyle = '#1c6b3c'; g.lineWidth = 3; g.strokeRect(6, 6, 500, 244); g.restore();
+}
+export function plateTexture(text: string): THREE.Texture { let t = plates.get(text); if (!t) { const c = document.createElement('canvas'); c.width = 512; c.height = 256; drawPlate(c.getContext('2d')!, 0, 0, 512, 256, text); t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; plates.set(text, t); } return t; }

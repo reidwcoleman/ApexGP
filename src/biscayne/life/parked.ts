@@ -1,0 +1,58 @@
+import type { Ctx, Mover } from '../ctx';
+import { LIGHT, SPECS, type CarsApi, type FleetHandle, type FleetType } from '../cars/api';
+import type { Traffic } from './drive';
+import type { Life } from './data';
+import { dice } from './net';
+import { Rigid } from './rigid';
+/** Cars that stand at the kerb: 25 000 places in the map, the few hundred around the player are real. The same place always holds the same car. Now and then somebody drives off; a car that is hit moves, dents and howls. */
+interface Stand { i: number; x: number; y: number; z: number; yaw: number; type: FleetType; seed: number; h: FleetHandle; m: Mover | null; rig: Rigid | null; alarm: number; leave: number; pitch: number; roll: number; d: number }
+const CELL = 64, key = (i: number, j: number) => (i + 1024) * 2048 + j + 1024;
+export class ParkedCars {
+  live = new Map<number, Stand>(); private cells = new Map<number, number[]>(); private gone = new Set<number>(); private t = 0; private next = 5; private at = [1e9, 1e9]; private todo: { i: number; d: number }[] = []; private max: number; private R = 250;
+  constructor(private c: Ctx, private life: Life, private T: Traffic) { const p = life.things.parked; for (let i = 0; i < p.length / 6; i++) { const k = key(Math.floor(p[i * 6] / CELL), Math.floor(p[i * 6 + 2] / CELL)), l = this.cells.get(k); l ? l.push(i) : this.cells.set(k, [i]); } this.max = c.quality === 'low' ? 260 : c.quality === 'medium' ? 430 : 620; }
+  get count() { return this.live.size; }
+  private fleet() { return (this.c.sys.cars as CarsApi).fleet; }
+  /** what stands on place i, or null when it is free today or lies in a lane */
+  private make(i: number): Stand | null {
+    const p = this.life.things.parked, o = i * 6, x = p[o], y = p[o + 1], z = p[o + 2], yaw = p[o + 3], r = dice(i * 7 + 11), net = this.life.net, zone = this.life.zones.at(x, z), full = /ocean|south_beach/.test(zone) ? .97 : /brick|down|bay/.test(zone) ? .9 : .82; if (r() > full) return null;
+    let type = this.fleet().pick(r(), true, zone); if (SPECS[type].length > 5.6 || type === 'bus') type = 'sedan'; const sp = SPECS[type]; let clear = true; const s = Math.sin(yaw), q = Math.cos(yaw); for (const e of [-.5, .5]) { const ax = x + s * sp.length * e, az = z + q * sp.length * e; net.near(ax, az, 2, (l) => { if (!clear || net.cls[l] === 5) return; const k = net.project(l, ax, az); if (k.d < 1.75 && Math.abs(k.y - y) < 2) clear = false; }); } if (!clear) return null;
+    const seed = Math.floor(r() * 1e9), h = this.fleet().add(type, { seed, parked: true, dirt: r() ** 2 * .7 }), j = (r() - .5) * .22, a = yaw + (r() - .5) * .035, G = this.c.ground, W = sp.wheelbase / 2, tr = (sp.track[0] || .5) / 2, X = x + q * j, Z = z - s * j, g = (dx: number, dz: number) => G.at(X + q * dx + s * dz, Z - s * dx + q * dz, y + .3)?.y ?? y, f = g(0, W), b = g(0, -W), le = g(tr, 0), ri = g(-tr, 0);
+    const st: Stand = { i, x: X, y: (f + b) / 2, z: Z, yaw: a, type, seed, h, m: null, rig: null, alarm: 0, leave: 0, pitch: -Math.atan2(f - b, W * 2), roll: Math.atan2(le - ri, tr * 2), d: 0 }; if (Math.abs(st.pitch) > .3) st.pitch = 0; if (Math.abs(st.roll) > .2) st.roll = 0; h.set(st.x, st.y, st.z, a, st.pitch, st.roll, (r() - .5) * (r() < .25 ? .9 : .06), r() * 6, 0); return st;
+  }
+  private drop(st: Stand, car = true) { if (st.m) this.c.movers.all.delete(st.m); if (st.rig) { st.rig.dead = true; this.T.loose = this.T.loose.filter((l) => l.id !== st); } if (car) st.h.remove(); this.live.delete(st.i); }
+  update(dt: number, me: Mover | null) {
+    const F = this.c.focus; this.t -= dt; const jump = Math.hypot(F.x - this.at[0], F.z - this.at[1]);
+    if (this.t < 0 && (jump > 14 || this.t < -3)) { // who belongs here now?
+      this.t = .25; if (jump > 260) for (const s of [...this.live.values()]) this.drop(s); this.at = [F.x, F.z]; const p = this.life.things.parked, L: { i: number; d: number }[] = [], R = this.R; for (let i = Math.floor((F.x - R) / CELL); i <= Math.floor((F.x + R) / CELL); i++) for (let j = Math.floor((F.z - R) / CELL); j <= Math.floor((F.z + R) / CELL); j++) for (const k of this.cells.get(key(i, j)) ?? []) { const d = Math.hypot(p[k * 6] - F.x, p[k * 6 + 2] - F.z); if (d < R) L.push({ i: k, d }); }
+      L.sort((a, b) => a.d - b.d); if (L.length > this.max) L.length = this.max; const edge = L.length === this.max ? L[L.length - 1].d : R; const keep = new Set(L.map((l) => l.i)); for (const s of [...this.live.values()]) { s.d = Math.hypot(s.x - F.x, s.z - F.z); if (!keep.has(s.i) && (s.d > edge + 60 || this.life.hidden(s.x, s.y, s.z, 330))) this.drop(s); } this.todo = L.filter((l) => !this.live.has(l.i) && !this.gone.has(l.i)).reverse(); if (jump > 260) this.gone.clear();
+      while (this.todo.length && jump > 260) this.one();
+    }
+    for (let n = 0; n < 10 && this.todo.length; n++) this.one();
+    for (const s of this.live.values()) { // movers for those within reach, and the struck ones
+      const d = me ? Math.hypot(s.x - me.x, s.z - me.z) : 1e9; if (d < 70 && !s.m) { this.c.movers.all.add(s.m = this.mover(s)); } else if (d > 90 && s.m) { this.c.movers.all.delete(s.m); s.m = null; }
+      if (s.rig && (s.rig.still < .5 || s.alarm > 0)) this.slide(s, dt); if (s.leave > 0) this.leaving(s, dt);
+    }
+    if ((this.next -= dt) < 0) { this.next = 3 + Math.random() * 9; this.someoneLeaves(); }
+  }
+  private one() { const { i } = this.todo.pop()!; if (this.live.has(i) || this.gone.has(i)) return; const s = this.make(i); if (s) this.live.set(i, s); else this.gone.add(i); }
+  private mover(s: Stand): Mover {
+    const sp = SPECS[s.type]; const m: Mover = { id: 100000 + s.i, kind: 'car', x: s.x + Math.sin(s.yaw) * sp.ahead, y: s.y, z: s.z + Math.cos(s.yaw) * sp.ahead, vx: 0, vz: 0, yaw: s.yaw, hl: sp.length / 2, hw: Math.min(1, sp.width / 2), mass: sp.mass, tag: s, struck: (x, z, nx, nz, v, by) => {
+      const r = this.loose(s), dv = v * 1.1 * by.mass / (by.mass + sp.mass); r.push(x, z, nx, nz, dv * sp.mass * .92); s.h.hit(x, s.y + .6, z, nx, 0, nz, v); this.howl(s, v); } }; return m;
+  }
+  private howl(s: Stand, v: number) { if (v > 1.5 && s.alarm <= 0 && s.seed % 3) { s.alarm = 9 + (s.seed % 7); this.c.emit('alarm', { x: s.x, y: s.y + 1, z: s.z, dur: s.alarm }); } }
+  private loose(s: Stand): Rigid { if (s.rig) return s.rig; const sp = SPECS[s.type], r = s.rig = new Rigid(s.x + Math.sin(s.yaw) * sp.ahead, s.y, s.z + Math.cos(s.yaw) * sp.ahead, s.yaw, sp.length / 2, Math.min(1, sp.width / 2), sp.mass, sp.ahead); r.brake = .55; this.T.loose.push({ rig: r, id: s, hit: (x, z, nx, nz, v) => { s.h.hit(x, s.y + .6, z, nx, 0, nz, v); this.howl(s, v); } }); return r; }
+  private slide(s: Stand, dt: number) {
+    const r = s.rig!, sp = SPECS[s.type], G = this.c.ground; r.step(dt, .85, (x, z, q, w, p) => this.c.solids.near(x, z, q, w, (a, b, d, e, f, g) => p(a, b, d, e, f, g)), (x, z, nx, nz, v) => { s.h.hit(x, s.y + .6, z, nx, 0, nz, v); this.c.emit('crash', { x, y: s.y + .5, z, v, by: 100000 + s.i }); });
+    const S = Math.sin(r.yaw), C = Math.cos(r.yaw), W = sp.wheelbase / 2; s.yaw = r.yaw; s.x = r.x - S * sp.ahead; s.z = r.z - C * sp.ahead; const f = G.at(s.x + S * W, s.z + C * W, s.y + .4)?.y ?? s.y, b = G.at(s.x - S * W, s.z - C * W, s.y + .4)?.y ?? s.y; s.y += ((f + b) / 2 - s.y) * Math.min(1, dt * 14); s.pitch += (-Math.atan2(f - b, W * 2) - s.pitch) * Math.min(1, dt * 9); s.roll *= 1 - Math.min(1, dt * 3); r.y = s.y;
+    if (s.alarm > 0) s.alarm -= dt; s.h.set(s.x, s.y, s.z, s.yaw, s.pitch, s.roll, 0, (r.vx * S + r.vz * C) * .02, s.alarm > 0 ? LIGHT.left | LIGHT.right : 0); if (s.m) { s.m.x = r.x; s.m.z = r.z; s.m.y = s.y; s.m.yaw = r.yaw; s.m.vx = r.vx; s.m.vz = r.vz; }
+  }
+  /** picks somebody with room ahead of his bumper who faces the way of the lane beside him */
+  private someoneLeaves() {
+    const L = [...this.live.values()].filter((s) => !s.rig && !s.leave && s.d > 15 && s.d < 190); if (!L.length || this.T.cars.length > this.T.max + 4) return; const s = L[Math.floor(Math.random() * L.length)], sp = SPECS[s.type], S = Math.sin(s.yaw), C = Math.cos(s.yaw); for (const o of this.live.values()) { if (o === s) continue; const dx = o.x - s.x, dz = o.z - s.z, l = dx * S + dz * C, w = Math.abs(dx * C - dz * S); if (l > 0 && l < sp.length + 4.5 && w < 1.8) return; }
+    let ok = false; const net = this.life.net; net.near(s.x, s.z, 5, (l) => { if (ok || net.kind[l] || net.cls[l] > 4) return; const p = net.project(l, s.x, s.z); if (p.lat > 1.4 && p.lat < 4 && p.fx * S + p.fz * C > .95 && p.s > 6 && p.s < net.len[l] - 30) ok = true; }); if (ok) s.leave = 2 + Math.random() * 3;
+  }
+  private leaving(s: Stand, dt: number) {
+    s.leave -= dt; const lamps = LIGHT.left | (this.c.env.night > .16 ? LIGHT.low : LIGHT.drl); s.h.set(s.x, s.y, s.z, s.yaw, s.pitch, s.roll, 0, 0, lamps | LIGHT.brake); if (s.leave > 0) return;
+    const car = this.T.pullOut(s.type, s.seed, s.x, s.y, s.z, s.yaw); if (!car) { s.leave = .6 + Math.random(); return; } (s.h as any).driver = s.seed % 5; this.gone.add(s.i); this.drop(s, false); this.c.sys.traffic.adopt(car, s.h);
+  }
+}

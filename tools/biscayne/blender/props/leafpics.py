@@ -1,0 +1,49 @@
+"""The leaf pictures.  venv python leafpics.py strips   -> build/palmbase.png (blades and stalks drawn dot by dot) and build/leaves.png (scanned leaves, one per 256 cell)
+then blender shoot.py cards -> build/card_*.png, then   leafpics.py pack -> public/biscayne/props/leaf{0,1}.webp + leafn{0,1}.webp"""
+import sys, os, json, numpy as np
+from PIL import Image
+from scipy import ndimage as nd
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..')); SRC = ROOT + '/assets-src/biscayne/props'; B = SRC + '/build'; OUT = ROOT + '/public/biscayne/props'; os.makedirs(B, exist_ok=True)
+rng = np.random.default_rng(4)
+def noise(h, w, sy, sx): n = nd.gaussian_filter(rng.normal(size=(h, w)), (sy, sx), mode='wrap'); return n / n.std()
+def strips():
+    im = np.zeros((2048, 2048, 3)); nm = np.zeros((2048, 2048, 2))
+    cols = [((112, 128, 60), (134, 144, 78), (148, 138, 70)), ((70, 90, 42), (98, 114, 58), (146, 126, 64)), ((160, 142, 66), (178, 160, 86), (140, 100, 54)), ((152, 122, 86), (170, 142, 104), (112, 86, 60))]  # blade, middle vein, tip
+    for k, (a, v, t) in enumerate(cols):
+        for r in range(3):
+            y0 = 2 + r * 20; H = 18; X, Y = np.meshgrid(np.arange(512) / 511, np.linspace(-1, 1, H)); f = noise(H, 512, .6, 60) * .06 + noise(H, 512, 2, 14) * .05 + noise(H, 512, 5, 90) * .06; vein = np.exp(-(Y / .13) ** 2); tip = np.clip((X - rng.uniform(.8, .93)) / .1, 0, 1) ** 1.5 * (.85 if k < 2 else .5); edge = np.clip(np.abs(Y) - .7, 0, 1) * (.35 if k else .2)
+            c = np.array(a)[None, None] * (1 + f)[..., None]; c = c + (np.array(v) - c) * (vein * .75)[..., None]; c = c + (np.array(t) - c) * np.clip(tip + edge * (noise(H, 512, 2, 20) > .8), 0, 1)[..., None]
+            if k < 2: sp = noise(H, 512, 1.5, 2.5) > 2.6; c[sp] = c[sp] * .6 + np.array((130, 100, 50)) * .4
+            c = c * (.86 + .14 * (1 - np.abs(Y)))[..., None]; o = slice(y0 - 1, y0 + H + 1); im[o, k * 512:(k + 1) * 512] = np.pad(c, ((1, 1), (0, 0), (0, 0)), 'edge'); 
+    for k, a in enumerate([(118, 132, 62), (122, 92, 62), (190, 146, 62), (176, 172, 116)]):
+        f = noise(56, 512, 1.2, 40) * .07 + noise(56, 512, 8, 60) * .07 + noise(56, 512, .8, .8) * .02; im[66:122, k * 512:(k + 1) * 512] = np.array(a) * (1 + f)[..., None]; im[62:66] = im[66]; im[122:126] = im[121]
+    Image.fromarray(np.clip(im, 0, 255).astype(np.uint8)).save(B + '/palmbase.png')
+    # scanned leaves, cut out, stood on their stalk (stalk at the bottom), 8 across
+    cells = []; name = {}
+    for s in ('022', '024', '004', '023', '002'):
+        d = SRC + '/acg/' + s; g = lambda k: [f for f in os.listdir(d) if k in f][0]; c = np.asarray(Image.open(f"{d}/{g('_Color')}").convert('RGB')); a = np.asarray(Image.open(f"{d}/{g('_Opacity')}").convert('L')); n = np.asarray(Image.open(f"{d}/{g('_NormalGL')}").convert('RGB')); lab, k = nd.label(a > 100); name[s] = []
+        for i, sl in enumerate(nd.find_objects(lab)):
+            if (lab[sl] == i + 1).sum() < 3000: continue
+            m = np.where(lab[sl] == i + 1, a[sl], 0); q = np.dstack([c[sl], m]); q2 = np.dstack([n[sl], m]); 
+            if s == '023': q, q2 = np.rot90(q, 1 if sl[1].start < 500 else 1), np.rot90(q2, 1)
+            name[s].append((len(cells), q.shape[1] / q.shape[0])); cells.append((Image.fromarray(q).resize((248, 248), Image.LANCZOS), Image.fromarray(q2).resize((248, 248), Image.LANCZOS)))
+    name['pale'] = []; name['022g'] = [name['022'][i] for i in (1, 2, 3, 5)] * 5 + [name['022'][0], name['022'][4]]  # petals: the heart leaves bleached white, to be dyed; and mostly the healthy ones of 022
+    for i, asp in name['023']:
+        q = np.asarray(cells[i][0]).astype(float).copy(); g = q[..., :3].mean(2); g = np.clip((g / g[q[..., 3] > 200].mean() - 1) * .8 + 1, .4, 1.3) * 165; q[..., :3] = g[..., None]; name['pale'].append((len(cells), asp)); cells.append((Image.fromarray(np.clip(q, 0, 255).astype(np.uint8)), cells[i][1]))
+    n = len(cells); R = (n + 7) // 8; S = Image.new('RGBA', (2048, 256 * R)); N = Image.new('RGBA', (2048, 256 * R))
+    for i, (a, b) in enumerate(cells): S.paste(a, (i % 8 * 256 + 4, i // 8 * 256 + 4)); N.paste(b, (i % 8 * 256 + 4, i // 8 * 256 + 4))
+    S.save(B + '/leaves.png'); N.save(B + '/leaves_n.png'); json.dump({'rows': R, 'sets': name}, open(B + '/leaves.json', 'w')); bg = Image.new('RGB', S.size, (120, 120, 160)); bg.paste(S, (0, 0), S); bg.save(B + '/leaves_look.jpg'); print(n, {k: len(v) for k, v in name.items()})
+def bleed(rgb, a, n=24):
+    """push the leaf colour out under the clear dots, or small pictures of it get dark rims"""
+    i = nd.distance_transform_edt(a < 128, return_distances=False, return_indices=True); return rgb[i[0], i[1]]
+def pack():
+    base = np.asarray(Image.open(B + '/palmbase.png').convert('RGB')); cards = json.load(open(B + '/cards.json'))
+    for L in (0, 1):
+        col = np.zeros((2048, 2048, 4), np.uint8); nor = np.full((2048, 2048, 3), 128, np.uint8)
+        if L == 0: col[:126, :, :3] = base[:126]; col[:126, :, 3] = 255; nor[:126, :, 2] = 255; nor[62:126, :, 2] = 30
+        for c in cards:
+            if c['layer'] != L: continue
+            x0, y0, x1, y1 = c['box']; q = np.asarray(Image.open(f"{B}/card_{c['name']}.png").convert('RGBA').resize((x1 - x0, y1 - y0), Image.LANCZOS)); n = np.asarray(Image.open(f"{B}/card_{c['name']}_n.png").convert('RGBA').resize((x1 - x0, y1 - y0), Image.LANCZOS)); col[y0:y1, x0:x1, :3] = bleed(q[..., :3], q[..., 3]); col[y0:y1, x0:x1, 3] = q[..., 3]; nor[y0:y1, x0:x1] = bleed(n[..., :3], q[..., 3])
+        Image.fromarray(col).save(f'{OUT}/leaf{L}.webp', quality=86, alpha_quality=90, method=6); Image.fromarray(nor).resize((1024, 1024), Image.BOX).save(f'{OUT}/leafn{L}.webp', quality=82, method=6)
+        bg = Image.new('RGB', (2048, 2048), (125, 130, 160)); im = Image.fromarray(col); bg.paste(im, (0, 0), im); bg.save(f'{B}/look_leaf{L}.jpg', quality=88); im.save(f'{B}/leaf{L}.png'); print(L, os.path.getsize(f'{OUT}/leaf{L}.webp') // 1024, 'KB', os.path.getsize(f'{OUT}/leafn{L}.webp') // 1024, 'KB')
+{'strips': strips, 'pack': pack}[sys.argv[1]]()

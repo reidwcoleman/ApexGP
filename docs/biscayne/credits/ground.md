@@ -1,0 +1,10 @@
+# Ground and water: sources
+All pictures were resized, flattened (slow changes taken out), turned into ratios to their mean colour and packed as webp by `tools/biscayne/ground/textures.py`.
+
+CC0 1.0, no credit asked, given gladly:
+* ambientCG (ambientcg.com, Lennart Demes): Asphalt015, Concrete047A, Ground054, Ground055S, Grass004, Foam001, Foam003, ManholeCover005, ManholeCover007, ManholeCover011, AsphaltDamage001
+* Poly Haven (polyhaven.com): tarred_gravel, dirty_concrete, damp_beach_sand, withered_grass, red_brick_pavers, concrete_pavement_02, brown_planks_09
+
+Made here: SEWER and STORM covers, grate, patch, crack and tar pictures (`textures.py`), wave pictures (`src/biscayne/ground/waves.ts`).
+
+Data: road edges, lanes and shorelines from the geo builder's files (© OpenStreetMap contributors, ODbL). Colour of the water from the USGS/USDA NAIP aerial photograph (public domain), boats, wakes and land taken out.

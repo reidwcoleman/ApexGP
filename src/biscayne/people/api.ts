@@ -1,0 +1,63 @@
+/** PEOPLE: what the rest of the game may use.  const P = ctx.sys.people as PeopleSystem;  const v = P.spawn({ place: 'beach' });
+ *  Everybody is drawn, animated and simplified with distance by the people system: a caller only says where they are and what they do. */
+
+export type Place = 'beach' | 'street' | 'party' | 'business' | 'sport' | 'worker' | 'police';
+/** what a clip is played on: the whole body, or only from the ribs up (a phone in the hand while the legs walk) */
+export type Layer = 'full' | 'upper';
+export type Held = 'phone' | 'cup' | 'bag';
+
+export interface SpawnOpts {
+  /** a body by name (P.bodies); left out: one that suits the place */ body?: string;
+  /** any number: clothes colours, hair, skin, height, hat, sunglasses, pace all follow from it */ seed?: number;
+  place?: Place;
+  sex?: 'f' | 'm';
+  /** force or forbid extras; left out: from the seed and the hour */ hat?: boolean; glasses?: boolean; bag?: boolean;
+  x?: number; y?: number; z?: number; yaw?: number;
+}
+
+/** loops, unless said otherwise. Speeds in m/s are the natural ones (P.clips[name].speed): move(v) picks among them and matches the feet to the ground */
+export type ClipName =
+  // on the way: chosen by move(), seldom played by hand
+  | 'walk' | 'walk2' | 'stroll' | 'walk_fast' | 'walk_cool' | 'jog' | 'run' | 'sprint'
+  // standing
+  | 'idle' | 'idle2' | 'idle3' | 'wait' | 'look_around' | 'stretch' | 'touch_hair' | 'lean' | 'arms_crossed'
+  // together
+  | 'talk' | 'talk2' | 'talk_excited' | 'listen' | 'listen2' | 'laugh' | 'shrug' | 'point' | 'angry'
+  // doing something
+  | 'phone_text' | 'phone_call' | 'film' | 'photo' | 'wave' | 'wave2' | 'drink' | 'cheer' | 'cheer2' | 'clap' | 'dance' | 'dance2' | 'dance3' | 'work' | 'carry'
+  // sitting (the seat is SEAT m above the feet, see below) and lying
+  | 'sit' | 'sit2' | 'sit_talk' | 'sit_wait' | 'sit_table' | 'sit_drive' | 'lounge' | 'lie_back' | 'lie_front' | 'sit_towel'
+  // fright
+  | 'cower' | 'panic';
+
+export interface ClipInfo { name: ClipName; seconds: number; loop: boolean; /** m/s at its own pace, 0 on the spot */ speed: number }
+
+export interface PersonView {
+  readonly id: number;
+  readonly body: string;
+  readonly female: boolean;
+  /** metres, soles to crown */ readonly height: number;
+  /** where the feet are (while lying after a knock: where the hips are, on the ground). Read, or write through set() */ x: number; y: number; z: number; yaw: number;
+  /** 'up' does what you say. 'down' = knocked over, the system moves the body; 'rising' = getting up. Leave them alone until 'up' again, then go on from x, y, z, yaw */
+  readonly state: 'up' | 'down' | 'rising';
+  /** put them somewhere (every frame for people who walk: the feet follow move()). When seated: the feet's ground, the seat is SEAT above it */ set(x: number, y: number, z: number, yaw: number): void;
+  /** they go at this speed (m/s): stand, stroll, walk, jog, run. The stride matches the ground covered, so call it with the true speed */ move(speed: number): void;
+  /** play a clip; fade in seconds. layer 'upper' leaves the legs to move(). A clip that does not loop ends by itself and gives way to what was before. play(null, .3, { layer: 'upper' }) stops a layer */
+  play(clip: ClipName | null, fade?: number, o?: { loop?: boolean; layer?: Layer }): void;
+  /** turn head and eyes (and a little of the back) to a world point; null = straight ahead. Beyond what a neck can do they give up by themselves */ look(x: number | null, y?: number, z?: number): void;
+  /** something in the right hand; 'phone' alone changes no pose: play('phone_text' | 'film' | 'phone_call', .3, { layer: 'upper' }) */ hold(what: Held | null): void;
+  /** mouth moves as in talk, 0..1 */ talk(k: number): void;
+  /** hit: thrown with this speed (m/s), falls, lies, gets up again after a while. No gore */ knock(vx: number, vy: number, vz: number): void;
+  remove(): void;
+}
+
+export interface PeopleSystem {
+  /** ready bodies: name, sex, and the places they suit */ readonly bodies: { name: string; female: boolean; places: Place[] }[];
+  readonly clips: Record<ClipName, ClipInfo>;
+  spawn(o?: SpawnOpts): PersonView;
+  readonly all: Set<PersonView>;
+  /** how many can live at once (spawn beyond it throws away nothing: it returns a person who is not drawn) */ readonly max: number;
+}
+
+/** height of a chair's seat above the feet for 'sit*' clips, and how far behind the feet's middle the hips are (m): stand the person SEAT_BACK in front of the seat's middle */
+export const SEAT = 0.45, SEAT_BACK = 0.0;

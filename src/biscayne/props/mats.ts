@@ -1,0 +1,98 @@
+import * as THREE from 'three/webgpu';
+import * as TSL from 'three/tsl';
+import { U } from '../uniforms';
+// the node types are looser than the library's own typings know
+const { Fn, attribute, cameraViewMatrix, cos, cross, dFdx, dFdy, dot, float, fract, If, int, interleavedGradientNoise, length, log2, max, min, mix, normalize, positionLocal, positionPrevious, positionWorld, pow, saturate, screenCoordinate, select, sin, smoothstep, step, texture, uniform, vec2, vec3, vec4, varying, uniformArray, cameraPosition, normalView, abs, floor, atan, mod, sqrt } = TSL as any;
+import { nits } from '../gfx/surface';
+/** The materials of everything that stands about. One material per family; what differs comes with the vertex and the instance.
+ *  instance: iA = place xyz + size, iQ = turn (quaternion), iC = four numbers (plants: seed, lean m, lean heading, extra trunk m; hard things: own colour rgb, own number) */
+type N = any;
+/** counts frames, so that dithered edges are a new pattern each time and melt in the history */
+export const frameNo = uniform(0);
+const iA = attribute('iA', 'vec4') as N, iQ = attribute('iQ', 'vec4') as N, iC = attribute('iC', 'vec4') as N, aN = attribute('aN', 'vec4') as N, aC = attribute('aC', 'vec4') as N, aW = attribute('aW', 'vec4') as N, aUv = attribute('uv', 'vec2') as N;
+const turn = (v: N, q: N) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
+export const dither = (): N => fract((interleavedGradientNoise(screenCoordinate.xy) as N).add(frameNo.mul(.61803)));
+/** which distances a level is for: [in from, in to, out from, out to]; set per mesh in userData.fade */
+const band = uniform(new THREE.Vector4(-1, 0, 1e6, 1e6 + 1)).onObjectUpdate(({ object }: any) => object.userData.fade) as N;
+/** two neighbouring levels share the same noise the other way round: together they always cover the thing exactly */
+const inBand = (centre: N): N => { const d = varying(length(centre.xz.sub(U.eye.xz))) as N, n = dither(); return smoothstep(band.x, band.y, d).greaterThan(n).and(smoothstep(band.z, band.w, d).lessThanEqual(n)); };
+
+/** the engine lights every material; what it wants to know of leaves is the colour of the sun that comes through (thinNode, see ENGINE.md) */
+type Leafy = THREE.MeshStandardNodeMaterial & { thinNode: N };
+
+/** where a plant's vertex is at a moment: grown, leaning, in the wind */
+const sway = (time: N): N => {
+  const tf = aW.x, W = U.wind as N, ws = length(W).mul(.35).add(.35), wd = W.div(length(W).add(.01)), ph = iC.x.mul(6.283).add(iA.x.mul(.21)).add(iA.z.mul(.17)); let p: N = positionLocal.add(vec3(0, iC.w.mul(tf), 0)).mul(iA.w); p = turn(p, iQ);
+  const curve = pow(tf, float(1.7)), gust = sin(time.mul(.41).add(iA.x.mul(.021)).sub(iA.z.mul(.027))).mul(.45).add(.75).mul(ws), a = aW.y.mul(iA.w), fp = aW.z.mul(6.283).add(ph);
+  const slow = sin(time.mul(1.05).add(ph)).mul(.5).add(.7), bob = sin(time.mul(1.9).add(fp)), side = sin(time.mul(1.37).add(fp.mul(1.7))), shiver = sin(time.mul(6.2).add(fp.mul(5)).add(positionLocal.y.mul(9)).add(positionLocal.x.mul(7)));
+  const push = curve.mul(iA.w).mul(.13).mul(gust).mul(slow).add(a.mul(.16).mul(gust).mul(side.mul(.6).add(.7)));
+  return p.add(vec3(wd.x.mul(push).add(cos(iC.z).mul(iC.y).mul(curve)), bob.mul(a).mul(.13).mul(gust).add(shiver.mul(aW.w).mul(.022).mul(gust)), wd.y.mul(push).add(sin(iC.z).mul(iC.y).mul(curve))).add(vec3(wd.y.negate(), 0, wd.x).mul(shiver.mul(aW.w).mul(.02).mul(gust)))).add(iA.xyz);
+};
+// the wind's own motion is told to the history only for the nearest level; further off it is less than a dot a frame
+const plantPlace = Fn((_: any, b: any) => { const p = sway(U.time).toVar(); if (b.needsPreviousData()) { const q = vec3(p).toVar(); If(band.x.lessThan(25), () => { q.assign(sway((U.time as N).sub(U.dt))); }); positionPrevious.assign(q); } return p; });
+const turned = () => varying(turn(aN.xyz.mul(2).sub(0).mul(.5), iQ)) as N;
+
+/** `solid`: nothing is cut out or faded, so the graphics card may skip what is hidden (much faster): for plants made of real blades, away from the edges of their level */
+export function plantMaterial(leaf: THREE.Texture, leafN: THREE.Texture, bark: THREE.Texture, barkN: THREE.Texture, solid_ = false) {
+  const m = new THREE.MeshStandardNodeMaterial() as Leafy; m.side = THREE.DoubleSide; const lay = varying(aC.w.mul(255)) as N, isLeaf = lay.lessThan(1.5), uv = aUv as N, seed = varying(iC.x) as N, tint = aC.rgb.mul(aC.rgb);
+  const L = int(lay.add(.5)), t = (texture(leaf, uv) as N).depth(L.clamp(0, 1)), bk = (texture(bark, uv) as N).depth(L.sub(2).clamp(0, 5)), g = dFdx(uv).mul(2048), h = dFdy(uv).mul(2048), lod = max(0, log2(max(dot(g, g), dot(h, h)).add(1e-6)).mul(.5));
+  // no two neighbours the same green: a slow drift from blue-green to sun-bleached
+  const r1 = fract(seed.mul(7.13)), r2 = fract(seed.mul(3.71)), who = mix(vec3(.84, .92, .92), vec3(1.16, 1.06, .82), r1).mul(r2.mul(.36).add(.82)), bw = r2.mul(.4).add(.8);
+  const alb = select(isLeaf, t.rgb.mul(tint).mul(who).mul(select(lay.greaterThan(.5), 1.5, 1.3)), bk.rgb.mul(tint).mul(bw)), ao = varying(aN.w) as N;
+  m.colorNode = vec4(alb.mul(ao.mul(.45).add(.55)), 1);
+  const nt = (texture(leafN, uv) as N).depth(L.clamp(0, 1)), nb = (texture(barkN, uv) as N).depth(L.sub(2).clamp(0, 5)), Ng = turned(), V = normalize(U.eye.sub(positionWorld)) as N;
+  // leaves show their face to whoever looks; the picture's own bumps are laid on with the slope of its uv
+  const nWorld = Fn(() => { const n = normalize(Ng).toVar(), flip = dot(n, V).lessThan(0); n.assign(select(isLeaf.and(flip), n.negate(), n)); const q1 = dFdx(positionWorld), q2 = dFdy(positionWorld), s1 = dFdx(uv), s2 = dFdy(uv), T = q1.mul(s2.y).sub(q2.mul(s1.y)), B = q2.mul(s1.x).sub(q1.mul(s2.x)), k = float(1).div(sqrt(max(dot(T, T), dot(B, B))).add(1e-9)), b = select(isLeaf, nt.xy, nb.xy).mul(2).sub(1).mul(vec2(1, -1)); const big = select(isLeaf, select(lay.greaterThan(.5), 1.25, .7), float(1.1)); return normalize(n.add(T.mul(b.x).add(B.mul(b.y)).mul(k).mul(big))); })();
+  m.normalNode = (cameraViewMatrix as N).mul(vec4(nWorld, 0)).xyz; m.roughnessNode = select(isLeaf, select(lay.greaterThan(.5), .62, .47).add(r1.mul(.1)), nb.z.mul(.35).add(.6)).sub(U.wet.mul(.18)); m.metalnessNode = float(0); m.aoNode = select(isLeaf, ao.mul(.6).add(.5), ao.mul(.85).add(.15));
+  m.thinNode = select(isLeaf, alb.mul(select(alb.g.greaterThan(alb.r.mul(.95)), select(lay.greaterThan(.5), vec3(.78, .86, .42), vec3(2.3, 2.2, 1.0)), vec3(1.4, 1.1, 1.2))).mul(nt.z).mul(ao.mul(.6).add(.4)), vec3(0));
+  // a spray of leaves seen from its thin edge gives its flatness away: let it melt
+  const face = normalize(cross(dFdx(positionWorld), dFdy(positionWorld))) as N, edge = select(lay.greaterThan(.5).and(isLeaf), smoothstep(.06, .34, abs(dot(face, V))), float(1));
+  const solid = select(isLeaf, t.a.mul(select(lay.greaterThan(.5), .9, lod.mul(.16).add(1))), float(1)).greaterThan(.45);
+  if (!solid_) { m.maskNode = inBand(iA).and(solid).and(edge.greaterThan(dither())); m.maskShadowNode = solid; } m.positionNode = plantPlace(); m.castShadowPositionNode = Fn(() => sway(U.time))();
+  return m;
+}
+
+/** far away: a picture of the whole tree, taken from six sides, that turns with the eye. Drawn for every tree of the map at once; the near ones fold away */
+export function farMaterial(col: THREE.Texture, nor: THREE.Texture, cells: number[][] /* column, row, half width, height, metres where the picture takes over, height of the trunk */) {
+  const m = new THREE.MeshStandardNodeMaterial() as Leafy; m.side = THREE.DoubleSide; const c = attribute('position', 'vec3') as N, aP = uniformArray(cells.map((c) => new THREE.Vector4(c[0], c[1], c[2], c[3])), 'vec4').element(int(iQ.x.add(.5))) as N /* cell column, row of its first picture, half width, height; which tree it is rides in iQ.x */, N6 = 6;
+  const trunk = uniformArray(cells.map((c) => c[5]), 'float').element(int(iQ.x.add(.5))) as N, yaw = atan(iQ.y, iQ.w).mul(2), build = (toward: N) => { const d = normalize(vec3(toward.x, 0, toward.z)), right = vec3(d.z, 0, d.x.negate()), y = c.y.mul(aP.w), tf = min(1, y.div(trunk)); /* stretched and leaning exactly as in `sway` */ return right.mul(c.x.mul(aP.z).mul(iA.w)).add(vec3(0, y.add(iC.w.mul(tf)).mul(iA.w), 0)).add(vec3(cos(iC.z), 0, sin(iC.z)).mul(iC.y).mul(pow(tf, float(1.7)))).add(iA.xyz).add(d.mul(.4)); };
+  const eye = (U.eye as N).sub(iA.xyz), dist = length(eye.xz), starts = uniformArray(cells.map((c) => c[4]), 'float').element(int(iQ.x.add(.5))) as N, gone = step(starts.mul(.86), dist);
+  m.positionNode = Fn((_: any, b: any) => { const p = mix(iA.xyz.sub(vec3(0, 60, 0)), build(eye), gone); if (b.needsPreviousData()) positionPrevious.assign(p); return p; })(); m.castShadowPositionNode = Fn(() => mix(iA.xyz.sub(vec3(0, 60, 0)), build(U.sunDir), gone.mul(step(dist, 460))))();
+  const cell = (dir: N, k: N) => { const a = fract(atan(dir.x, dir.z).sub(yaw).div(6.28318)).mul(N6), i = mod(floor(a.add(k)), N6); return vec2(aP.x.add(i).add(c.x.mul(.5).add(.5)).div(12), aP.y.add(float(1).sub(c.y)).div(8)); };
+  const n = dither(), u0 = varying(cell(eye, float(0))) as N, u1 = varying(cell(eye, float(1))) as N, fr = varying(fract(fract(atan(eye.x, eye.z).sub(yaw).div(6.28318)).mul(N6))) as N, uv = select(fr.greaterThan(fract(n.mul(7.3))), u1, u0), sx = dFdx(u0), sy = dFdy(u0), t = (texture(col, uv) as N).grad(sx, sy), q = (texture(nor, uv) as N).grad(sx, sy); // (the two sides are mixed dot by dot: the slope must come from one of them, or the mips go wild)
+  const seed = varying(iC.x) as N, r1 = fract(seed.mul(7.13)), r2 = fract(seed.mul(3.71)), who = mix(vec3(.84, .92, .92), vec3(1.16, 1.06, .82), r1).mul(r2.mul(.36).add(.82)); m.colorNode = vec4(t.rgb.mul(who).mul(1.0), 1); m.aoNode = float(.72);
+  const d = normalize(varying(vec3(eye.x, 0, eye.z))) as N, nx = q.x.mul(2).sub(1), ny = q.y.mul(2).sub(1), nz = sqrt(max(0, float(1).sub(nx.mul(nx)).sub(ny.mul(ny)))), wn = vec3(d.z, 0, d.x.negate()).mul(nx).add(vec3(0, ny, 0)).add(d.mul(nz)).add(vec3(0, .25, 0)); m.normalNode = (cameraViewMatrix as N).mul(vec4(normalize(wn), 0)).xyz; m.roughnessNode = float(.62); m.metalnessNode = float(0); m.thinNode = t.rgb.mul(who).mul(vec3(1.1, 1.05, .5)).mul(q.z);
+  m.maskNode = t.a.greaterThan(.4).and(smoothstep(varying(starts.mul(.88)), varying(starts.mul(1.12)), varying(dist)).greaterThan(dither())); m.maskShadowNode = t.a.greaterThan(.4); return m;
+}
+/** the surface's normal with a picture's bumps laid on, using the slope of its uv over the screen */
+const bumped = Fn(([n, uv, b]: any) => { const q1 = dFdx(positionWorld), q2 = dFdy(positionWorld), s1 = dFdx(uv), s2 = dFdy(uv), T = q1.mul(s2.y).sub(q2.mul(s1.y)), B = q2.mul(s1.x).sub(q1.mul(s2.x)), k = float(1).div(sqrt(max(dot(T, T), dot(B, B))).add(1e-9)); return normalize(n.add(T.mul(b.x).add(B.mul(b.y)).mul(k))); });
+
+/** numbers of the glowing parts (hard.py G) */
+const GLOW = { lamp: 1, red: 2, yellow: 3, green: 4, hand: 5, walk: 6, ad: 7, cabin: 8, navred: 9, navgreen: 10, anchor: 11, screen: 12, pool: 13, glass: 14, cloth: 15, tail: 16, bulb: 17, flag: 18 };
+/** everything made by hand: metal, wood, plastic, cloth, signs, adverts, lamps, boats. iC = own colour (lamps: colour of the light; signs: x = second name) and the thing's own number (signals: 0 red 1 yellow 2 green; names and adverts: which) */
+export function hardMaterial(tex: THREE.Texture, texN: THREE.Texture, signs: THREE.Texture, ads: THREE.Texture, names: THREE.Texture, solid_ = false) {
+  const m = new THREE.MeshStandardNodeMaterial(); m.side = THREE.DoubleSide; const lay = varying(aC.w.mul(255)).add(.5).floor() as N, code = varying(aW.z.mul(255)).add(.5).floor() as N, uv = aUv as N, own = varying(iC) as N, is = (n: number) => code.sub(n).abs().lessThan(.5);
+  const bob = uniform(0).onObjectUpdate(({ object }: any) => object.userData.bob ?? 0) as N;
+  const where = (time: N): N => { let p: N = positionLocal.mul(iA.w); const c = aW.z.mul(255), W = U.wind as N, ws = length(W).mul(.12), ph = iA.x.add(iA.z.mul(1.7)), q = aW.w;
+    // flags roll out from the pole; canvas only trembles
+    const f = step(17.5, c).mul(step(c, 18.5)), wave = sin(q.mul(7.5).sub(time.mul(5.2)).add(ph)).mul(.17).add(sin(q.mul(13).sub(time.mul(8.3)).add(ph).add(p.y.mul(2))).mul(.05)).mul(q.sqrt()), cl = step(14.5, c).mul(step(c, 15.5)); p = p.add(vec3(f.mul(q.mul(q)).mul(-.12), f.mul(q.mul(q)).mul(-.32).add(cl.mul(sin(time.mul(2.3).add(ph).add(p.x.mul(1.4)))).mul(.012).mul(ws.add(.4))), f.mul(wave)));
+    // boats at their moorings: slow heave, a little roll and nod
+    const a = sin(time.mul(.71).add(ph)).mul(bob), b = sin(time.mul(.53).add(ph.mul(1.3))).mul(bob); p = p.add(vec3(p.y.mul(a).mul(-1), p.x.mul(a).add(p.z.mul(b).mul(.4)).add(sin(time.mul(.93).add(ph.mul(.7))).mul(bob).mul(2.2)), 0)); return turn(p, iQ).add(iA.xyz); };
+  m.positionNode = Fn((_: any, b: any) => { if (b.needsPreviousData()) positionPrevious.assign(where((U.time as N).sub(U.dt))); return where(U.time); })(); m.castShadowPositionNode = Fn(() => where(U.time))();
+  const cell = (id: N): N => { const i = floor(id.add(.5)), st = vec2(mod(i, 12).add(uv.x).div(12), floor(i.div(12)).add(uv.y).mul(38 / 2048)), hw = vec2(i.sub(1000).add(uv.x).div(4), uv.y.mul(592).add(1456).div(2048)); return select(i.lessThan(999.5), st, hw); }, adCell = (id: N): N => { const i = floor(id.add(.5)); return select(i.lessThan(7.5), vec2(mod(i, 2).add(uv.x).div(2), floor(i.div(2)).add(uv.y).mul(300 / 2048)), vec2(i.sub(8).add(uv.x).mul(341 / 2048), uv.y.mul(512).add(1200).div(2048))); };
+  const gx = dFdx(uv), gy = dFdy(uv), L = int(lay.clamp(0, 15)), t = (texture(tex, uv) as N).depth(L).grad(gx, gy), q = (texture(texN, uv) as N).depth(L).grad(gx, gy), isPic = lay.greaterThan(31.5), nm = cell(select(lay.greaterThan(34.5), own.x, own.w)), big = select(own.w.greaterThan(999.5).and(lay.lessThan(33.5)), vec2(.25, 592 / 2048), vec2(1 / 12, 38 / 2048)), ac = adCell(own.w), abig = select(own.w.lessThan(7.5), vec2(.5, 300 / 2048), vec2(341 / 2048, .25));
+  const sg = (texture(signs, uv) as N).grad(gx, gy).rgb, na = (texture(names, nm) as N).grad(gx.mul(big), gy.mul(big)).rgb, ad = (texture(ads, ac) as N).grad(gx.mul(abig), gy.mul(abig)).rgb, pic = select(lay.lessThan(32.5), sg, select(lay.sub(34).abs().lessThan(.5), ad, na)), vc = aC.rgb.mul(aC.rgb), base = mix(vc, own.rgb, varying(aW.w).mul(step(code, 17.5)));
+  const wear = float(1).sub(t.a).mul(2), ao = varying(aN.w) as N, big2 = (texture(tex, positionWorld.xz.add(positionWorld.y).mul(.21)) as N).depth(int(0)).r; // slow stains, larger than one tile
+  const hard = mix(base.mul(t.rgb.div(.8)), vec3(.20, .13, .085), wear.mul(.75)).mul(mix(float(1), big2.mul(.55).add(.56), select(lay.sub(5).abs().lessThan(.5), .22, 1))); const alb = select(isPic, pic.mul(vc), hard); m.colorNode = vec4(alb.mul(ao.mul(.4).add(.6)), 1);
+  (m as Leafy).thinNode = select(is(GLOW.cloth).or(is(GLOW.flag)), alb.mul(.5), vec3(0)); // sun through canvas
+  const N0 = turned(), V = normalize(U.eye.sub(positionWorld)) as N, n = select(dot(N0, V).lessThan(-.02), N0.negate(), N0), nb = bumped(normalize(n), uv, select(isPic, vec2(0), q.xy.mul(2).sub(1).mul(vec2(1.1, -1.1)))); m.normalNode = (cameraViewMatrix as N).mul(vec4(nb, 0)).xyz;
+  const up = saturate(nb.y), wet = (U.wet as N).mul(up.mul(.5).add(.5)); m.roughnessNode = aW.y.add(select(isPic, 0, q.z.sub(.5))).add(wear.mul(.3).mul(select(isPic, 0, 1))).sub(wet.mul(.25)).clamp(.04, 1); m.metalnessNode = aW.x.mul(select(isPic, 0, float(1).sub(wear.mul(.7)))); m.aoNode = ao.mul(.9).add(.1);
+  // what shines, and when
+  const nt = U.night as N, st = own.w, flash = step(.5, fract((U.time as N).mul(1.0))), E = (c: N, k: any): N => vec3(...(c as [number, number, number])).mul(k); let e: N = vec3(0);
+  const put = (id: number, v: N) => { e = select(is(id), v, e); };
+  put(GLOW.lamp, own.rgb.mul(nt.mul(own.w)).mul(nits(9000))); put(GLOW.red, E([1, .06, .02], step(st, .5)).mul(nits(9000))); put(GLOW.yellow, E([1, .48, .02], step(.5, st).mul(step(st, 1.5))).mul(nits(9000))); put(GLOW.green, E([.03, 1, .46], step(1.5, st).mul(step(st, 2.5))).mul(nits(6500)));
+  put(GLOW.hand, E([1, .26, .04], sg.r.mul(select(st.lessThan(.5), 1, select(st.greaterThan(1.5), flash, 0)))).mul(nits(6000))); put(GLOW.walk, E([.88, .96, 1], sg.r.mul(select(st.sub(1).abs().lessThan(.5), 1, 0))).mul(nits(6000))); put(GLOW.ad, ad.mul(nits(nt.mul(-90).add(170)))); put(GLOW.cabin, E([1, .68, .38], nt).mul(nits(26))); put(GLOW.navred, E([1, .05, .03], nt).mul(nits(2500))); put(GLOW.navgreen, E([.05, 1, .3], nt).mul(nits(2200))); put(GLOW.anchor, E([1, .92, .8], nt).mul(nits(6000))); put(GLOW.screen, E([.5, .75, .3], 1).mul(nits(120))); put(GLOW.pool, E([.05, .55, .9], nt).mul(nits(700))); put(GLOW.bulb, vc.mul(nt).mul(nits(1600))); m.emissiveNode = e;
+  const see = select(is(GLOW.glass), select(lay.sub(15).abs().lessThan(.5), step(.42, t.r), step(.70, dither())), 1), dark = select(is(GLOW.hand), step(.5, st).mul(step(st, 1.5)).lessThan(.5), select(is(GLOW.walk), st.sub(1).abs().lessThan(.5), true)); // the unlit picture of a walk signal lies behind the lit one
+  if (!solid_) { m.maskNode = inBand(iA).and(see.greaterThan(.5)).and(dark); m.maskShadowNode = select(is(GLOW.glass), false, true); } return m;
+}
+export { iA, iQ, iC, aN, aC, aW, aUv, turn, turned, inBand, band };

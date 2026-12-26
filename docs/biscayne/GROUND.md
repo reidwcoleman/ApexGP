@@ -1,0 +1,21 @@
+# Ground and water
+`src/biscayne/sys/ground.ts`, `sys/water.ts`, `src/biscayne/ground/*`, `tools/biscayne/ground/*`, `public/biscayne/ground/*`.
+
+## For other builders
+* `ctx.ground.at(x, z, near)` works as in ctx.ts for all full tiles (560 m around the focus). `ctx.sys.ground.settled()` = promise that everything round the focus stands (use it after a jump: `BB.cam(...); await BB.ctx.sys.ground.settled()`).
+* `ctx.sys.ground.skid(id, x, y, z, dirx, dirz, width, strength)`: call every frame for each wheel (`id` = any number that is the wheel's own; x, y, z = where it touches). `strength` 0..1, 0 lifts the wheel. On sand, grass and soil it draws furrows by itself: there call it for rolling wheels too, with .5-1. 5000 pieces of .28 m for the whole world, gone after 100 s.
+* `ctx.sys.water.heightAt(x, z)` height of the water now (bay chop, ocean swell, breaking waves): checked against the drawn surface. `ctx.sys.water.addWake(id, x, z, dirx, dirz, width, speed)` every frame while a boat moves (speed m/s, width of the hull).
+* `ctx.sys.ground.kit` the pictures (surface arrays, noise, distance maps), `ctx.sys.ground.mats` the materials.
+* Solid under the key `geo`: parapets, ramp walls, columns, and the quays (from -4 m to just under the edge: whoever is in the water cannot swim into the land; nothing stops a car from driving off).
+* `shared.ts`: `ground.add` takes a ready search grid as last argument (`ground/grid.ts`).
+
+## How it works
+* The worker unpacks a tile, splits it by look (`road` asphalt, decks, lots; `hard` pavements, kerbs, walls, pavers, planks; `soft` grass, sand, soil, pools; `paint`; `decals`; `shade` = shadow casters: decks and columns only), makes the height grid and lays covers, patches and cracks on the triangles. One piece a frame goes up.
+* `far.binz`: the whole city in 257 000 triangles (kerbs melted, tile borders kept corner for corner). Its corners fall away where a full tile stands (`state` texture). Both looks turn into the same `afar()` colour before 540 m, so the change is not seen. A plain copy is on `LAYER.reflect` for the car's mirrors.
+* Distance maps (half a metre a dot, 4 x 4 tiles that wrap round): metres to the road's edge, to the lane's middle, to grass or sand, braking zones, turning lanes, direction of the street. Gutters, scoring lines, tyre paths, oil, kerb paint all come from them. Outside the 4 x 4 tiles they fade out.
+* Surfaces: 12 scans at 1024 dots; two shifted copies mixed by a slow noise so that no tile shows; colours are ratios, the tone is set in `mats.ts`.
+* `ground/sea.ts`: all waves, once for shaders and once for the processor. Keep both the same. The surf comes from the distance to the shoreline (`shore.json`), the sand and the water share `swash()`.
+* Water colour = photograph (`water.webp`); clear shallows over sand at the ocean beach; small waves from a looping wave picture (`waves.ts`) at three sizes, what is too fine to see becomes roughness; skyline, lights and clouds are mirrored from the last frame (`FAR_MIRROR`), the engine does what is nearer than 160 m.
+
+## Making the files again (after a change of the map)
+`tools/biscayne/heavy.sh cpu assets-src/biscayne/venv/bin/python tools/biscayne/ground/maps.py` (lines, decals, shore, water; needs the geo work files), `tools/biscayne/heavy.sh cpu node tools/biscayne/ground/far.mjs`, `.../textures.py` (needs `assets-src/biscayne/ground/tex`).

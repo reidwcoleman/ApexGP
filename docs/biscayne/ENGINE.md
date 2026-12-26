@@ -1,0 +1,49 @@
+# The light and the picture (engine)
+
+Since Dec 25 `src/biscayne/engine.ts` starts the real engine (`src/biscayne/gfx/`). `?eng=1` still gives the first simple one, `?q=low|medium|high|ultra` picks the quality.
+
+## What you must do in a material: almost nothing
+Use `MeshStandardNodeMaterial` / `MeshPhysicalNodeMaterial` and give honest values. Sun, shadows, sky, the darkness of street canyons, bounce, mirrors, wet-road reflections and lamps come by themselves (custom lights node on the renderer; there are **no lights in the scene, no `scene.environment`, do not add any**). `envMapIntensity` and `envMap` do nothing.
+* Albedo (linear): asphalt .05-.10, concrete .35-.5, white stucco .75-.8 (never above .82), pastel paint .45-.7, grass .06-.12, dry sand .45, black rubber .03. If something looks too dark or bright, first check its colour, not the light.
+* Roughness is what makes things real: asphalt .85-.95, stucco .8-.9, painted metal .3-.5, glass .03-.08, lacquer `clearcoat: 1, clearcoatRoughness: .01-.03`.
+* Emissive in **real units**: `m.emissiveNode = color.mul(nits(n))` with `nits` from `gfx/surface.ts` (n = candela per square metre): lit room through a window 10-60, shop window 200-600, phone 400, neon tube 800-2500, brake lamp 2000, headlamp lens 20000, LED wall 3000. It follows the exposure of the hour: by day the same sign is hardly seen beside the sun, as in life. A plain number like `emissive 2` glows at every hour.
+* Leaves, awnings, umbrellas, cloth: `(m as any).thinNode = vec3(r,g,b)` = the colour of sunlight that comes *through* (leaf .16,.26,.03). Skin: `(m as any).skinNode = float(1)` lets light creep round the edge of the shade, red first.
+* Things that must not write a false mirror normal: `transparent = true` materials leave the normals behind them alone.
+* The depth buffer runs from 1 (near) to 0 (far), 32-bit float: 6 mm markings do not flicker at 1 km. `polygonOffset` keeps its usual meaning (negative = nearer): the engine turns it round.
+* If you move vertices in the shader, also set `positionPrevious` (or keep it slow).
+
+* A material property that ends in `Node` belongs to the program: change it and the program is built anew. Use `uniform()`s for what changes.
+* **Every different node graph is one more program to build** (picture + reflections + shadow, 0.1-0.3 s each on a cold start). Share materials; put differences in vertex data, instance data or textures, not in constants typed into the graph.
+* At most 16 samplers per material; the engine uses 5, so up to 11 filtered textures (use texture arrays, atlases). `NearestFilter` textures need none.
+
+## Helpers in `src/biscayne/gfx/surface.ts`
+`wetSurface({color, roughness, normal, porosity, puddle, height}) -> {color, roughness, normal, water}` darkens and polishes by `U.wet`, puddles by world place, rings by `U.rain`; `puddleMask(xz, amount)`, `ripples(xz)`, `nits(n)`, `coatPaint({color, flake})`.
+`U` (`uniforms.ts`): time, dt, night, wet, rain, cloud, sunDir (sun or moon), sunColor, wind, eye, unit (scene light per lux).
+
+## Layers
+`import { LAYER } from '../gfx/shadows'`: 0 = everything (default). `LAYER.main` (3) = in the picture and shadows, not in the player's reflections: **the player's own car belongs here** (`o.traverse(x => x.layers.set(3))`), also detail nobody misses in a mirror. `LAYER.reflect` (2) = only in reflections (cheap stand-ins). `LAYER.shadow` (4) = only casts a shadow (cheap stand-ins with `castShadow`). `object.userData.noReflect = true` also keeps an object out of reflections.
+
+## Shadows
+Four maps around the player: 22, 76, 260, 860 m wide; the third every 3rd frame, the last every 9th. Beyond that the heights of `buildings.binz` shade the city for nothing. `castShadow` costs a draw in every map the object touches; the engine skips single meshes smaller than about a dot and a half. Never use `DynamicDrawUsage` tricks: a buffer goes to the chip when its `needsUpdate`/version changes, not otherwise. Alpha-tested leaves: keep the shadow material simple, or give `castShadow` to a coarser LOD.
+
+## Lamps
+`ctx.lamps.add({x,y,z,r,g,b,power,reach,dir,on,night})`: `power` in **candela**: street lamp 2000-4000, bollard 60, wall lamp 100-200, metre of neon 50-100, shop window 200-400, headlamp 15000-25000 with a narrow `dir`, tail lamp 15, brake lamp 60. `reach` = where it ends (m): street lamp 25-30, neon 10-14, headlamp 60-80. Colour with the largest part 1: warm LED 1,.78,.5; neutral 1,.9,.78; sodium 1,.55,.18.
+Lamps on walls should have `dir: [nx, 0, nz, -0.1]` (away from the wall), or they shine through the building. Up to 640 around the player shine at once, 24 per 8 m cell: a neon tube is 2-4 lamps, not 20. Thousands may be registered; far ones light the ground through a map. `night: false` = also by day. Moving lamps: just change x, y, z, dir of the handle.
+
+Standing lamps without an `on` function also feed the city's light map (far streets, glow between walls); lamps with `on` do not. Narrow strong lamps (cos > .8, over 2500 cd) get a beam in the damp air by themselves.
+
+## Units
+`U.unit` = scene irradiance for one lux; it follows the sun's altitude (4.4e-5 at noon, 2e-3 at sunset, 0.055 at night), so a scene value of 1 always is "about as bright as a well-lit pale wall". Sun at noon about 5, clear sky about 1.2 (irradiance). Eye adaptation then moves the picture by at most a stop or so. The sun stands as over Miami in late February: sunrise 6:55, noon 12:35, sunset 18:20; lamps come on between 17:55 and 19:00 (`env.night` 0..1).
+`env`: `hour`, `cloud` (0 .1 clear with a few heaps, .25 usual, .6 much, 1 overcast), `rain`, `wet`, `wind`. After a jump of the hour the clouds take about a dozen frames to follow.
+
+## How a frame is made (`gfx/`)
+`real.ts` runs it. `atmos.ts` air tables, sun, units. `clouds.ts` marched cumulus and cirrus into a picture of the whole sky, a strip a frame, faded in. `city.ts` map of the whole city at 8 m: open sky at four heights (geo/skyvis.webp), height of the skyline's shadow (from buildings.binz, 9 cheap steps when the sun moves), light of all lamps, shadows of the clouds. `env.ts` sky, sky by roughness, the player's surroundings (one side of a cube every other frame). `shadows.ts`. `lamps.ts`. `light.ts` the one light function for every material. `screen.ts` half-size depth, mirrors, occlusion + bounce, frame joining (upscaling), glow, exposure, camera look, photo lens. `rain.ts`, `surface.ts`. `simple.ts` = the picture without WebGPU.
+Mirrors, occlusion and bounce are worked out from this frame and used by the materials in the next one, looked up where the surface was then. That is why wet roads, paint and glass all get them without doing anything.
+
+## What costs what (M1, 1600x900, high, measured with `BB.bench` and `BB.eng.costs()`)
+Empty stage 4.2 ms altogether (processor 0.6). Shading everything on the screen once about 5-6 ms: sun shadows 2-3, mirrors 1.5, screen light 1.5, contact 1, lamps .5. Three draws cost about 7 microseconds of processor per object **per pass** (picture, each shadow map, reflections): merge and instance. Leaves cost most: every layer of cut-out cards is shaded, so keep them few and tight, set `thinNode` (cheaper light path) and use far LODs early.
+Qualities: low .5 inner size, no mirrors or occlusion; medium .58; high .67; ultra .85. The inner picture shrinks by itself (down to `min`) when frames take over 21 ms, and grows back.
+
+## For tests
+`BB.eng.screen.show.value = 1..6` movement, joined frames, occlusion, bounce, mirrors, normals+gloss (0 = picture). `BB.eng.screen.photo = {focus: 6, stop: 1.8}` depth of field. `BB.eng.costs()` ms of each part. `?gpu` then `BB.eng.timings()`. `?cut=sun,contact,screen,mirror,lamps` leaves light out. `?dyn=0` fixed inner size. `?salt=7` first-visit (cold) shader time. `BB.eng.pending` programs still being built: things appear when theirs is ready, the picture never waits. **While loading, `await (window.BB?.eng ?? eng).warm(objects)`** (also `ctx.sys.engine.warm`) builds them ahead.
+`?only=_engine_test` the engine's yard (street, balls, neon, 300 lamps); `?only=_engine_ground,buildings,props&at=2940,-357,0` real streets on a plain ground.

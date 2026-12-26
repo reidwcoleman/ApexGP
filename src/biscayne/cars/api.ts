@@ -1,0 +1,106 @@
+import type * as THREE from 'three/webgpu';
+/** CARS: what other parts may use. Reach it as `ctx.sys.cars` (sys/cars.ts): `make(id, opts) -> CarView`, `fleet: Fleet`, and the tables here.
+ *
+ *  A car's own frame: origin ON THE ROAD, midway between the axles; +z = nose, +y = up, +x = the car's LEFT (driver's side).
+ *  yaw like everywhere (0 = nose to the south, + turns toward +x). Turning order YXZ, three.js signs:
+ *  pitch + = nose DOWN, roll + = leans to its RIGHT (left side rises), steer + = to the LEFT. All radians, metres. */
+
+export type HeroId = 'fulgor' | 'marea' | 'brisa';
+export type FleetType = 'sedan' | 'saloon' | 'compact' | 'coupe' | 'convertible' | 'suv' | 'crossover' | 'bigsuv' | 'offroad' | 'pickup' | 'minivan' | 'taxi' | 'police' | 'van' | 'stepvan' | 'boxtruck' | 'bus' | 'classic50' | 'classic59' | 'classic70' | 'classic80' | 'muscle' | 'scooter' | 'motorbike';
+export type EngineKind = 'v12' | 'v8tt' | 'v8' | 'v6' | 'i4' | 'diesel' | 'electric' | 'bike';
+
+/** lamp bits, for CarState.lights and FleetHandle.set. Turn bits may stay set: the car blinks by itself (1.5 Hz) */
+export const LIGHT = { drl: 1, low: 2, high: 4, brake: 8, left: 16, right: 32, reverse: 64, siren: 128, cabin: 256 } as const;
+
+export interface CarSpec {
+  id: string; name: string; maker: string; kind: 'hero' | 'fleet';
+  /** outside size, metres */ length: number; width: number; height: number;
+  /** axle to axle; the origin is midway */ wheelbase: number; /** wheel centre to wheel centre, front / rear */ track: [number, number]; /** tyre radius front / rear */ wheelR: [number, number]; tyreW: [number, number];
+  /** centre of the body box ahead of the origin (+z) */ ahead: number;
+  /** kg, share of it on the front axle, height of the centre of mass */ mass: number; front: number; cg: number;
+  /** kW at rpm, Nm at rpm */ power: [number, number]; torque: [number, number]; idle: number; redline: number;
+  /** m/s */ topSpeed: number; gears: number[]; final: number; drive: 'rwd' | 'awd' | 'fwd'; engine: EngineKind;
+  /** drag coefficient x area, downforce coefficient x area */ cda: number; cla: number; /** tyre grip, dry */ grip: number;
+  /** driver's eyes in the car's frame [x, y, z] */ eye: [number, number, number];
+  /** where things are, own frame: headlamps, tail lamps, exhaust tips */ lamps?: { head: [number, number, number][]; tail: [number, number, number][] }; exhaust?: [number, number, number][];
+}
+
+/* gear ratios, long to short */
+const G7 = [3.91, 2.44, 1.81, 1.46, 1.19, .97, .84], G8 = [5.0, 3.2, 2.14, 1.72, 1.31, 1, .82, .64], G7D = [3.08, 2.19, 1.63, 1.29, 1.03, .84, .69], G6 = [4.15, 2.37, 1.56, 1.16, .86, .69];
+const hero = (s: Partial<CarSpec> & { id: string; name: string; maker: string }): CarSpec => ({ kind: 'hero', length: 4.7, width: 2.0, height: 1.16, wheelbase: 2.7, track: [1.68, 1.64], wheelR: [.345, .36], tyreW: [.255, .345], ahead: 0, mass: 1600, front: .43, cg: .45, power: [540, 8200], torque: [720, 6500], idle: 950, redline: 8500, topSpeed: 95, gears: G7, final: 3.4, drive: 'awd', engine: 'v12', cda: .72, cla: 1.1, grip: 1.25, eye: [.36, 1.02, -.12], ...s });
+const road = (id: string, s: Partial<CarSpec>): CarSpec => ({ id, name: id, maker: '', kind: 'fleet', length: 4.7, width: 1.84, height: 1.46, wheelbase: 2.8, track: [1.58, 1.58], wheelR: [.33, .33], tyreW: [.215, .215], ahead: 0, mass: 1550, front: .58, cg: .55, power: [140, 6000], torque: [250, 4000], idle: 750, redline: 6500, topSpeed: 55, gears: G6, final: 3.7, drive: 'fwd', engine: 'i4', cda: .68, cla: 0, grip: .95, eye: [.38, 1.2, .05], ...s });
+
+/** sizes are MEASURED on the finished models (tools/biscayne/blender/cars), the rest chosen to fit the class */
+export const SPECS: Record<HeroId | FleetType, CarSpec> = {
+  fulgor: hero({ id: 'fulgor', name: 'Fulgor V12', maker: 'Alcione', length: 4.87, width: 2.169, height: 1.128, wheelbase: 2.805, track: [1.776, 1.782], wheelR: [0.336, 0.368], tyreW: [0.315, 0.368], ahead: 0.162, eye: [0.385, 0.975, -0.21] }),
+  marea: hero({ id: 'marea', name: 'Marea 8T', maker: 'Corvina', length: 4.53, width: 2.081, height: 1.207, wheelbase: 2.668, track: [1.67, 1.603], wheelR: [0.348, 0.348], tyreW: [0.255, 0.261], ahead: 0.144, eye: [0.365, 1.037, -0.13], mass: 1450, front: .42, power: [530, 7800], torque: [770, 5000], idle: 850, redline: 8200, topSpeed: 94, gears: G7D, final: 4.3, drive: 'rwd', engine: 'v8tt', cda: .66, cla: .9 }),
+  brisa: hero({ id: 'brisa', name: 'Brisa GT', maker: 'Halcyon', length: 4.6, width: 1.846, height: 1.155, wheelbase: 2.905, track: [1.548, 1.598], wheelR: [0.323, 0.342], tyreW: [0.262, 0.31], ahead: -0.005, eye: [0.34, 1.007, -0.2], mass: 1750, front: .5, cg: .48, power: [450, 6500], torque: [700, 2500], idle: 750, redline: 7200, topSpeed: 88, gears: G8, final: 2.9, drive: 'rwd', engine: 'v8', cda: .72, cla: .3 }),
+  sedan: road('sedan', { length: 4.93, width: 2.124, height: 1.438, wheelbase: 2.852, track: [1.606, 1.606], wheelR: [0.33, 0.33], tyreW: [0.229, 0.229], ahead: -0.017, eye: [0.38, 1.13, -0.05], mass: 1500 }),
+  saloon: road('saloon', { length: 4.899, width: 2.158, height: 1.457, wheelbase: 2.882, track: [1.613, 1.613], wheelR: [0.331, 0.331], tyreW: [0.255, 0.255], ahead: -0.141, eye: [0.38, 1.14, -0.12], mass: 1850, drive: 'rwd', engine: 'v6', power: [225, 5500], torque: [370, 3500] }),
+  compact: road('compact', { length: 4.38, width: 2.019, height: 1.42, wheelbase: 2.471, track: [1.453, 1.487], wheelR: [0.321, 0.321], tyreW: [0.269, 0.269], ahead: -0.063, eye: [0.36, 1.12, -0.1], mass: 1320, power: [85, 5200], torque: [165, 2600] }),
+  coupe: road('coupe', { length: 4.489, width: 2.153, height: 1.241, wheelbase: 2.709, track: [1.587, 1.587], wheelR: [0.359, 0.359], tyreW: [0.285, 0.285], ahead: 0.018, eye: [0.37, 0.98, -0.45], mass: 1540, drive: 'rwd', engine: 'v8', power: [340, 6000], torque: [630, 4600], topSpeed: 80, cda: .6 }),
+  convertible: road('convertible', { length: 5.3, width: 2.069, height: 1.455, wheelbase: 3.122, track: [1.629, 1.629], wheelR: [0.368, 0.368], tyreW: [0.254, 0.254], ahead: -0.206, eye: [0.42, 1.18, -0.1], mass: 1950, drive: 'rwd', engine: 'v8', power: [140, 4000], cda: .95, topSpeed: 45 }),
+  suv: road('suv', { length: 4.93, width: 2.237, height: 1.789, wheelbase: 2.968, track: [1.663, 1.663], wheelR: [0.382, 0.382], tyreW: [0.321, 0.321], ahead: -0.107, eye: [0.4, 1.4, -0.05], mass: 2300, cg: .7, engine: 'v8', drive: 'awd', power: [390, 5600], torque: [650, 2000], cda: .95, topSpeed: 70 }),
+  crossover: road('crossover', { length: 5.05, width: 2.243, height: 1.752, wheelbase: 3.0, track: [1.653, 1.653], wheelR: [0.394, 0.394], tyreW: [0.28, 0.28], ahead: -0.058, eye: [0.4, 1.38, 0], mass: 2100, cg: .72, engine: 'v6', drive: 'awd', power: [245, 5500], torque: [440, 2900], cda: .92 }),
+  bigsuv: road('bigsuv', { length: 4.86, width: 2.019, height: 1.786, wheelbase: 2.911, track: [1.67, 1.67], wheelR: [0.388, 0.388], tyreW: [0.339, 0.339], ahead: -0.111, eye: [0.4, 1.44, -0.05], mass: 2350, cg: .8, engine: 'v8', drive: 'awd', power: [370, 6000], torque: [620, 2500], cda: 1.0 }),
+  offroad: road('offroad', { length: 4.2, width: 1.611, height: 1.796, wheelbase: 2.427, track: [1.806, 1.806], wheelR: [0.418, 0.418], tyreW: [0.34, 0.34], ahead: -0.074, eye: [0.36, 1.5, -0.25], mass: 1850, cg: .85, engine: 'v6', drive: 'awd', power: [210, 6350], cda: 1.3, topSpeed: 47 }),
+  pickup: road('pickup', { length: 5.45, width: 2.041, height: 1.824, wheelbase: 3.265, track: [1.692, 1.692], wheelR: [0.417, 0.417], tyreW: [0.34, 0.34], ahead: -0.128, eye: [0.38, 1.44, 0.1], mass: 2250, cg: .82, engine: 'v6', drive: 'awd', power: [230, 5500], torque: [500, 2000], cda: 1.2 }),
+  minivan: road('minivan', { length: 5.1, width: 1.893, height: 1.951, wheelbase: 3.143, track: [1.565, 1.513], wheelR: [0.352, 0.352], tyreW: [0.302, 0.302], ahead: -0.067, eye: [0.42, 1.42, 0.45], mass: 2050, cg: .75, engine: 'v6', power: [210, 6000], cda: .95 }),
+  taxi: road('taxi', { length: 5.39, width: 1.998, height: 1.677, wheelbase: 2.975, track: [1.668, 1.668], wheelR: [0.348, 0.348], tyreW: [0.257, 0.257], ahead: -0.146, eye: [0.4, 1.16, -0.05], mass: 1850, drive: 'rwd', engine: 'v8', power: [165, 4900], cda: .85 }),
+  police: road('police', { length: 5.39, width: 1.998, height: 1.575, wheelbase: 2.975, track: [1.668, 1.668], wheelR: [0.348, 0.348], tyreW: [0.257, 0.257], ahead: -0.146, eye: [0.4, 1.16, -0.05], mass: 1950, drive: 'rwd', engine: 'v8', power: [186, 5000], torque: [400, 4000], cda: .9, topSpeed: 58 }),
+  van: road('van', { length: 5.95, width: 1.725, height: 2.231, wheelbase: 3.158, track: [1.46, 1.46], wheelR: [0.32, 0.32], tyreW: [0.212, 0.212], ahead: -0.538, eye: [0.45, 1.68, 0.95], mass: 2600, cg: .95, engine: 'diesel', drive: 'rwd', power: [120, 3800], torque: [360, 1600], redline: 4600, cda: 1.6, topSpeed: 42 }),
+  stepvan: road('stepvan', { length: 6.9, width: 2.226, height: 2.276, wheelbase: 4.081, track: [1.585, 1.869], wheelR: [0.346, 0.346], tyreW: [0.34, 0.281], ahead: -0.656, eye: [0.5, 1.75, 1.35], mass: 4800, cg: 1.25, engine: 'diesel', drive: 'rwd', power: [130, 2600], torque: [600, 1400], redline: 3200, cda: 3.6, topSpeed: 31 }),
+  boxtruck: road('boxtruck', { length: 6.395, width: 1.725, height: 3.212, wheelbase: 3.158, track: [1.46, 1.46], wheelR: [0.32, 0.32], tyreW: [0.212, 0.212], ahead: -0.76, eye: [0.45, 1.68, 1.0], mass: 4600, cg: 1.3, engine: 'diesel', drive: 'rwd', power: [130, 3200], torque: [500, 1600], redline: 4200, cda: 3.8, topSpeed: 33 }),
+  bus: road('bus', { length: 12.1, width: 2.505, height: 2.984, wheelbase: 5.607, track: [2.041, 1.851], wheelR: [0.527, 0.526], tyreW: [0.307, 0.34], ahead: -0.429, eye: [0.6, 1.75, 4.2], mass: 12500, cg: 1.25, engine: 'diesel', drive: 'rwd', power: [210, 2200], torque: [1200, 1300], redline: 2500, cda: 4.6, topSpeed: 27 }),
+  classic50: road('classic50', { length: 5.479, width: 1.993, height: 1.473, wheelbase: 3.178, track: [1.56, 1.56], wheelR: [0.362, 0.362], tyreW: [0.25, 0.25], ahead: -0.234, eye: [0.42, 1.16, -0.1], mass: 1900, drive: 'rwd', engine: 'v8', power: [220, 4400], cda: 1.0 }),
+  classic59: road('classic59', { length: 5.72, width: 1.943, height: 1.441, wheelbase: 3.308, track: [1.574, 1.569], wheelR: [0.368, 0.372], tyreW: [0.238, 0.238], ahead: -0.336, eye: [0.42, 1.12, -0.05], mass: 2250, drive: 'rwd', engine: 'v8', power: [240, 4800], cda: 1.05 }),
+  classic70: road('classic70', { length: 5.28, width: 1.992, height: 1.455, wheelbase: 2.974, track: [1.641, 1.64], wheelR: [0.335, 0.335], tyreW: [0.317, 0.225], ahead: -0.093, eye: [0.4, 1.08, -0.2], mass: 1650, drive: 'rwd', engine: 'v8', power: [185, 4600], cda: .95 }),
+  classic80: road('classic80', { length: 5.61, width: 1.935, height: 1.453, wheelbase: 3.136, track: [1.53, 1.601], wheelR: [0.356, 0.356], tyreW: [0.238, 0.238], ahead: -0.244, eye: [0.42, 1.12, -0.05], mass: 1900, drive: 'rwd', engine: 'v8', power: [104, 3800], cda: .95 }),
+  muscle: road('muscle', { length: 4.859, width: 1.949, height: 1.242, wheelbase: 2.833, track: [1.585, 1.585], wheelR: [0.332, 0.332], tyreW: [0.269, 0.269], ahead: -0.044, eye: [0.38, 1.02, -0.35], mass: 1700, drive: 'rwd', engine: 'v8', power: [317, 5000], torque: [664, 3200], topSpeed: 65, cda: .95 }),
+  scooter: road('scooter', { length: 1.77, width: 0.6, height: 1.563, wheelbase: 1.208, track: [0, 0], wheelR: [0.224, 0.224], tyreW: [0.115, 0.115], ahead: -0.057, eye: [0, 1.5, 0], mass: 185, engine: 'bike', power: [7, 7500], torque: [10, 6000], redline: 8500, topSpeed: 24, cda: .6, drive: 'rwd' }),
+  motorbike: road('motorbike', { length: 2.07, width: 0.6, height: 1.514, wheelbase: 1.477, track: [0, 0], wheelR: [0.282, 0.311], tyreW: [0.115, 0.19], ahead: -0.014, eye: [0, 1.4, 0], mass: 270, engine: 'bike', power: [110, 11000], torque: [100, 8500], redline: 13000, topSpeed: 75, cda: .55, drive: 'rwd' }),
+};
+
+/** the paints on offer for the player's cars; id -> look. Fleet cars take any colour number */
+export type PaintKind = 'solid' | 'metallic' | 'pearl' | 'matt' | 'chrome';
+export interface Paint { name: string; /** sRGB hex */ base: number; /** colour the edges drift to */ edge?: number; kind: PaintKind; /** strength of the sparkle 0..1 */ flake?: number }
+export const PAINTS: Record<string, Paint> = {
+  bianco: { name: 'Bianco Perla', base: 0xe9e7e0, edge: 0xd9dcec, kind: 'pearl', flake: .35 }, giallo: { name: 'Giallo Sole', base: 0xf2b400, edge: 0xf07a00, kind: 'pearl', flake: .3 }, verde: { name: 'Verde Lima', base: 0x57b800, edge: 0xb8c800, kind: 'pearl', flake: .4 },
+  arancio: { name: 'Arancio Atlante', base: 0xe64a00, edge: 0xb01800, kind: 'pearl', flake: .45 }, blu: { name: 'Blu Elettrico', base: 0x0046c8, edge: 0x1b0f7a, kind: 'metallic', flake: .7 }, rosa: { name: 'Rosa Flamingo', base: 0xec3f8c, edge: 0x9f1fb0, kind: 'pearl', flake: .45 },
+  nero: { name: 'Nero Notte', base: 0x07070a, edge: 0x10131c, kind: 'metallic', flake: .55 }, grigio: { name: 'Grigio Opaco', base: 0x50545a, kind: 'matt', flake: .2 }, rosso: { name: 'Rosso Corsa', base: 0xb80a08, edge: 0x6a0010, kind: 'solid' }, celeste: { name: 'Celeste Ocean', base: 0x58b8cc, edge: 0x2d7fb8, kind: 'solid' },
+  argento: { name: 'Argento', base: 0xa9adb2, edge: 0x7d848e, kind: 'metallic', flake: .8 }, viola: { name: 'Viola Notte', base: 0x3f0f78, edge: 0x0a2a8a, kind: 'metallic', flake: .8 }, acqua: { name: 'Acqua Deco', base: 0x19b6a6, edge: 0x0a6fa0, kind: 'metallic', flake: .5 },
+};
+
+/** everything about the player's car at this moment; `set` may be given only what changed */
+export interface CarState {
+  x: number; y: number; z: number; yaw: number; pitch: number; roll: number;
+  /** the body on its springs, on top of the above: metres up, radians */ heave: number; bodyPitch: number; bodyRoll: number;
+  /** front left, front right, rear left, rear right: turned angle (rad, grows going forward), road-wheel steer (rad), wheel centre up from its rest place (m) */ spin: ArrayLike<number>; steer: ArrayLike<number>; susp: ArrayLike<number>;
+  /** the hand wheel, rad, + = left */ hand: number;
+  /** LIGHT bits */ lights: number; /** 0..1 */ brake: number; /** glowing discs 0..1 */ heat: number;
+  speed: number; rpm: number; /** -1 R, 0 N, 1.. */ gear: number; throttle: number;
+  dirt: number; /** doors 0 shut .. 1 open [left, right] */ doors: ArrayLike<number>; /** 0 down .. 1 up */ wing: number; /** 0 off, 1 slow, 2 fast */ wipers: number;
+}
+export interface CarOpts { /** a key of PAINTS, or your own */ paint?: string | Paint; plate?: string; /** a person at the wheel seen from outside (default true) */ driver?: boolean; /** another car like it for the garage or a street: cheaper */ still?: boolean }
+/** one top-quality car */
+export interface CarView {
+  id: HeroId; spec: CarSpec; /** in the scene already; hide with .visible */ group: THREE.Group; state: CarState;
+  set(s: Partial<CarState>): void;
+  /** a blow at a WORLD point, going in the WORLD direction (unit), speed of the blow m/s: dents, scratches, broken lamps and glass */ hit(x: number, y: number, z: number, dx: number, dy: number, dz: number, v: number): void;
+  /** 0 new .. 1 wreck */ readonly damage: number; repair(): void;
+  /** true = first person: cabin at full detail with driver's arms, no driver's head in the way */ inside(on: boolean): void;
+  /** world place of the driver's eyes now */ eye(out: THREE.Vector3): THREE.Vector3;
+  repaint(p: string | Paint): void; /** text on the centre screen (street, song) */ screen(d: { street?: string; song?: string; heading?: number }): void;
+  remove(): void;
+}
+export interface FleetOpts { /** sRGB hex; a likely colour is chosen from `seed` when missing */ paint?: number; seed?: number; /** somebody inside (default: true unless parked) */ driver?: boolean; parked?: boolean; dirt?: number }
+export interface FleetHandle {
+  readonly type: FleetType; readonly spec: CarSpec;
+  /** once a frame while it moves; a parked car needs it once. y = the road under it; steer = front wheels; wheelAngle = turned angle of the wheels (rad); lights = LIGHT bits */
+  set(x: number, y: number, z: number, yaw: number, pitch: number, roll: number, steer: number, wheelAngle: number, lights: number): void;
+  /** the body on its springs (rad), optional */ lean(pitch: number, roll: number): void;
+  /** a blow at a world point like CarView.hit; the last two are kept */ hit(x: number, y: number, z: number, dx: number, dy: number, dz: number, v: number): void;
+  remove(): void;
+}
+export interface Fleet { add(type: FleetType, o?: FleetOpts): FleetHandle; readonly count: number; /** how often each sort is seen on Miami's streets: pick(random 0..1, parked?, zone?) */ pick(r: number, parked?: boolean, zone?: string): FleetType }
+export interface CarsApi { make(id: HeroId, o?: CarOpts): CarView; fleet: Fleet; SPECS: typeof SPECS; PAINTS: typeof PAINTS; LIGHT: typeof LIGHT; heroes: HeroId[] }

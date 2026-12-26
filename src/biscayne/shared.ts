@@ -1,4 +1,5 @@
 import type { Ground, Hit, Lamps, Mover, Movers, Solids } from './ctx';
+import { groundGrid } from './ground/grid';
 /** the plain shared services: solids and movers in hash grids, ground from triangles, an event bus */
 const C = 16, key = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
 export function makeSolids(): Solids {
@@ -18,11 +19,10 @@ export function makeMovers(): Movers & { turn(): void } {
   return { all, turn() { stale = true; }, near(x, z, r) { if (stale) build(); const o: Mover[] = []; for (let i = Math.floor((x - r) / S); i <= Math.floor((x + r) / S); i++) for (let j = Math.floor((z - r) / S); j <= Math.floor((z + r) / S); j++) { const l = grid.get(key(i, j)); if (l) for (const m of l) if ((m.x - x) ** 2 + (m.z - z) ** 2 < r * r) o.push(m); } return o; } };
 }
 /** triangles of the ground, tile by tile (world coordinates), asked from above */
-export function makeGround(): Ground & { add(k: string, x0: number, z0: number, size: number, pos: Float32Array, idx: Uint32Array | Uint16Array, kind: Uint8Array /* per triangle */): void; remove(k: string): void } {
+export function makeGround(): Ground & { add(k: string, x0: number, z0: number, size: number, pos: Float32Array, idx: Uint32Array | Uint16Array, kind: Uint8Array /* per triangle */, grid?: { start: Uint32Array; list: Uint32Array } /* from groundGrid(), if a worker has made it already */): void; remove(k: string): void } {
   const N = 64, tiles = new Map<string, { x0: number; z0: number; s: number; pos: Float32Array; idx: Uint32Array | Uint16Array; kind: Uint8Array; start: Uint32Array; list: Uint32Array }>(), byCell = new Map<number, string>(); let size = 256;
   return {
-    add(k, x0, z0, s, pos, idx, kind) { size = s; const cnt = new Uint32Array(N * N + 1), box = (t: number) => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let v = 0; v < 3; v++) { const p = idx[t * 3 + v] * 3; a = Math.min(a, pos[p]); b = Math.max(b, pos[p]); c = Math.min(c, pos[p + 2]); d = Math.max(d, pos[p + 2]); } const f = (q: number) => Math.max(0, Math.min(N - 1, Math.floor(q / s * N))); return [f(a - x0), f(b - x0), f(c - z0), f(d - z0)]; };
-      const T = idx.length / 3; for (let t = 0; t < T; t++) { const [a, b, c, d] = box(t); for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) cnt[j * N + i + 1]++; } for (let i = 0; i < N * N; i++) cnt[i + 1] += cnt[i]; const at = cnt.slice(), list = new Uint32Array(cnt[N * N]); for (let t = 0; t < T; t++) { const [a, b, c, d] = box(t); for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) list[at[j * N + i]++] = t; }
+    add(k, x0, z0, s, pos, idx, kind, grid) { size = s; const { start: cnt, list } = grid ?? groundGrid(x0, z0, s, pos, idx);
       tiles.set(k, { x0, z0, s, pos, idx, kind, start: cnt, list }); byCell.set(key(Math.round(x0 / s), Math.round(z0 / s)), k); },
     remove(k) { const t = tiles.get(k); if (t) { tiles.delete(k); byCell.delete(key(Math.round(t.x0 / t.s), Math.round(t.z0 / t.s))); } },
     loaded(x, z) { return byCell.has(key(Math.floor(x / size), Math.floor(z / size))); },

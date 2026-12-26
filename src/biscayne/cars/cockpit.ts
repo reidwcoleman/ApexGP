@@ -1,0 +1,36 @@
+import * as THREE from 'three/webgpu';
+import * as TSL from 'three/tsl';
+import type { Ctx } from '../ctx';
+import { ROOT } from '../bx';
+import { U } from '../uniforms';
+import type { CarSpec, CarState, HeroId } from './api';
+import { loadCar, part, type CarFile } from './load';
+import { M, kind, solid, still } from './mats';
+import { Arms, loadArms } from './arms';
+import { Dials } from './dials';
+const { positionGeometry, normalGeometry, varying, attribute, texture, float, vec2, vec3, uniform, transformNormalToView, mix, select, smoothstep, step, saturate } = TSL as any;
+/** The cabin: one good one (public/biscayne/cars/cabin.binz), set to each car's width and height, trimmed in its colours */
+export const FIT: Record<HeroId, { at: [number, number, number]; wide: number; mirror: [number, number, number] | null; trim: number; second: number; stitch: number; hue: string }> = {
+  fulgor: { at: [0, -.118, .19], wide: 1.03, mirror: [0, 1.0, .52], trim: 0x1b1a1a, second: 0xa8380a, stitch: 0xff5a10, hue: '#ff8a1e' }, marea: { at: [0, -.055, .27], wide: 1, mirror: [0, 1.075, .52], trim: 0x20201f, second: 0x23406a, stitch: 0x3f8fe0, hue: '#37b6ff' }, brisa: { at: [0, -.1, .17], wide: .87, mirror: null, trim: 0xb9a78a, second: 0x6e3f22, stitch: 0xd9c8a8, hue: '#4fe0c8' } };
+/** where the side windows end below, from front to back: [z, x, y]. A dark lining hangs from there, so that nobody sees the road between door card and door */
+const SILL: Record<HeroId, [number, number, number][]> = { fulgor: [[.95, .9, .755], [.5, .86, .775], [.1, .81, .815], [-.1, .79, .845], [-.5, .78, .9], [-1, .75, .95]], marea: [[.95, .92, .585], [.5, .83, .685], [.3, .78, .8], [-.1, .76, .855], [-.5, .77, .885], [-1, .6, .95]], brisa: [[.95, .67, .78], [.5, .75, .745], [-.1, .75, .775], [-.5, .68, .855], [-1, .59, .885]] };
+function lining(id: HeroId) { const p: number[] = [], q = SILL[id]; for (const s of [1, -1]) for (let i = 0; i + 1 < q.length; i++) { const [z, x, y] = q[i], [w, u, v] = q[i + 1], a = [s * (x + .015), y, z], b = [s * (u + .015), v, w], c = [s * (x - .17), .22, z], d = [s * (u - .17), .22, w]; p.push(...a, ...c, ...b, ...b, ...c, ...d); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ color: 0x0b0b0b, roughness: .95, side: THREE.DoubleSide })); m.name = 'cabin.lining'; return m; }
+let file: CarFile, icons: THREE.Texture; export async function loadCabin() { [file, icons] = await Promise.all([loadCar('cars/cabin.binz'), new THREE.TextureLoader().loadAsync(ROOT + 'cars/icons.webp')]) as any; icons.flipY = false; icons.anisotropy = 4; void loadArms(); }
+export class Cockpit {
+  group = new THREE.Group(); near = new THREE.Group(); far = new THREE.Group(); wheel = new THREE.Group(); arms = new Arms(); dials: Dials; on = false; private rev = uniform(0); private ill = uniform(0); private wheel2: THREE.Object3D; private armsIn = new THREE.Group(); private asked = false;
+  constructor(private c: Ctx, id: HeroId, private spec: CarSpec) {
+    const fit = FIT[id], g = this.group; g.position.set(...fit.at); g.scale.x = fit.wide; g.add(this.near, this.far); this.dials = new Dials(c, spec, fit.hue); const T = (h: number) => uniform(new THREE.Color(h)), trim = T(fit.trim), second = T(fit.second), thread = T(fit.stitch), hue = T(new THREE.Color(fit.hue).getHex());
+    const mat = (scale: number, look: 0 | 1 | 2) => { const k = kind(), P = varying(positionGeometry.xyz.mul(scale)), N = varying(normalGeometry), uv = varying(attribute('uv', 'vec2')), ic = texture(icons, vec2(uv)).r, id = k.id.toInt(); const glow = (i: any) => { const n = i.toInt(); return select(n.equal(M.glow), hue.mul(mix(float(250), float(35), this.ill)).mul(U.unit), select(n.equal(M.icon), vec3(1, .97, .9).mul(ic).mul(this.ill.mul(14)).mul(U.unit), select(n.equal(M.rev), mix(vec3(.1, 1, .2), mix(vec3(1, .7, .05), vec3(1, .06, .04), step(.8, uv.x)), step(.5, uv.x)).mul(step(uv.x.mul(.98), this.rev)).mul(mix(float(6000), float(160), U.night)).mul(U.unit), vec3(0)))); };
+      const S = solid({ id: k.id, ao: k.ao, P: P.add(vec3(0, 1, 0)), N, col: varying(attribute('tint', 'vec4')), uv, toView: transformNormalToView, glow, dirt: float(0), trim: look === 1 ? mix(trim, second, smoothstep(.155, .16, P.x.abs().sub(.33).abs()).oneMinus().mul(step(P.z, .02))) : select(P.y.lessThan(.86).and(P.y.greaterThan(.7)).and(P.z.greaterThan(.3)), second, trim), caliper: second, screen: (q: any) => texture(this.dials.tex, vec2(q.x, q.y)).rgb.mul(mix(float(6500), float(26), U.night)).mul(U.unit) });
+      const m = new THREE.MeshPhysicalNodeMaterial(); m.positionNode = still(positionGeometry.xyz.mul(scale)); m.colorNode = select(id.equal(M.icon), mix(vec3(.02), vec3(.55), ic), select(id.equal(M.stitch), thread, S.color.rgb)); m.roughnessNode = S.rough; m.metalnessNode = S.metal; m.normalNode = S.normal; m.emissiveNode = S.glow; m.aoNode = S.ao; m.clearcoatNode = S.coat; m.clearcoatRoughnessNode = float(.08); m.name = 'car.cabin'; return m; };
+    const add = (into: THREE.Object3D, n: string, m: any, cast = false) => { const q = file.mesh[n], x = new THREE.Mesh(part(q.geo, [0, q.info.i]), m); x.name = 'cabin.' + n; x.receiveShadow = true; x.castShadow = cast; into.add(x); return x; }; const m0 = mat(1.2, 0), m1 = mat(1.2, 1), m2 = mat(.3, 2);
+    add(this.near, 'fix', m0); add(this.near, 'seats', m1); const [wx, wy, wz] = file.meta.wheel, tiltN = new THREE.Group(); tiltN.position.set(wx, wy, wz); tiltN.rotation.x = .3665; tiltN.add(this.wheel); this.near.add(tiltN); add(this.wheel, 'wheel', m2); add(this.far, 'lo', m0); const t2 = tiltN.clone(false); this.wheel2 = new THREE.Group(); t2.add(this.wheel2); add(this.wheel2, 'wheello', m2); this.far.add(t2);
+    const li = lining(id); li.position.set(-fit.at[0], -fit.at[1], -fit.at[2]); li.scale.x = 1 / fit.wide; this.near.add(li);
+    if (fit.mirror) { const mi = new THREE.Group(); mi.position.set((fit.mirror[0] - fit.at[0]) / fit.wide, fit.mirror[1] - fit.at[1], fit.mirror[2] - fit.at[2]); add(mi, 'mirror', m2); mi.rotation.y = -.16; g.add(mi); } this.near.add(this.armsIn); this.armsIn.visible = false;
+  }
+  inside(on: boolean) { this.on = on; this.armsIn.visible = on; if (on && !this.asked) { this.asked = true; void this.arms.load(this.armsIn).then(() => this.armsIn.traverse((x) => x.layers.set(3))); } if (on) this.arms.reset(); }
+  /** the driver's eyes in the car's body frame */ eye(o: THREE.Vector3) { const e = file.meta.eye, p = this.group.position; return o.set(e[0] * this.group.scale.x + p.x, e[1] + p.y, e[2] + p.z); }
+  frame(dt: number, st: CarState, d: number) {
+    const near = this.on || d < 5.5; this.near.visible = near; this.far.visible = !near && d < 60; this.wheel.rotation.z = this.wheel2.rotation.z = -st.hand; this.rev.value = THREE.MathUtils.clamp((st.rpm / this.spec.redline - .72) / .26, 0, 1.02); this.ill.value += (Math.min(1, U.night.value as number * 1.4) - this.ill.value) * Math.min(1, dt * 3); if (d < 14 || this.on) this.dials.draw(st, dt, this.on); if (this.on) this.arms.update(dt, U.time.value as number, -st.hand, 0, file.meta.wheel, .3665); void this.c;
+  }
+}
