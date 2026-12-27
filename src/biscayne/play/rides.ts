@@ -46,6 +46,7 @@ export class Rides {
     } return false;
   }
   /** test: somebody right ahead */ now() { this.gone(); for (let i = 0; i < 40; i++) if (this.find(25 + i * 2, 90 + i * 6)) return true; return false; }
+  /** the phone asks for somebody who wants to go (play/ui/phone_ui.ts): near, on the way ahead. True = somebody waits */ ask(): boolean { if (this.ride || this.waiting) return true; this.c.emit('lift', { what: 'asked' }); for (let i = 0; i < 24; i++) if (this.find(60 + i * 3, 260 + i * 12)) return true; return false; }
   private gone() { this.waiting?.v.remove(); this.waiting = null; }
   /** the car hit something (m/s) */
   bump(v: number) { const r = this.ride; if (!r || v < 2) return; r.joy = Math.max(0, r.joy - Math.min(.5, v * (r.wish === 'calm' ? .05 : .02))); }
@@ -75,6 +76,6 @@ export class Rides {
   }
   private finish(r: Ride, path: Foot[]) {
     const P = this.people()!, s = this.p.sim, at = this.door(), y = this.c.ground.at(at.x, at.z, s.y + .4)?.y ?? s.y, v = P.spawn({ seed: r.seed, sex: r.female ? 'f' : 'm', place: this.c.env.night > .4 ? 'party' : 'street', x: at.x, y, z: at.z, yaw: s.yaw - Math.PI / 2, bag: false }); v.set(at.x, y, at.z, s.yaw - Math.PI / 2); this.leave(); const m: Mover = { id: 900001, kind: 'person', x: at.x, y, z: at.z, vx: 0, vz: 0, yaw: v.yaw, hl: .25, hw: .25, mass: 75, struck: (_x, _z, nx, nz, u, by) => { const k = Math.min(u, 16); if (v.state !== 'up') return; const F = this.c.sys.crowd?.folks; if (F?.injure) { if (F.injure(v, v.x, v.z, nx, nz, u, by) === 2) F.adopt(v); } else v.knock(nx * k * .8, .6 + k * .15, nz * k * .8); } }; this.c.movers.all.add(m); this.out = { v, path, i: 1, t: 0, stop: 0, tries: 0, happy: r.joy > .4, m }; this.hold = .9; this.c.emit('play:door', { shut: true });
-    const fare = 4 + r.length / 1609 * 6, tip = fare * r.joy * 1.6, pay = Math.round(fare + tip), b = saved.rides; b.n++; b.money += pay; if (r.joy > .9) b.perfect++; keep(); this.say({ title: `$${pay}`, sub: `${r.joy > .9 ? 'A perfect ride' : r.joy > .55 ? 'A good ride' : r.joy > .2 ? 'It will do' : `${r.who} will walk next time`}, ${b.n} ${b.n === 1 ? 'lift' : 'lifts'} given`, kind: r.joy > .9 ? 'record' : 'score' }); this.c.emit('play:finish', { best: r.joy > .9 }); this.ride = null; this.look = 14;
+    const fare = 4 + r.length / 1609 * 6, tip = fare * r.joy * 1.6, pay = Math.round(fare + tip), b = saved.rides; b.n++; b.money += pay; if (r.joy > .9) b.perfect++; keep(); this.say({ title: `$${pay}`, sub: `${r.joy > .9 ? 'A perfect ride' : r.joy > .55 ? 'A good ride' : r.joy > .2 ? 'It will do' : `${r.who} will walk next time`}, ${b.n} ${b.n === 1 ? 'lift' : 'lifts'} given`, kind: r.joy > .9 ? 'record' : 'score' }); this.c.emit('play:finish', { best: r.joy > .9 }); this.c.emit('lift', { what: 'out', ride: r, pay }); this.ride = null; this.look = 14;
   }
 }

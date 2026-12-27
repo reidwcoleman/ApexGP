@@ -39,7 +39,7 @@ function mount(s: Slot, p: Piece, at: [number, number], isNear: boolean) { const
 /** walls people and cars run into, by 256 m tile */
 function solids(x: number, z: number) { const keep = new Set<string>(); for (let i = Math.floor((x - 420) / 256); i <= Math.floor((x + 420) / 256); i++) for (let j = Math.floor((z - 420) / 256); j <= Math.floor((z + 420) / 256); j++) { const k = `b_${i}_${j}`; keep.add(k); const l = solidTiles.get(k); if (!l || solidOn.has(k)) continue; const w: number[] = []; for (const n of l) for (let a = data.start[n], e = data.start[n + 1], q = a; q < e; q++) { const r = q + 1 < e ? q + 1 : a; w.push(data.pts[q * 2], data.pts[q * 2 + 1], data.pts[r * 2], data.pts[r * 2 + 1], data.base[n] - 1.5, data.base[n] + data.height[n]); } c.solids.addWalls(k, new Float32Array(w)); solidOn.add(k); } for (const k of solidOn) if (!keep.has(k)) { c.solids.remove(k); solidOn.delete(k); } }
 export default {
-  name: 'buildings', over,
+  name: 'buildings', over, /** the footprints, for the small map (play/ui/minimap.ts) */ get plan() { return data; },
   async init(ctx: Ctx) {
     c = ctx; root.name = 'buildings'; root.matrixAutoUpdate = false; ctx.scene.add(root); const mats = makeMaterials(ctx.quality === 'low' || ctx.quality === 'medium' ? 512 : 1024, ctx.renderer);
     const bx = await loadBx('geo/buildings.binz'), a = bx.a as any; data = { pts: a.pts, start: a.start, base: a.base, height: a.height, floors: a.floors, type: a.type, seed: a.seed, zone: a.zone, roof: a.roof, front: a.front, gap: a.gap, shop: a.shop, names: bx.meta.names ?? {} };

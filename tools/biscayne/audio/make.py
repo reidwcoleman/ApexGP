@@ -1,5 +1,5 @@
-"""Every recorded sound of Biscayne, made here from nothing: three radio stations, surf, gulls, rain, the murmur of a terrace.
-   assets-src/biscayne/venv/bin/python tools/biscayne/audio/make.py [night|house|calle|surf|gulls|rain|crowd ...]   -> public/biscayne/audio/*.m4a (all tunes are our own)"""
+"""Every recorded sound of Biscayne, made here from nothing: five radio stations, surf, gulls, rain, the murmur of a terrace.
+   assets-src/biscayne/venv/bin/python tools/biscayne/audio/make.py [night|house|calle|bass|soul|surf|gulls|rain|crowd ...]   -> public/biscayne/audio/*.m4a (all tunes are our own)"""
 import sys, os, subprocess, numpy as np
 from scipy.signal import butter, sosfilt, fftconvolve
 SR = 44100; ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..')); OUT = ROOT + '/public/biscayne/audio'; TMP = ROOT + '/assets-src/biscayne/play'; rng = np.random.default_rng(7)
@@ -161,6 +161,63 @@ def calle():
     for n, d in (('bass', .55), ('chop', .35), ('pad', .6), ('pluck', .2)): S.duck(n, beats, d, .11)
     t = S.bus; mix = t['kick'] + t['snare'] * .9 + t['hats'] + t['bass'] + t['chop'] + t['pad'] + t['pluck'] + t['mar'] + t['perc'] + hall(t['snare'] * .35 + t['pluck'] * .5 + t['mar'] + t['perc'] + t['chop'] * .4, 1.6) * .28 + echo(t['pluck'] * .6 + t['mar'], S.b * .75, .4, 5, 3200) * .5; master(S.wrap(mix), 'calle')
 
+def bass():
+    """Port Bass: 126 bpm, G minor. A long low drum that bends, dry snare and clap, a cowbell figure, cut chords like an old video game, a voice machine that spells"""
+    S = Song(126, 48); SN, C, H, O = snare(205, .10, 2100, .55), clap(), hat(.02, 8200), hat(.13, 6800); CH = [(43, [55, 58, 62, 65]), (43, [55, 58, 62, 67]), (39, [55, 58, 63, 67]), (41, [53, 57, 60, 65])]
+    def boom(f, d): t = np.arange(int(d * SR)) / SR; x = np.sin(2 * np.pi * np.cumsum(f + 120 * np.exp(-t / .018)) / SR) * np.exp(-t / (d * .42)); return np.tanh(x * 1.7) * .8 * np.minimum(1, (d - t) / .03)
+    def cow(v=1.): t = np.arange(int(.32 * SR)) / SR; return filt(np.sign(np.sin(2 * np.pi * 562 * t)) + np.sign(np.sin(2 * np.pi * 845 * t)), 'band', [620, 3800]) * (np.exp(-t / .018) * .6 + np.exp(-t / .09) * .4) * v
+    def robot(n, d, seq): # a buzz through a throat, all on one note, gated in eighths
+        t = np.arange(int(d * SR)) / SR; ph = 2 * np.pi * hz(n) * t; F = {'a': (780, 1150, 2700), 'e': (430, 1950, 2600), 'i': (300, 2250, 2950), 'o': (440, 820, 2700)}; y = np.zeros(len(t)); T = np.linspace(0, len(seq) - .001, len(t)).astype(int); fm = [np.array([F[q][j] for q in seq])[T] for j in range(3)]
+        for h in range(1, int(5200 / hz(n))): fh = h * hz(n); y += np.sin(ph * h) * sum(a / (1 + ((fh - m) / w) ** 2) for m, w, a in zip(fm, (80, 100, 160), (1, .7, .35))) / h ** .35
+        g = .5 + .5 * np.sign(np.sin(2 * np.pi * t / (S.b / 2) * 1. - .6)); return y / np.abs(y).max() * filt(g, 'low', 60, 1) * env(len(t), .01, 1, 1, .03, d - .05)
+    BD = [(0, 1), (1.5, .8), (2.75, .7), (4, 1), (5.5, .8), (6, .9), (6.75, .6)]; CB = [(0, 1), (.5, .5), (1.25, .8), (1.75, .5), (2.5, .9), (3.25, .6), (3.5, .8)]
+    for bar in range(S.bars):
+        B = bar * 4; root, ch = CH[(bar // 2) % 4]; brk = 24 <= bar < 28; on = bar >= 2 and not brk
+        if on and bar % 2 == 0:
+            for q, v in BD: S.put('boom', B + q, boom(hz(root - 12), 1.05 if q in (0, 4) else .5), .85 * v)
+        for q in (1, 3):
+            if on: S.put('snare', B + q, SN, .62)
+            if bar >= 8: S.put('snare', B + q, C, .30)
+        for q in range(16):
+            if on or bar < 2: S.put('hats', B + q / 4, H, [.13, .05, .09, .06][q % 4], .25)
+        if on: S.put('hats', B + 2.5, O, .10, -.2)
+        if bar >= 4 and (bar // 4) % 2 == 1 or brk:
+            for q, v in CB: S.put('cow', B + q, cow(v), .16, -.3)
+        if bar >= 8:
+            for q, l in ((0, .22), (.75, .22), (1.5, .30), (2.75, .2), (3.25, .2)):
+                for i, n in enumerate(ch): S.put('stab', B + q, saw(hz(n), l + .15, 800 + 900 * (bar % 8) / 8, 2400, .05, .5, detune=(-8, 8), seed=i, kind='square') * env(int((l + .15) * SR), .002, .12, .3, .04, l)[:, None], .075, (i - 1.5) * .3)
+        for i, n in enumerate(ch[:3]): S.put('pad', B, saw(hz(n + 12), 4 * S.b + .8, 700 + (800 if brk else 0), detune=(-10, 0, 10), seed=i) * env(int((4 * S.b + .8) * SR), .4, 9, 1, .4, 4 * S.b)[:, None], .022)
+    RIFF = [(0, 79), (.5, 77), (.75, 74), (1.5, 70), (2, 74), (2.5, 72), (3.25, 70), (4, 67), (5, 70), (5.5, 72), (6, 74), (6.75, 72), (7.25, 70)]
+    for bar in list(range(16, 24, 2)) + list(range(32, 48, 2)):
+        for at, n in RIFF: S.put('lead', bar * 4 + at, saw(hz(n), .34, 1900, 2600, .08, .4, detune=(-6, 6), kind='square') * env(int(.34 * SR), .003, .14, .35, .05, .2)[:, None], .13)
+    for bar in list(range(12, 16, 2)) + list(range(24, 32, 2)): S.put('vox', bar * 4 + .5, robot(43, S.b * 3, 'oaeia'), .20); S.put('vox', bar * 4 + 4.5, robot(46 if bar % 4 else 41, S.b * 2, 'eoa'), .18, .15)
+    beats = [b + q for b in range(8, S.bars * 4, 8) if not 96 <= b < 112 for q, _ in BD]
+    for n, d in (('stab', .35), ('pad', .7), ('lead', .2)): S.duck(n, beats, d, .12)
+    t = S.bus; gate = hall(t['snare'], .7, 300, 8000, .004); mix = t['boom'] * 1.1 + t['snare'] + gate * .22 + t['hats'] + t['cow'] + t['stab'] + t['pad'] + t['lead'] + t['vox'] + hall(t['cow'] * .4 + t['stab'] * .4 + t['vox'] * .6 + t['lead'] * .5, 1.5) * .24 + echo(t['lead'] + t['vox'] * .7 + t['cow'] * .4, S.b * .75, .45, 6, 3000) * .45; master(S.wrap(mix), 'bass')
+
+def soul():
+    """Low Tide: 78 bpm, E flat major with sevenths and ninths. Electric piano that trembles from side to side, a round bass, brushes, a muted horn that takes its time"""
+    S = Song(78, 32); K, SN, H, SH = kick(120, 52, .20, .08), snare(200, .12, 1500, .35), hat(.03, 7000), shaker(.06); CH = [(39, [58, 62, 65, 67]), (36, [58, 63, 65, 70]), (41, [56, 60, 63, 67]), (34, [56, 60, 62, 67]), (43, [58, 62, 65, 70]), (36, [58, 63, 64, 70]), (41, [56, 60, 63, 67]), (34, [57, 60, 64, 67])]; sw = .07
+    def rhodes(n, d, v): t = np.arange(int((d + .5) * SR)) / SR; f = hz(n); x = np.sin(2 * np.pi * f * t + (1.1 * v) * np.exp(-t / .35) * np.sin(2 * np.pi * f * t) + .35 * v * np.exp(-t / .05) * np.sin(2 * np.pi * f * 14 * t)) * np.exp(-t / 1.5); return x * np.where(t < d, 1, np.exp(-(t - d) / .09)) * np.minimum(1, t / .003) * v
+    def horn(n, d): t = np.arange(int((d + .25) * SR)) / SR; return filt(saw(hz(n), d + .25, 1300, 900, .08, .5, detune=(-3, 3), vib=.007), 'band', [350, 2600]) * env(len(t), .055, .5, .75, .10, d)[:, None]
+    for bar in range(S.bars):
+        B = bar * 4; root, ch = CH[bar % 8]; brk = 16 <= bar < 18
+        for i, n in enumerate(ch): S.put('keys', B + .012 * i, rhodes(n, 1.4 * S.b, .8), .15, (i - 1.5) * .15); S.put('keys', B + 1.5 + sw + .01 * i, rhodes(n, .5 * S.b, .5), .12); S.put('keys', B + 2.5 + sw + .008 * i, rhodes(n + (12 if i == 0 and bar % 2 else 0), 1.2 * S.b, .65), .14)
+        if bar >= 2 and not brk:
+            for q, v in ((0, 1), (1.75 + sw, .6), (2.5 + sw, .85)): S.put('kick', B + q, K, .75 * v)
+            for q in (1, 3): S.put('snare', B + q, SN, .34)
+            S.put('snare', B + 3.75 + sw, SN, .09)
+            for q in range(8): S.put('hats', B + q / 2 + (sw if q % 2 else 0), H, [.10, .055][q % 2], .3)
+            for q in range(4): S.put('hats', B + q + .5 + sw, SH, .09, -.35)
+        for q, o, l in ((0, 0, 1.3), (1.75 + sw, 0, .5), (2.5 + sw, 7, .8), (3.5 + sw, 12 if bar % 2 else 10, .4)):
+            if bar >= 1: S.put('bass', B + q, saw(hz(root + o - (12 if root + o > 48 else 0)), l * S.b + .12, 260, 300, .08, .3, detune=(0,)) * env(int((l * S.b + .12) * SR), .008, .5, .7, .05, l * S.b)[:, None], .50)
+        for i, n in enumerate(ch[1:]): S.put('pad', B, saw(hz(n + 12), 4 * S.b + 1, 900, detune=(-9, -3, 3, 9), seed=i) * env(int((4 * S.b + 1) * SR), .8, 9, 1, .5, 4 * S.b)[:, None], .016 if bar >= 8 else .008)
+    TUNE = [(1, 70, .9), (2, 74, .45), (2.5 + sw, 75, 1.2), (4.5 + sw, 74, .4), (5, 72, .4), (5.5 + sw, 70, 1.8), (9, 67, .4), (9.5 + sw, 70, .4), (10, 72, 1.6), (12.5 + sw, 70, .4), (13, 68, .4), (13.5 + sw, 67, 1.9), (17, 77, 1), (18.5 + sw, 75, .4), (19, 74, 1.2), (20.5 + sw, 72, .4), (21, 70, 1.8), (24.5 + sw, 72, .4), (25, 75, .9), (26, 74, .4), (26.5 + sw, 70, 1.4), (29, 69, .9), (30, 67, 1.4)]
+    for start in (8, 18, 24):
+        for at, n, d in TUNE:
+            if start * 4 + at < S.bars * 4 - 1: S.put('horn', start * 4 + at, horn(n, d * S.b), .17, -.1)
+    t = S.bus; w = np.arange(S.m) / SR; tr = .30 * np.sin(2 * np.pi * 4.6 * w); t['keys'] *= np.stack([1 + tr, 1 - tr], 1); mix = t['keys'] + t['kick'] + t['snare'] + t['hats'] + t['bass'] + t['pad'] + t['horn'] + hall(t['snare'] * .4 + t['keys'] * .4 + t['horn'] + t['pad'], 1.8, 250, 5000) * .26 + echo(t['horn'], S.b * .75, .35, 4, 2400) * .3; master(S.wrap(mix), 'soul', -14.)
+
 def loop(x, over=2.):
     n = int(over * SR); a = x[:n] * np.sin(np.linspace(0, np.pi / 2, n))[:, None] + x[-n:] * np.cos(np.linspace(0, np.pi / 2, n))[:, None]; return np.concatenate([a, x[n:-n]])
 def surf():
@@ -205,4 +262,4 @@ def crowd():
     for _ in range(26): i = rng.integers(0, n - SR); m = int(.35 * SR); s = np.arange(m) / SR; f = rng.uniform(2300, 4800); c = (np.sin(2 * np.pi * f * s) + .6 * np.sin(2 * np.pi * f * 2.71 * s)) * np.exp(-s / rng.uniform(.03, .09)) * rng.uniform(.3, 1.3); p = rng.uniform(.1, .9); x[i:i + m, 0] += c * (1 - p); x[i:i + m, 1] += c * p
     x = x + hall(x, .7, 200, 4000, .01) * .5; x = filt(x, 'high', 140); x = loop(x); save(x / np.percentile(np.abs(x), 99.9) * .7, 'crowd', '80k')
 if __name__ == '__main__':
-    for n in (sys.argv[1:] or ['night', 'house', 'calle', 'surf', 'gulls', 'rain', 'crowd']): globals()[n]()
+    for n in (sys.argv[1:] or ['night', 'house', 'calle', 'bass', 'soul', 'surf', 'gulls', 'rain', 'crowd']): globals()[n]()

@@ -50,7 +50,7 @@ const sys: System & Record<string, any> = {
     }, life.things.busstop); T.max = N; sys.cars = T.cars; sys.sim = T; sys.net = life.net; parked = sys.parked = new ParkedCars(c, life, T);
     c.on('crash', (e) => { if (me && e.by === me.id && e.v > 3) wild += Math.min(.4, e.v * .03); }); const hoot = (e: any) => { if (e?.by !== undefined || !me) return; T.hoot(me.x, me.z, me.yaw); }; c.on('horn', hoot); c.on('flash', hoot); c.progress('traffic', 1);
   },
-  bodyOf, /** a parked car that drives off keeps its body */ adopt(k: Car, h: FleetHandle) { handles.set(k, h); },
+  bodyOf, /** how wildly the player drives; above 1 a patrol is sent (stars: play/ui/wanted.ts) */ get wild() { return wild; }, /** a parked car that drives off keeps its body */ adopt(k: Car, h: FleetHandle) { handles.set(k, h); },
   /** test: a police car now */ call() { return patrol = T.dispatch(); }, /** the car's driver-side door */ door(k: { x: number; z: number; yaw: number; type: FleetType }) { const sp = SPECS[k.type], s = Math.sin(k.yaw), q = Math.cos(k.yaw), w = sp.width / 2 + .42; return { x: k.x + q * w + s * sp.eye[2], z: k.z - s * w + q * sp.eye[2] }; },
   signal(g: number) { const s = life?.net.light(g, T.t); return s === GREEN ? 'green' : s === YELLOW ? 'yellow' : 'red'; },
   at(x: number, z: number, r: number): Car[] { return T.cars.filter((k) => (k.x - x) ** 2 + (k.z - z) ** 2 < r * r); },

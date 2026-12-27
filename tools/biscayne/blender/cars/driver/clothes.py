@@ -1,0 +1,55 @@
+"""The man in his seat, and his clothes before they settle: sleeve (left; the right one is its mirror), trousers, shirt. Two halves: `python clothes.py` poses the body and cuts the cloth, `blender -b --python clothes.py` lets it fall. -> cloth_in.npz, cloth_out.npz"""
+import os, sys, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); A = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../../../assets-src/biscayne/hands')) + '/'; un = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+HIP = np.array([.365, .365, -.195]); SHO = np.array([.365, .800, -.385]); KNEE = {1: np.array([.520, .60, .16]), -1: np.array([.215, .60, .16])}; FOOT = {1: np.array([.490, .285, .500]), -1: np.array([.285, .285, .520])}  # a man low in a sports car; where his ankles are when nothing is pressed
+def body():
+    from skin import A as _; from rig import SC, turn; d = np.load(A + 'body1.npz'); V = turn(d['V'].astype(float)) * SC; F = d['lv'].reshape(-1, 4); return V, F, d['fs'], SC
+def nrm(V, F): fn = np.cross(V[F[:, 2]] - V[F[:, 0]], V[F[:, 3]] - V[F[:, 1]]); N = np.zeros_like(V); [np.add.at(N, F[:, i], fn) for i in range(4)]; return un(N)
+def nb(F, n): E = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 3]], F[:, [3, 0]]]); E = np.concatenate([E, E[:, ::-1]]); E = np.unique(E, axis=0); return E, np.maximum(np.bincount(E[:, 0], minlength=n), 1)[:, None]
+def sm(X, E, deg, k, l=.5):
+    for _ in range(k): S = np.zeros_like(X); np.add.at(S, E[:, 0], X[E[:, 1]]); X = X + l * (S / deg - X)
+    return X
+def sub(F, keep): F = F[keep]; u, i = np.unique(F, return_inverse=True); return u, i.reshape(F.shape)
+def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+def legs():
+    from reach import basis; V, F, fs, SC = body(); own = lambda s: np.unique(F[np.isin(fs, s)]); cen = lambda a, b: V[np.intersect1d(own(a), own(b))].mean(0); J = {}; W = np.zeros((len(V), 8))  # pelvis, thigh+, shin+, foot+, thigh-, shin-, foot-, chest
+    M = np.tile(np.eye(4), (8, 1, 1)); lean = -np.arctan2(HIP[2] - SHO[2], SHO[1] - HIP[1]); c, s = np.cos(lean), np.sin(lean); Rp = np.array([[1, 0, 0], [0, c, -s], [0, s, c]]); hip0 = np.array([0, .885, .0]) * SC; put = lambda R, a, b: np.block([[R, (b - R @ a)[:, None]], [np.zeros((1, 3)), np.ones((1, 1))]]); M[0] = put(Rp, hip0, HIP); M[7] = put(Rp, np.array([0, 1.352 * SC, 0]), SHO); info = {}
+    for i, (sg, up, lo, ft) in enumerate([(1, 24, 15, 14), (-1, 23, 16, 13)]):
+        h = np.array([.092 * sg, .885, .002]) * SC; k = cen(up, lo) + np.array([0, .012, -.004]); a = cen(lo, ft) + np.array([0, 0, .0]); hc = (M[0] @ np.r_[h, 1])[:3]; lu, ll = np.linalg.norm(k - h), np.linalg.norm(a - k); foot = FOOT[sg]; d = foot - hc; L = min(np.linalg.norm(d), (lu + ll) * .99); d = un(d); x = (lu * lu - ll * ll + L * L) / (2 * L); y = np.sqrt(max(0, lu * lu - x * x)); p = KNEE[sg] - hc; p = un(p - d * (p @ d)); kn = hc + d * x + p * y; an = hc + d * L; fwd = np.array([0, 0, 1.]); H0 = np.cross(k - h, fwd); side = np.cross(kn - hc, an - kn); H0 = np.array([-1., 0, 0]); Hp = un(side); Hp = Hp if Hp[0] < 0 else -Hp
+        M[1 + i * 3] = put(basis(kn - hc, Hp) @ basis(k - h, H0).T, h, hc); M[2 + i * 3] = put(basis(an - kn, Hp) @ basis(a - k, H0).T, k, kn); toe = un(np.array([sg * .12, .50, .85])); M[3 + i * 3] = put(basis(toe, Hp) @ basis(np.array([sg * .15, 0, 1.]), H0).T, a, an); J[sg] = (h, k, a); info[sg] = (hc, kn, an)
+        me = V[:, 0] * sg > 0; g1 = ss(-.075, .085, (V - h) @ un(np.array([.25 * sg, -.75, .55]))) * ss(-.004, .02, V[:, 0] * sg); ax = un(k - h) + un(a - k); g2 = ss(-.055, .055, (V - k) @ un(ax)); g3 = ss(-.02, .03, (V - a) @ un(np.array([0, -1, .5]))); below = V[:, 1] < 1.0 * SC
+        W[:, 1 + i * 3] = g1 * (1 - g2) * me; W[:, 2 + i * 3] = g1 * g2 * (1 - g3) * me; W[:, 3 + i * 3] = g1 * g2 * g3 * me
+    W[:, 0] = np.clip(1 - W[:, 1:].sum(1), 0, 1); up = ss(.93, 1.16, V[:, 1] / SC); W[:, 7] = W[:, 0] * up; W[:, 0] *= 1 - up; W /= W.sum(1, keepdims=True); E, deg = nb(F, len(V)); W = sm(W, E, deg, 4); h1 = np.c_[V, np.ones(len(V))]; P = np.einsum('nij,nj->ni', (W @ M[:, :3].reshape(8, 12)).reshape(-1, 3, 4), h1); P = P + 0; return V, F, fs, SC, W, M, J, info, P, E, deg
+if __name__ == '__main__' and 'bpy' not in sys.modules:
+    from rig import *; from reach import drive, whole; import rig; O = {}
+    V, F, fs, SC, W, M, J, info, P, E, deg = legs(); print({k: [v.round(3).tolist() for v in q] for k, q in info.items()}); P = sm(P, E, deg, 2)
+    low = np.isin(fs, (13, 14, 15, 16, 18, 19, 23, 24, 1, 25, 26)) & (np.abs(V[F].mean(1)[:, 0]) < .30); u, f = sub(F, low); O['man_P'], O['man_F'] = P[u], f
+    y0 = V[:, 1] / SC; mid = y0[F].mean(1); t = np.isin(fs, (15, 16, 18, 23, 24, 19)) & (mid < 1.0) & (mid > .085); u, f = sub(F, t); n = nrm(P, F)[u]; ease = .010 + .012 * ss(.5, .12, y0[u]) + .006 * ss(.50, .62, y0[u]) * ss(.92, .8, y0[u]); O['tr_P'], O['tr_F'], O['tr_W'], O['tr_u'], O['tr_y'], O['tr_V'] = P[u] + n * ease[:, None], f, W[u], u, y0[u], V[u]
+    t = np.isin(fs, (1, 19, 18)) & (mid > .90) & (mid < 1.40); u, f = sub(F, t); n = nrm(P, F)[u]; O['hem_y'] = y0; O['sh_P'], O['sh_F'], O['sh_y'], O['sh_V'], O['sh_W'] = P[u] + n * (.011 + .012 * ss(1.2, .95, y0[u]))[:, None], f, y0[u], V[u], W[u]; O['chest'] = M[7]; O['hips'] = np.array([[HIP], [SHO]]); O['joints'] = np.array([q for sg in (1, -1) for q in info[sg]])
+    # the arm at the wheel and its sleeve
+    h = Hand(); a = np.load(A + 'arm1.npz'); MM, i = drive(h.H, a['Bm'], .3); print(i); MM = whole(MM, h, (a['x_grip0'] + a['x_grip1']) / 2); from make import mush; h.one = np.zeros(len(h.V), int); h.one[h.E[:, 0]] = h.E[:, 1]; full = np.arange(len(h.V)); Q = mush(h, h.move(MM, full, h.V + a['dP'])); F2 = h.d['F1']; O['arm_P'], O['arm_F'] = Q, F2
+    ax = h.H[IX['hand']] - h.H[IX['fore0']]; SH, EL = h.H[0], h.H[IX['fore0']]; body_i = np.unique(F[np.isin(fs, (20, 21, 12, 9)) | (np.isin(fs, (1,)) & (V[F].mean(1)[:, 0] > .115) & (V[F].mean(1)[:, 1] > 1.18 * SC))]); full_f = np.isin(fs, (12, 21)) | (np.isin(fs, (1, 18, 19, 23, 24)) & (V[F].mean(1)[:, 0] > 0) & (mid > .845)); u, f = sub(F, full_f); X = V[u]; s = (X - EL) @ ax / (ax @ ax); from scipy.spatial import cKDTree; near = cKDTree(h.V).query(X)[1]; w = np.zeros((len(X), 23)); w[:, :22] = h.W[near]; uo = un(EL - SH); g = ss(-.055, .060, (X - SH) @ un(uo + np.array([.55, 0, 0]))) * ss(1.02 * SC, 1.20 * SC, X[:, 1] + np.isin(np.arange(len(V)), np.unique(F[np.isin(fs, (12, 21))]))[u] * 9); isarm = np.isin(np.arange(len(V)), np.unique(F[np.isin(fs, (12, 21))]))[u]; g = np.where(isarm, g, g * ss(.112, .19, X[:, 0])); w[:, :22] *= g[:, None]; w[:, 22] = 1 - g; w /= w.sum(1, keepdims=True); e2, d2 = nb(f, len(X)); w = sm(w, e2, d2, 12); M23 = np.concatenate([MM, M[7][None]]); Bl = (w @ M23[:, :3].reshape(23, 12)).reshape(-1, 3, 4); Y = np.einsum('nij,nj->ni', Bl, np.c_[X, np.ones(len(X))]); Y = sm(Y, e2, d2, 3); mdl = X[:, 0] < .0075; Y[mdl, 0] = SHO[0]; Y2 = Y.copy()
+    for _ in range(30): Y2 = sm(Y2, e2, d2, 1); Y2[mdl, 0] = SHO[0]
+    Y = Y + (Y2 - Y) * (1 - g)[:, None]; keep = s[f].mean(1) < .27; u2, f2 = sub(f, keep); n = nrm(Y, f)[u2]; tor = 1 - g[u2]; O['sl_P'], O['sl_F'], O['sl_s'] = Y[u2] + n * ((.009 + .005 * ss(.1, -.4, s[u2])) * (1 - tor) + tor * (.012 + .012 * ss(1.20, .93, X[u2, 1] / SC)))[:, None], f2, np.where(tor > .5, -2, s[u2]); O['sl_P'] += n * (tor * .014 * ss(.07, .0, X[u2, 0]) * ss(1.2, 1.05, X[u2, 1] / SC))[:, None]; mx = X[u2, 0] < .0075; O['sl_P'][mx, 0] = SHO[0]; O['sl_x'], O['sl_y'], O['sl_rest'] = X[u2, 0], X[u2, 1] / SC, X[u2]; O['sl_W'], O['sl_g'], O['sl_M'], O['cap_P'], O['cap_F'] = w[u2], g[u2], M23, Y, f
+    np.savez(A + 'cloth_in.npz', **O); print({k: v.shape for k, v in O.items()})
+elif 'bpy' in sys.modules:
+    import bpy; d = np.load(A + 'cloth_in.npz'); bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.gravity = (0, 0, 0); out = {}
+    def mesh(n, P, F): m = bpy.data.meshes.new(n); m.from_pydata(P.tolist(), [], F.tolist()); m.shade_smooth(); o = bpy.data.objects.new(n, m); sc.collection.objects.link(o); return o
+    def solid(n, P, F, th=.0015): o = mesh(n, P, F); c = o.modifiers.new('c', 'COLLISION'); o.collision.thickness_outer = th; o.collision.cloth_friction = 12; return o
+    grav = bpy.data.objects.new('g', None); sc.collection.objects.link(grav); grav.rotation_euler = (np.pi / 2, 0, 0)  # (up is y here: the pull comes from a wind-free force field instead)
+    sc.gravity = (0, -9.81, 0); solid('man', d['man_P'], d['man_F']); solid('arm', d['arm_P'], d['arm_F']) if 0 else solid('cap', d['cap_P'], d['cap_F'])
+    def cloth(n, P, F, pin, shrink, frames, bend=.4, press=0., sub=1):
+        o = mesh(n, P, F)
+        if sub: bpy.context.view_layer.objects.active = o; m = o.modifiers.new('s', 'SUBSURF'); m.levels = sub; m.subdivision_type = 'SIMPLE'; bpy.ops.object.modifier_apply(modifier='s')
+        V = np.array([v.co[:] for v in o.data.vertices]); g = o.vertex_groups.new(name='pin'); p = pin(V, len(P)); [g.add([int(i)], float(p[i]), 'REPLACE') for i in np.where(p > .001)[0]]; b = o.modifiers.new('cl', 'CLOTH'); s = b.settings; s.quality = 6; s.mass = .22; s.tension_stiffness = s.compression_stiffness = 22; s.shear_stiffness = 8; s.bending_stiffness = bend; s.tension_damping = s.compression_damping = 12; s.shear_damping = 8; s.bending_damping = .6; s.air_damping = 2.2; s.vertex_group_mass = 'pin'; s.pin_stiffness = 1; s.shrink_min = shrink; b.collision_settings.distance_min = .0022; b.collision_settings.collision_quality = 2; b.collision_settings.use_self_collision = True; b.collision_settings.self_distance_min = .0016; b.point_cache.frame_end = frames; return o, V
+    L = []; import time; t0 = time.time()
+    s0 = d['sl_s']; from mathutils.kdtree import KDTree
+    def by(P, q):
+        t = KDTree(len(P)); [t.insert(p, i) for i, p in enumerate(P)]; t.balance(); return lambda V, n: q(np.array([t.find(v)[1] for v in V]))
+    top = d['sl_P'][:, 2] ; hi = lambda i: np.maximum(ss(.235, .262, s0[i]), np.maximum((d['sl_x'][i] < .0075) * 1.0, ss(1.375, 1.40, d['sl_y'][i]) * (d['sl_x'][i] < .11))); L.append(('sl', *cloth('sl', d['sl_P'], d['sl_F'], by(d['sl_P'], hi), -.055, 45, .30)))
+    y = d['tr_y']; L.append(('tr', *cloth('tr', d['tr_P'], d['tr_F'], by(d['tr_P'], lambda i: np.maximum(ss(.955, .985, y[i]), ss(.105, .09, y[i]))), -.06, 45, .9, sub=0)))
+    for f in range(1, 46): sc.frame_set(f); print(f, round(time.time() - t0), flush=True) if f % 9 == 0 else 0
+    dg = bpy.context.evaluated_depsgraph_get()
+    for n, o, V in L: e = o.evaluated_get(dg).to_mesh(); q = np.array([v.co[:] for v in e.vertices]); out[n + '_P'] = q; out[n + '_0'] = V; out[n + '_F'] = np.array([p.vertices[:] for p in e.polygons]); print(n, q.shape, 'moved', np.linalg.norm(q - V, axis=1).max().round(3), flush=True)
+    assert max(np.linalg.norm(out[n + '_P'] - out[n + '_0'], axis=1).max() for n in ('sl', 'tr')) < .2, 'the cloth flew apart'
+    np.savez(A + 'cloth_out.npz', **out)
