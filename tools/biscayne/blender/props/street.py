@@ -19,6 +19,7 @@ def _(m):
 def _(m):
     base(m, .23); paint(m, '#23282b', .4); m.lathe([(.13, .02), (.12, .5), (.075, 9.3), (0, 9.34)], 14)
     for s in (1, -1): p = arc((0, 9.0, 0), (0, 9.35, 1.7 * s), .3, 8 if m.lod == 0 else 4); m.tube(p, .032, 8); cobra(m, (0, 9.35, 1.75 * s), V(0, 0, s)); paint(m, '#23282b', .4)
+twin = _   # (street2.py hangs banners on it)
 @M('lamp_highway', post=(.17, 14, .9), mass=700, lamps=[(0, 13.4, 1.9), (0, 13.4, -1.9)])
 def _(m):
     conc(m); m.lathe([(.36, -.2), (.36, .55), (.3, .62), (0, .62)], 14); m.push((0, .62, 0)); base(m, .25); m.pop(); galv(m); m.lathe([(.17, .64), (.085, 13.3), (0, 13.34)], 12)

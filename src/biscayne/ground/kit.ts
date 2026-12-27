@@ -4,6 +4,7 @@ import { ROOT } from '../bx';
 import { begin, finer } from '../finer';
 import { loadShore } from './sea';
 import { MAP } from './types';
+import { clouds } from './pool';
 /** Pictures and small shader tools that all kinds of ground share */
 type N = any; const { cos, dFdx, dFdy, float, floor, fract, fwidth, length, mix, positionWorld, sin, smoothstep, texture, textureLoad, uniform, vec2, vec3, dot, min, max, cameraPosition, ivec2 } = TSL as any;
 /** layers of the surface pictures (tools/biscayne/ground/textures.py) with the metres one tile covers */
@@ -25,12 +26,13 @@ function noiseTex() { const S = 256, d = new Uint8Array(S * S * 4); let seed = 1
 export const WRAP = 4;
 export async function loadKit(tick: () => void) {
   const pic = async (f: string, srgb: boolean) => { const t = new THREE.Texture(await bitmap(f) as any); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.needsUpdate = true; tick(); return t; };
-  const [[sC, sN], [dC, dN], aerial, map] = await Promise.all([pair('s', 'n', 12, 1024, 8, tick), pair('d', 'dn', 12, 512, 8, tick), pic('../geo/aerial_0.webp', true), fetch(ROOT + 'geo/map.json').then((r) => r.json()), loadShore()]);
+  const [[sC, sN], [dC, dN], aerial, map] = await Promise.all([pair('s', 'n', 12, 1024, 8, tick), pair('d', 'dn', 16, 512, 8, tick), pic('../geo/aerial_0.webp', true), fetch(ROOT + 'geo/map.json').then((r) => r.json()), loadShore()]);
   const S = MAP * WRAP, mapA = new THREE.DataTexture(new Uint16Array(S * S * 2).fill(0), S, S, THREE.RGFormat, THREE.HalfFloatType), mapB = new THREE.DataTexture(new Uint8Array(S * S * 4), S, S); for (const t of [mapA, mapB]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.userData.once = true; t.needsUpdate = true; }
   /** the rectangle (x0, z0, x1, z1) in which the maps are loaded */ const mapAt = uniform(new THREE.Vector4(0, 0, 0, 0));
-  return { sC, sN, dC, dN, aerial, noise: noiseTex(), mapA, mapB, mapAt, bounds: map.bounds as number[], tiles: map.tiles as [number, number][] };
+  const noise = noiseTex(); clouds.d = (noise.image.data as Uint8Array).slice(); /* (for poolAt: the picture itself may be let go) */
+  return { sC, sN, dC, dN, aerial, noise, mapA, mapB, mapAt, bounds: map.bounds as number[], tiles: map.tiles as [number, number][] };
 }
-/** the real pictures over the small copies the game began with, what is underfoot most first */ export function sharpen(k: { sC: THREE.DataArrayTexture; sN: THREE.DataArrayTexture; dC: THREE.DataArrayTexture; dN: THREE.DataArrayTexture }, r: THREE.WebGPURenderer) { finer(r, [2, 1, 10, 9, 7, 3, 4, 8, 6, 5, 11].flatMap((i) => [{ tex: k.sC, layer: i, file: `ground/s_${i}.webp`, raw: true }, { tex: k.sN, layer: i, file: `ground/n_${i}.webp`, planes: true, raw: true }])); finer(r, [...Array(12).keys()].flatMap((i) => [{ tex: k.dC, layer: i, file: `ground/d_${i}.webp`, raw: true }, { tex: k.dN, layer: i, file: `ground/dn_${i}.webp`, planes: true, raw: true }])); }
+/** the real pictures over the small copies the game began with, what is underfoot most first */ export function sharpen(k: { sC: THREE.DataArrayTexture; sN: THREE.DataArrayTexture; dC: THREE.DataArrayTexture; dN: THREE.DataArrayTexture }, r: THREE.WebGPURenderer) { finer(r, [2, 1, 10, 9, 7, 3, 4, 8, 6, 5, 11].flatMap((i) => [{ tex: k.sC, layer: i, file: `ground/s_${i}.webp`, raw: true }, { tex: k.sN, layer: i, file: `ground/n_${i}.webp`, planes: true, raw: true }])); finer(r, [...Array(16).keys()].flatMap((i) => [{ tex: k.dC, layer: i, file: `ground/d_${i}.webp`, raw: true }, { tex: k.dN, layer: i, file: `ground/dn_${i}.webp`, planes: true, raw: true }])); }
 export type Kit = Awaited<ReturnType<typeof loadKit>>;
 
 /** shader tools; made anew for every material, so that the values are worked out once at its top */
@@ -46,5 +48,5 @@ export function tools(k: Kit) {
   /** a line `w` wide around 0 of v, softened to a dot's width, fading out where it is finer than a dot */ const line = (v: N, w: number): N => { const f = fwidth(v).max(1e-4), a = v.abs(); return smoothstep(f.mul(.75).add(w / 2), float(w / 2).sub(f.mul(.75)).max(0), a).mul(min(1, float(w).div(f).mul(1.4))); };
   const rot = (v: N, a: N): N => { const c = cos(a), s = sin(a); return vec2(v.x.mul(c).add(v.y.mul(s)), v.y.mul(c).sub(v.x.mul(s))); }, unrot = (v: N, a: N): N => { const c = cos(a), s = sin(a); return vec2(v.x.mul(c).sub(v.y.mul(s)), v.x.mul(s).add(v.y.mul(c))); };
   /** random number of a square */ const h2 = (v: N): N => fract(sin(dot(v, vec2(127.1, 311.7))).mul(43758.5453)); void vec3;
-  return { W, P, gx, gy, eye, noise, surf, here, mapA, mapB, turn, photo, line, rot, unrot, h2 };
+  return { k, W, P, gx, gy, eye, noise, surf, here, mapA, mapB, turn, photo, line, rot, unrot, h2 };
 }

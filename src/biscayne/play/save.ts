@@ -1,8 +1,9 @@
 import type { Quality } from '../ctx';
 import type { HeroId } from '../cars/api';
+import type { Choice } from '../gfx/weather';
 /** Everything the game remembers, in localStorage 'biscayne.v1' */
 export type ViewName = 'chase' | 'far' | 'hood' | 'bumper' | 'cockpit' | 'film';
-/** auto = Miami decides: mostly clear, some clouds, now and then a shower */ export type Weather = 'auto' | 'clear' | 'cloudy' | 'rain';
+/** auto = Miami decides (gfx/weather.ts): mostly fine, clouds that build, showers and storms that come and go */ export type Weather = Choice;
 export interface Settings {
   quality: Quality; units: 'mph' | 'kmh'; handling: 'grip' | 'drift'; /** 1 full help .. 0 none */ help: number; manual: boolean; damage: boolean; /** people can be killed and bleed: on, less of it, or as it was before */ blood: 'on' | 'less' | 'off'; camera: ViewName; shake: number; mouse: boolean;
   volume: number; music: number; /** 0 off, 1.. station */ radio: number; hour: number; /** the day goes by by itself */ moving: boolean; weather: Weather; hud: boolean;

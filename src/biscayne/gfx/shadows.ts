@@ -14,8 +14,8 @@ export class Shadows {
     for (let i = 0; i < 4; i++) { const c = new THREE.OrthographicCamera(-HALF[i], HALF[i], HALF[i], -HALF[i], 0, DEPTH); c.layers.enable(LAYER.main); c.layers.enable(LAYER.shadow); c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; this.cams.push(c); }
   }
   /** `at` = the middle of interest, `fwd` = where the camera looks (flat) */
-  update(r: THREE.WebGPURenderer, scene: THREE.Scene, at: THREE.Vector3, fwd: THREE.Vector3, light: THREE.Vector3) {
-    if (light.y < .01 || eget('LIGHTCOL').x + eget('LIGHTCOL').y < 1e-4) return; this.n++; const jump = this.sun.angleTo(light) > .0012; if (jump) this.sun.copy(light); this.drawn = 0; const moon = eget('SUNTOA').w > .99, E = moon ? MOON : EVERY;
+  update(r: THREE.WebGPURenderer, scene: THREE.Scene, at: THREE.Vector3, fwd: THREE.Vector3, light: THREE.Vector3, /** no light now, but a stroke may come: the maps wait for it, one a frame */ wait = false) {
+    if (light.y < .01 || (!wait && eget('LIGHTCOL').x + eget('LIGHTCOL').y < 1e-4)) return; this.n++; const jump = this.sun.angleTo(light) > .0012; if (jump) this.sun.copy(light); this.drawn = 0; const moon = wait || eget('SUNTOA').w > .99, E = moon ? MOON : EVERY;
     // which maps this frame: the nearest always, the others in turn, all when the light has jumped
     for (let i = 0; i < this.count; i++) { const age = this.n - this.done[i], big = this.sun.angleTo(light) > .0012 || this.done[i] === 0; if (!(jump && i < 2) && !big && age < E[i] * this.slow && !(jump && age > 1)) continue; if (moon && !big && this.drawn > 0) break; /* one a frame */ if (i > 1 && this.drawn > (big ? 9 : 2)) continue; this.draw(r, scene, i, at, fwd); this.done[i] = this.n; this.drawn++; }
   }

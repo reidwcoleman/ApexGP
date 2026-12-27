@@ -24,3 +24,33 @@
 * **Somebody at the window**: `rooms3` draws a standing figure 75 cm behind the glass in one room of ten and three shop bays of ten, behind curtains only as far as they let him through; only where a dot is under 12 cm.
 * **Leaves** (`m10.webp`, `IVY`) come from `tools/biscayne/facade/ivy.py <old> <new>` (the old picture gives the outline). Afterwards `tools/biscayne/first.py`. The colour of the corners darkens them: `bush()` has a dark coat and lighter sprays; `wild` 0..1 = clipped or let go.
 * Shop names go by place alone (steps of 3 m), so that neighbours never share one.
+
+## Low houses (up to about eight storeys, `build/low_*.ts`)
+Photographs say: the difference between a house in South Beach and a box is what has been *added* to it. `describe()` ends with `lowLook()` (`low_style.ts`): from seed and quarter it decides how poor the street is (`poor`, by zone) and from that machines, bars, storm shutters, awnings, painted foot, entrance, top of the wall. `style.low` is set only for low houses; towers never see any of this.
+
+| file | what | drawn |
+|---|---|---|
+| `low_style.ts` | the decisions, soft corners, which windows go round a corner | everywhere |
+| `low_walls.ts` | `lowWindow` (cooling machines with drips, folding shutters, bars), `lowSide` (rain pipes, meters, conduits, wires, split machines, dishes, vents, cracks, fallen plaster, spray, notices, bins), `lowOver` (awnings, iron stairs) | near; `lowOver` also in the middle distance |
+| `low_front.ts` | `frontis` (five kinds of dressed middle over the door), `cornerWindow`, `crest` (steps or Spanish curve with tiles), `porchBits` (fans, lamps, balustrade) | near and middle distance, simpler there |
+| `low_shops.ts` | `cloth` (awnings that sag, with tongues), crates of fruit, rails of shirts, card racks, vending and cash machines, tubs, barber's pole, washing machines, spray on shutters | near |
+| `low_roof.ts` | tar edge, mended patches, roof lights, solar panels, conduits, aerials | near and middle distance |
+| `low_kit.ts` | `tube`/`pipe`, `disc`, `ring`, `shelf` (round-ended ledge), `mark` (a picture of `low.webp`), `relief` | |
+
+* **Pictures**: `low_textures.py` draws layers 16 (hand-thrown plaster), 17 (glass blocks), 18 (cast reliefs: `RELIEF` in `low_kit.ts`); `low_decals.py` draws `low.webp` and `low_decals.json` (mode 4 of the sign material: soft edges by dice). After either: `tools/biscayne/first.py`.
+* **Windows round the corner**: `Run.ca` / `Run.cb` (start / end of a wall). Such a wall has `m = 0`; the opening in the first and last bay is pushed to the corner: ask `winAt()`, never `m + (i + .5) * bw`. The far shader does the same (`FACE.corner`, `cornerA`, `cornerB`), so nothing moves when the near front comes. Both walls must agree storey by storey, or there is a hole beside the glass.
+* **Soft corners**: `Path.soft0/soft1/bend0/bend1`: the last 5.5 cm of a wall turn their normals towards the neighbour. `Path.wall()` does it by itself when it starts at 0 or ends at `L`.
+* **Plaster is not a plane** (`swell` in `surface()`): noise of 2 m tilts it by up to 4 degrees; the scan of the first two layers counts 1.7 times.
+* **Shadows of small things**: `Buf.mark(house + SMALL, ...)` begins a piece that casts a shadow only in the nearest of the four maps (`pieces()` in `sys/buildings.ts`). Before that Ocean Drive measured 1.4 ms dearer, after it no difference (noisy machine).
+* **Solid and off the road**: whatever stands on the ground goes through `block()`. `node tools/biscayne/facade/onlane.mjs` lists what stands within 1.5 m of the middle of a lane; `... onlane.mjs 1.5 write` renews `low_tight.json` (houses with a lane right along the wall: nothing is put before them). Run it after a new build of the map.
+* Boards on the pavement belong to props (`place.py`), do not add them here.
+
+## Towers (Dec 26, `build/tower_*.ts`)
+* **One question for every distance**: `tower_style.ts` gives each house over 27 m a look (`CONDO`, `OFFICE`; known names in `KNOWN`) = a pattern of bays counted from both ends of a wall (`b` balcony, `g` glass, `w` window, `s` plain wall, `m` louvres, `h` hole). `kindOf()` / `groups()` / `winOf()` are asked by the far mesh (`mass.ts towerWall`), the slabs (`slabs`) and the near fronts (`towerRow`), so a tower is the same house near and far. The look goes by place (steps of 74 m), so neighbours differ. Add a known house: one line in `KNOWN`.
+* **Balconies far off are deep without triangles** (`FACE.balcony` in `materials.ts`): the line of sight is followed 1.5 m back from the wall to the slabs' edge (`rise`, `yo`), so looking up shows undersides, looking down shows floors; the sun lays each slab's shade on the wall (`fall`), only beyond 330 to 430 m, nearer the real slabs cast it. `sill` = 1 there means a solid rail.
+* White tower walls use the `plain` layer (no scanned stains); `bare` gives it a third of the weather.
+* **Garages with a tower on them** (`Building.up`, found in `city.ts above()`; `Style.podium`): glass hall on the street (`hall`: colonnade or stone piers, portal with a turning door, basins, hedges, car gate), decks behind one of four screens (`screen`), pool garden on the roof (`garden`).
+* **Tops** (`towerTop`, eight sorts; `site` = crane and bare decks; `bowl` = the arena; `through` = the square hole and the rings of light): the far mesh carries them (`lite`: boxes only), the near front builds them again.
+* **Roofs** take only their brightness from the aerial photograph (`roofTone`): it had seen pools and tennis courts, hence the turquoise plains.
+* `tower_bridges.ts`: coloured light along the parapets of the port bridge and the MacArthur Causeway, one mesh, drawn only at night. Started from `sys/buildings.ts`: the dev server does not see a new file in `sys/` until it is started anew.
+* Pictures through a free camera that stands inside a house show its frames and floating slabs from within: choose places on a street or over water.

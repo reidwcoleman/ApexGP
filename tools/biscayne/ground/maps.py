@@ -38,7 +38,7 @@ def lines():
     # quays and banks: walls for whoever swims against them
     b = segs(LAND.simplify(.4)); m = (b[:, :2] + b[:, 2:]) / 2; k = (m[:, 0] > B[0] + 1) & (m[:, 0] < B[2] - 1) & (m[:, 1] > B[1] + 1) & (m[:, 1] < B[3] - 1); sh = np.array(json.load(open(OUT + 'water.json'))['beach']); st_ = LineString(sh).buffer(15); shapely.prepare(st_); k &= ~shapely.contains_xy(st_, *m.T); b, m = b[k], m[k]; sea = np.c_[b, np.full(len(b), -4.), land_h(m[:, 0], m[:, 1]) - .06].astype('f4')
     bx.write(DST + 'lines.binz', dict(edge=e, edgeStart=es, soft=s, softStart=ss, lane=a, laneStart=as_, laneInfo=x.astype('u1'), sea=sea), dict(tiles=tiles), small=dict(edge=q, soft=q2, lane=q2, sea=(1 / 32,) * 6)); print('lines', len(e), len(s), len(a), os.path.getsize(DST + 'lines.binz') / 1e6, 'MB')
-COVER, STORM, COVER2, BOXLID, GRATE, PATCH, DAMAGE, SEAL, SEAL2, CRACK, SLABLID, CRACK2 = range(12)
+COVER, STORM, COVER2, BOXLID, GRATE, PATCH, DAMAGE, SEAL, SEAL2, CRACK, SLABLID, CRACK2, BIKE, CHEVRON, STREAKS, SPRAY = range(16)   # (the last four: decals2.py)
 def decals():
     from sample import World
     W = World(); E = load('roads')['E']; rng = np.random.default_rng(11); rows = []; road = load('regions')['road']; shapely.prepare(road); inner = road.buffer(-.9); shapely.prepare(inner)
@@ -71,12 +71,37 @@ def decals():
         for sg, w in ((1, wr), (-1, wl)):
             for s in every(70): x, z, y, a = at_(s, sg * (w - .36)); put(x, z, y, a + np.pi / 2, 1.25, .72, GRATE)
             for s in every(34): x, z, y, a = at_(s, sg * (w + rng.uniform(.8, 1.4))); put(x, z, y, a, .62, .62, rng.choice([BOXLID, SLABLID]))
+    # Dec 26: bicycles and chevrons on the green lanes, tyres' streaks before the lights, what pipe men spray
+    green = []
+    for ix, iz in json.load(open(OUT + 'map.json'))['tiles']:
+        g, _ = bx.read(f'{OUT}g_{ix}_{iz}.binz')
+        if 'midx' in g and len(g['midx']): t_ = np.asarray(g['midx']).reshape(-1, 3); t_ = t_[np.asarray(g['mcol'])[t_[:, 0]] == 2]; p = np.asarray(g['mpos'], float).reshape(-1, 3)[:, [0, 2]] + (ix * 256, iz * 256); a = p[t_]; green.append(a[np.abs((a[:, 1, 0] - a[:, 0, 0]) * (a[:, 2, 1] - a[:, 0, 1]) - (a[:, 1, 1] - a[:, 0, 1]) * (a[:, 2, 0] - a[:, 0, 0])) > .002])
+    green = np.concatenate(green); GT = STRtree(shapely.polygons(np.concatenate([green, green[:, :1]], 1))); on = lambda x, z: len(GT.query(Point(x, z), predicate='intersects')) > 0; n_, _ = bx.read(OUT + 'net.binz'); P_, S_ = n_['lp'].astype(float), n_['ls'].astype(int); had = []
+    for l in range(len(S_) - 1):
+        p = P_[S_[l]:S_[l + 1]]
+        if n_['kind'][l] or n_['cls'][l] > 4 or len(p) < 3 or p[:, 1].max() > 5: continue
+        d = np.r_[0, np.cumsum(np.hypot(*np.diff(p[:, [0, 2]], axis=0).T))]; w = float(n_['width'][l])
+        def lane(s): a, b = (np.array([np.interp(v, d, p[:, k]) for k in range(3)]) for v in (max(s - .5, 0), min(s + .5, d[-1]))); u = (b - a)[[0, 2]]; return (a + b) / 2, u / max(np.hypot(*u), 1e-6)
+        s = 9 + rng.random() * 6
+        while s < d[-1] - 6:
+            c, u = lane(s); s += 2.5; hit = False
+            for sg in (1, -1):
+                n = np.array([-u[1], u[0]]) * sg; e = [on(*(c[[0, 2]] + n * (w / 2 + v))) for v in (.4, 1.2, 1.9, 2.3)]
+                if not all(e[:2]): continue
+                two = all(e); q = c[[0, 2]] + n * (w / 2 + (.72 if two else .95))
+                if any((q[0] - h[0]) ** 2 + (q[1] - h[1]) ** 2 < 17 ** 2 for h in had): continue
+                had.append(q); 
+                for o, back in ((0, sg < 0), (1.25, sg > 0)) if two else ((0, False),):
+                    f = -u if back else u; v = q + n * o; ya = np.arctan2(f[0], f[1]) + np.pi; put(v[0], v[1], 0, ya, .92, 1.75, BIKE, 0.); put(v[0] + f[0] * 2.0, v[1] + f[1] * 2.0, 0, ya, .85, 1.3, CHEVRON, 0.)
+        if (n_['sig'][l] >= 0 and rng.random() < .55) or rng.random() < .03:
+            c, u = lane(max(d[-1] - rng.uniform(4.5, 9), 1)); q = c[[0, 2]] + np.array([-u[1], u[0]]) * rng.normal() * .25; put(q[0], q[1], 0, np.arctan2(u[0], u[1]) + rng.normal() * .03, 2.05, rng.uniform(5, 9), STREAKS, 0.)
+        if rng.random() < .16: c, u = lane(rng.random() * d[-1]); q = c[[0, 2]] + np.array([-u[1], u[0]]) * rng.uniform(-.2, w / 2); put(q[0], q[1], 0, rng.random() * 6.28, 1.25, 1.25, SPRAY, 0.)
     r = np.array(rows, float); y, k, _ = W.at(r[:, 0], r[:, 1], land_h(r[:, 0], r[:, 1]) + r[:, 2]); t = r[:, 6]; side_ = np.isin(t, (BOXLID, SLABLID)); half = np.hypot(r[:, 4], r[:, 5]) / 2
     ok = np.isfinite(y) & np.where(side_, np.isin(k, (2, 1, 7)), np.isin(k, (0, 8)))
     ed = STRtree(shapely.linestrings(segs(polys(road)).reshape(-1, 2, 2))); near_ = shapely.distance(ed.geometries[ed.nearest(shapely.points(r[:, :2]))], shapely.points(r[:, :2])); ok &= (t != GRATE) | (near_ < .62)          # (grates belong at a kerb, not where two carriageways meet)
     # nothing may hang over the kerb: every corner has to lie on the same sort of ground
     for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-        c, s = np.cos(r[:, 3]), np.sin(r[:, 3]); dx, dz = a * r[:, 4] / 2, b * r[:, 5] / 2; X, Z = r[:, 0] + c * dx + s * dz, r[:, 1] - s * dx + c * dz; yy, kk, _ = W.at(X, Z, np.nan_to_num(y)); loose = np.isin(t, (SEAL, SEAL2, CRACK, CRACK2)); ok &= loose | (np.isfinite(yy) & (np.abs(yy - y) < .09) & np.where(side_, np.isin(kk, (2, 1, 7)), np.isin(kk, (0, 8))))
+        c, s = np.cos(r[:, 3]), np.sin(r[:, 3]); dx, dz = a * r[:, 4] / 2, b * r[:, 5] / 2; X, Z = r[:, 0] + c * dx + s * dz, r[:, 1] - s * dx + c * dz; yy, kk, _ = W.at(X, Z, np.nan_to_num(y)); loose = np.isin(t, (SEAL, SEAL2, CRACK, CRACK2, STREAKS)); ok &= loose | (np.isfinite(yy) & (np.abs(yy - y) < .09) & np.where(side_, np.isin(kk, (2, 1, 7)), np.isin(kk, (0, 8))))
     r[:, 2] = np.nan_to_num(y); r = r[ok]; tk = np.floor(r[:, :2] / T).astype(int); tiles = [tuple(v) for v in json.load(open(OUT + 'map.json'))['tiles']]; key = {v: n for n, v in enumerate(tiles)}; q = np.array([key.get(tuple(v), 9999) for v in tk]); r = r[q < 9999]; q = q[q < 9999]; o = np.argsort(q, kind='stable'); r = r[o]; q = q[o]; st = np.searchsorted(q, np.arange(len(tiles) + 1)).astype('u4')
     r[:, 3] = np.mod(r[:, 3], 2 * np.pi); bx.write(DST + 'decals.binz', dict(p=r[:, :3].astype('f4'), s=r[:, 3:6].astype('f4'), t=r[:, 6].astype('u1'), seed=(r[:, 7] * 255).astype('u1'), start=st), dict(tiles=tiles), small=dict(p=(1 / 32, 1 / 32, 1 / 16), s=(1 / 64, 1 / 64, 1 / 64))); print('decals', len(r), 'of', len(rows), np.bincount(r[:, 6].astype(int)), os.path.getsize(DST + 'decals.binz') / 1e6)
 def shore():

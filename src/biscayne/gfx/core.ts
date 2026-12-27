@@ -6,7 +6,9 @@ import { cubeTexture, texture3D, uniformArray, uniform, wgslFn, wgsl, texture, s
 /** places in the block E (vec4 each). WGSL sees them as constants E_<name> */
 const NAMES = ['SUN', 'LIGHT', 'LIGHTCOL', 'SUNTOA', 'EYE', 'FOG', 'MISC', 'RES', 'OUT', 'MAP', 'GLOW', 'JIT', 'CUBE', 'CLOUD', 'GRID', 'EXP', 'SKYAVG', 'BOUNCE', 'TUNE', 'WIND', 'FORWARD', 'HALF',
   ...['VIEW', 'PROJ', 'IVP', 'PVP', 'IPROJ', 'IVIEW', 'PVIEW'].flatMap((m) => [m, m + '1', m + '2', m + '3']),
-  ...[0, 1, 2, 3].flatMap((i) => [`C${i}`, `C${i}1`, `C${i}2`, `C${i}3`])] as const;
+  ...[0, 1, 2, 3].flatMap((i) => [`C${i}`, `C${i}1`, `C${i}2`, `C${i}3`]),
+  /* weather (gfx/weather.ts). AIRQ: haze (1 = usual), night glow of the town in the veil, light of a stroke; RAIN0/1: the cell that rains, m; FOGL: sea fog; BOLT: where the stroke stands; SHIFT: how far the clouds went since their two pictures; P*: the sky as the picture that is being drawn sees it (it must not change between its first strip and its last) */
+  'AIRQ', 'RAIN0', 'RAIN1', 'FOGL', 'BOLT', 'SHIFT', 'FLASHC', 'PS0', 'PS1', 'PC0', 'PC1', 'PC2', 'PT0', 'PT1', 'PT2'] as const;
 export const EI = Object.fromEntries(NAMES.map((n, i) => [n, i])) as Record<string, number>;
 const vals = NAMES.map(() => new THREE.Vector4());
 export const E = uniformArray(vals as any, 'vec4').setGroup(renderGroup) as any;

@@ -56,7 +56,7 @@ const sys: System & Record<string, any> = {
   at(x: number, z: number, r: number): Car[] { return T.cars.filter((k) => (k.x - x) ** 2 + (k.z - z) ** 2 < r * r); },
   update(dt: number) {
     const t0 = performance.now(), F = (c.sys.cars as CarsApi | undefined)?.fleet; if (!F) return; if (!me || !c.movers.all.has(me)) { me = null; for (const m of c.movers.all) if (m.kind === 'player') me = m; }
-    T.w.player = me as Actor | null; T.w.people = c.sys.crowd?.onRoad ?? []; for (let left = Math.min(dt, .1); left > 1e-4; left -= .034) T.step(Math.min(left, .034)); sys.clock = T.t; watch(dt); const dark = c.env.night > .16 || c.env.rain > .25;
+    T.w.player = me as Actor | null; T.w.people = c.sys.crowd?.onRoad ?? []; for (let left = Math.min(dt, .1); left > 1e-4; left -= .034) T.step(Math.min(left, .034)); sys.clock = T.t; watch(dt); const dark = c.env.night > .16 || c.env.rain > .12 || c.env.storm > .4 || c.env.fog > .3;
     for (const k of T.cars) {
       const h = handles.get(k); if (!h) continue; h.set(k.x, k.y, k.z, k.yaw, k.pitch, k.roll, k.steer, k.spin, lamps(k, dark)); h.lean(k.leanP, k.leanR); let m = movers.get(k); if (k.far > 150) { if (m) { c.movers.all.delete(m); movers.delete(k); } continue; } if (!m) { m = mover(k); movers.set(k, m); c.movers.all.add(m); }
       const p = place(k); m.x = p.x; m.y = k.y; m.z = p.z; m.yaw = k.yaw; if (k.rig && k.mode !== 'drive') { m.vx = k.rig.vx; m.vz = k.rig.vz; } else { m.vx = Math.sin(k.yaw) * k.v; m.vz = Math.cos(k.yaw) * k.v; }

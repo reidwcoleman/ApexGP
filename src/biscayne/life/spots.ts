@@ -15,11 +15,11 @@ export const EVENING = curve([.55, .42, .28, .12, .05, .05, .14, .28, .42, .52, 
 export const isOffice = (z: string) => z === 'downtown' || z === 'brickell' || z === 'bayfront';
 /** share of the places of a sort that are taken now, 0..1 */
 export function taken(s: SpotKind, zone: string, h: number, rain: number): number {
-  const beach = /ocean|south/.test(zone), dry = 1 - Math.min(1, rain * 1.6), life = isOffice(zone) ? OFFICE(h) * .7 + EVENING(h) * .3 : EVENING(h);
+  const beach = /ocean|south/.test(zone), dry = 1 - Math.min(1, rain * 2.2), sunny = 1 - Math.min(1, rain * 4), life = isOffice(zone) ? OFFICE(h) * .7 + EVENING(h) * .3 : EVENING(h);
   switch (s) {
-    case 'cafe': return clamp((zone === 'ocean_drive' ? .92 : beach ? .7 : .55) * life * (1 - .35 * Math.min(1, rain * 1.5)), 0, 1); // (under the umbrellas one stays)
+    case 'cafe': return clamp((zone === 'ocean_drive' ? .92 : beach ? .7 : .55) * life * (1 - .35 * Math.min(1, rain * 1.5) - .4 * clamp(rain * 2.2 - 1.1, 0, 1)), 0, 1); // (under the umbrellas one stays, but not in a downpour)
     case 'bench': return .34 * life * dry; case 'stop': return .7 * Math.max(OFFICE(h), .25); case 'stopwait': return .45 * Math.max(OFFICE(h), .2);
-    case 'lounger': return .62 * SUN(h) * dry; case 'towel': return .8 * SUN(h) * dry; case 'sand': return .7 * SUN(h) * dry; case 'water': return .8 * SUN(h) * dry; case 'guard': return SUN(h) > .3 ? dry : 0;
+    case 'lounger': return .62 * SUN(h) * sunny; case 'towel': return .8 * SUN(h) * sunny; case 'sand': return .7 * SUN(h) * sunny; case 'water': return .8 * SUN(h) * sunny; case 'guard': return SUN(h) > .3 ? dry : 0;
     case 'talk': return .75 * life * dry; case 'phone': return .6 * life * dry; case 'photo': return .7 * Math.max(SUN(h), EVENING(h) * .7) * dry; case 'lean': return .5 * life * dry;
     case 'waiter': return life > .3 ? .95 : .4; case 'valet': return (h > 11 || h < 2) ? .9 : .3;
     case 'party': return h > 19.5 || h < 3 ? .95 * dry : 0; case 'queue': return h > 20.5 || h < 2.5 ? 1 - rain * .4 : 0;

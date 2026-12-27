@@ -8,3 +8,5 @@ CC0 1.0, no credit asked, given gladly:
 Made here: SEWER and STORM covers, grate, patch, crack and tar pictures (`textures.py`), wave pictures (`src/biscayne/ground/waves.ts`).
 
 Data: road edges, lanes and shorelines from the geo builder's files (© OpenStreetMap contributors, ODbL). Colour of the water from the USGS/USDA NAIP aerial photograph (public domain), boats, wakes and land taken out.
+
+Made here as well: bicycle, chevron, tyre streaks and sprayed marks (`decals2.py`).

@@ -20,7 +20,7 @@ export async function loadModels(file: string): Promise<Record<string, Model>> {
   for (const [name, m] of Object.entries<any>(b.meta.models)) {
     const lods = m.lods.map((l: any) => { if (!l) return null; const P = new Float32Array(l.nv * 3), T = new Float32Array(l.nv * 2), k = l.s / 32767, q = l.ts / 32767; for (let j = 0; j < l.nv * 3; j++) P[j] = p[v * 3 + j] * k + l.c[j % 3]; for (let j = 0; j < l.nv * 2; j++) T[j] = t[v * 2 + j] * q + l.t[j % 2];
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aN', new THREE.BufferAttribute(new Int8Array(n.slice(v * 4, (v + l.nv) * 4)), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(T, 2)); g.setAttribute('aC', new THREE.BufferAttribute(new Uint8Array(c.slice(v * 4, (v + l.nv) * 4)), 4, true)); g.setAttribute('aW', new THREE.BufferAttribute(new Uint8Array(w.slice(v * 4, (v + l.nv) * 4)), 4, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(f.slice(i, i + l.ni)), 1)); v += l.nv; i += l.ni; return { geo: g, tris: l.ni / 3, half: name.startsWith('palm') ? across(g) : 0 }; });
-    out[name] = { name, lods, lo: m.lo, hi: m.hi, H: m.H, meta: m };
+    lods[0] ??= lods.find(Boolean) ?? null; /* (the finest level of trees comes later, plants0.binz) */ out[name] = { name, lods, lo: m.lo, hi: m.hi, H: m.H, meta: m };
   }
   return out;
 }

@@ -11,3 +11,6 @@
 
 Photographs from Wikimedia Commons were only looked at for reference; none is in the game.
 * `facade/m10.webp` (leaves on walls and shrubs): drawn by our own `tools/biscayne/facade/ivy.py`, no source pictures.
+* `facade/a16..a18.webp`, `n16..n18.webp` (thrown plaster, glass blocks, cast reliefs) and `facade/low.webp` (stains, cracks, graffiti, notices, machines): own work, drawn by `tools/biscayne/facade/low_textures.py` and `low_decals.py`; all words and names on them are invented. Letters: the fonts listed above.
+* Looked at for low houses (nothing taken from them): photographs of the Miami Beach Architectural District by the Historic American Buildings Survey (Library of Congress), and of Ocean Drive, Little Havana and Wynwood on Wikimedia Commons.
+* Towers, tops, halls, screens, arena, crane, bridge lights (`src/biscayne/build/tower_*.ts`): own code, no new files, no new sources. Sixteen photographs of Miami from Wikimedia Commons were looked at only.

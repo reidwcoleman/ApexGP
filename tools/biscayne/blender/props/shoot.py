@@ -54,11 +54,11 @@ def spray(seed, kind, size, shoots, per, L=.42, tint=(1, 1, 1), look='brown', cu
 def flower(t, at, r0, col, n=5, core=(1.3, 1.1, .3)):
     for i in range(n): a = i / n * 2 * math.pi + t.r.random(); t.leaf(np.r_[at[:2], .06], a, r0, 'pale', tint=col, wide=1.05, tilt=.25)
     t.stem([np.r_[at[:2], .1], np.r_[at[:2] + V(.3, .4)[:2] * r0, .14]], .006, .004, 'pale', core)
-def blades(seed, n, hmin, hmax, w, tint, spread=.42, look='young', heads=0):
+def blades(seed, n, hmin, hmax, w, tint, spread=.42, look='young', heads=0, arch=1.):
     """a tuft of grass, one metre wide and high"""
     m = Mesh(0); r = np.random.default_rng(seed); sx, sy = palms.STRIP[look]
     for i in range(n):
-        x = r.normal(0, spread * .45); a = math.pi / 2 - x * 1.1 + r.normal(0, .16); h = r.uniform(hmin, hmax); p = V(np.clip(x, -.44, .44), 0, r.normal(0, .1)); P, k = [p], r.normal(0, .5) + (.5 if x < 0 else -.5)
+        x = r.normal(0, spread * .45); a = math.pi / 2 - x * 1.1 + r.normal(0, .16); h = r.uniform(hmin, hmax); p = V(np.clip(x, -.44, .44), 0, r.normal(0, .1)); P, k = [p], (r.normal(0, .5) + (.5 if x < 0 else -.5)) * arch
         for j in range(5): a += k / 5 * (j / 3); p = p + V(math.cos(a), math.sin(a), 0) * h / 5; P.append(p)
         P = np.array(P); T = unit(np.gradient(P, axis=0)); W = np.stack([-T[:, 1], T[:, 0], 0 * T[:, 0]], 1) * (w * r.uniform(.6, 1.2) * np.array([.8, 1, 1, .85, .55, .05]))[:, None]; row = r.integers(0, 3); u = (sx + 20 + np.linspace(0, 480, 6)) / 2048; c = np.asarray(tint) * r.uniform(.7, 1.15) * np.linspace(.55, 1.05, 6)[:, None]
         m.raw(np.stack([P - W, P + W], 1).reshape(-1, 3), np.stack([unit(V(0, .1, 1) - W * 40), unit(V(0, .1, 1) + W * 40)], 1).reshape(-1, 3), np.stack([np.repeat(u, 2), np.tile([(sy + 3 + row * 20) / 2048, (sy + 17 + row * 20) / 2048], 6)], 1), [f for j in range(5) for f in ((2 * j, 2 * j + 1, 2 * j + 2), (2 * j + 1, 2 * j + 3, 2 * j + 2))], col=np.repeat(c, 2, 0))
@@ -117,14 +117,60 @@ def clump(seed, kind, leaf, npts=260, step=.036, per=2, look='brown', tint=(1, 1
         d = N[i] - N[par[i]]; aa = math.atan2(d[1], d[0]); tip = not kids[i]; m = whorl + per if tip else per
         for q in range(m): sd = 1 if (q + i) % 2 else -1; o = math.radians(r.uniform(-70, 70) if tip else sd * (spread + r.normal(0, 18))); t.leaf(N[i] + d * r.uniform(-.5, .5), aa + o, leaf * r.normal(1, .16), kind, z=r.normal(.012, .03), tint=tint, wide=wide, tilt=tilt, vary=vary)
     return t
+def poinciana(seed=31, flowers=480):
+    """royal poinciana: feathers of tiny leaflets, and in summer whole tufts of orange-red flowers over them"""
+    t = Twig(seed); r = t.r; heads = []   # (tufts with clear air between them: filled to its corners, the card itself could be seen)
+    for _ in range(400):
+        a, q = r.random() * 6.28, r.random() ** .5; p = V(math.cos(a) * q * .36, .52 + math.sin(a) * q * .36, .06)
+        if len(heads) < 13 and all(np.hypot(*(p - h)[:2]) > .165 for h in heads): heads.append(p)
+    for i in range(20 if flowers else 30):
+        h = heads[i % len(heads)]; a = math.atan2(h[1] - .3, h[0]) + r.normal(0, .9); x, y = h[0] - math.cos(a) * .06, h[1] - math.sin(a) * .06; L = r.uniform(.13, .22); P = np.array([V(x, y, -.05) + V(math.cos(a), math.sin(a), 0) * L * q for q in np.linspace(0, 1, 8)]); t.stem(P, .0022, .0012, 'green')
+        for q in range(1, 9):
+            for sd in (-1, 1):
+                b = P[0] + (P[-1] - P[0]) * q / 9; aa = a + sd * math.radians(58); l = L * .42 * math.sin(math.pi * (q + 1.2) / 11) + .02
+                for u in range(5): c = b + V(math.cos(aa), math.sin(aa), 0) * l * (u + .5) / 5; [t.leaf(c, aa + s2 * 1.0, .040, '022g', tint=(.80, .88, .60), wide=.62, tilt=.35, z=.0) for s2 in (-1, 1)]
+    main = [V(0, .01, 0)]
+    for i in range(10): main.append(main[-1] + V(r.normal(0, .02), .07, 0))
+    t.stem(np.array(main), .010, .004, 'brown')
+    for k in range(11 if flowers else 0):
+        c = heads[k % len(heads)]; t.stem(np.array([main[min(9, int(c[1] * 7))], c]), .0035, .002, 'brown')
+        for j in range(flowers // 11):
+            a, q = r.random() * 6.28, r.random() ** .5 * .098; o = c + V(math.cos(a) * q * 1.2, math.sin(a) * q * .9, r.uniform(0, .06)) + V(r.normal(0, .016), r.normal(0, .016), 0); col = V(1.5, .60, .20) * r.uniform(.78, 1.15); [t.leaf(o, b * 1.257 + a, .034, 'pale', tint=col, wide=.8, tilt=.6) for b in range(5)]
+    return t
+def mossy():
+    """Spanish moss: a grey curtain of threads, hung from the top edge"""
+    t = Twig(41); r = t.r
+    for i in range(190):
+        x = r.normal(0, .16); L = r.uniform(.25, .97) * (1 - abs(x) * 1.3); p = V(np.clip(x, -.45, .45), .995, r.normal(0, .03)); P = [p]
+        for q in range(9): p = p + V(r.normal(0, .014) - x * .02, -L / 9, r.normal(0, .01)); P.append(p)
+        t.stem(np.array(P), .0055, .003, 'pale', V(.98, 1.03, 1.18) * r.uniform(.75, 1.08))
+        for q in range(1, 9):
+            if r.random() < .6: b = P[q]; a = -math.pi / 2 + r.choice([-1, 1]) * r.uniform(.3, 1.); t.stem(np.array([b, b + V(math.cos(a), math.sin(a), 0) * r.uniform(.03, .08)]), .0035, .002, 'pale', V(.94, 1.0, 1.15) * r.uniform(.75, 1.08))
+    return t
+def fernleaf():
+    """a sword fern frond, lying along x, 4:1"""
+    t = Twig(51); r = t.r; t.stem(np.array([V(q * 3.95, 0, 0) for q in np.linspace(0, 1, 12)]), .022, .008, 'green')
+    for i in range(62):
+        q = (i + .5) / 62; l = .47 * min(1, q * 7 + .3) * (1 - q ** 2.6) + .03
+        for sd in (-1, 1): t.leaf(V(q * 3.95, 0, 0), sd * math.radians(82 - 14 * q + r.normal(0, 3)), l * r.normal(1, .05), '022g', tint=V(.98, 1.16, .74) * r.uniform(.85, 1.1), wide=.50, tilt=.12)
+    return t
+def croton():
+    """croton: long stiff leaves, green when young, then yellow, orange and wine red, all on one twig"""
+    t = Twig(61); r = t.r; C = [V(.92, .16, .14), V(1.15, .55, .14), V(1.2, .95, .22), V(.42, .62, .16), V(.62, .10, .14), V(.36, .55, .18)]
+    for i in range(7): x = (i - 3) * .09; t.stem(np.array([V(x * .3, .0, 0), V(x, .45, 0), V(x * 1.5, .8, 0)]), .008, .004, 'brown')
+    for i in range(110):
+        x = r.uniform(-.34, .34); y = r.uniform(.12, .80); a = math.pi / 2 - x * 2.4 + r.normal(0, .55); t.leaf(V(x, y, r.uniform(-.05, .08)), a, r.uniform(.15, .23), 'pale', tint=C[int(r.integers(0, 6))] * r.uniform(.75, 1.1), wide=.36, tilt=.45)
+    return t
 SQ = (-.5, 0, .5, 1)
 CARDS = {**{k: (0, palms.CARD[k], lambda k=k: flat_palm(k.replace('dead', ''), 'dead' if 'dead' in k else 'green'), None) for k in palms.CARD},
-    'oak_n': (2, (0, 0, 1024, 1024), lambda: clump(1, '022g', .054, 420, .030, per=4, whorl=4, tint=(.74, .68, .72), wide=.92, gap=.25).done(), SQ), 'ficus_n': (2, (1024, 0, 2048, 1024), lambda: clump(3, '022g', .072, 280, .036, per=4, whorl=4, tint=(.72, .70, .74), wide=1.0, tilt=.6, gap=.2).done(), SQ),
-    'gumbo_n': (2, (0, 1024, 1024, 2048), lambda: clump(4, '024', .072, 220, .038, per=3, whorl=3, tint=(.84, .80, .80), wide=.72, tilt=.55, look='orange', gap=.45).done(), SQ), 'grape_n': (2, (1024, 1024, 2048, 2048), lambda: clump(9, 'grape', .15, 60, .062, per=1, whorl=2, tilt=.62, vary=.1, look='brown', r0=.009, gap=.45, spread=62).done(), SQ),
-    'oak_f': (1, (0, 0, 512, 512), lambda: clump(21, '022g', .038, 620, .024, per=4, whorl=4, tint=(.74, .68, .72), wide=.95, gap=.35, r0=.005).done(), SQ), 'oak_g': (1, (512, 0, 1024, 512), lambda: clump(22, '022g', .038, 620, .024, per=4, whorl=4, tint=(.78, .70, .68), wide=.95, gap=.5, r0=.005).done(), SQ),
-    'ficus_f': (1, (1024, 0, 1536, 512), lambda: clump(23, '022g', .047, 460, .028, per=4, whorl=4, tint=(.72, .70, .74), gap=.3, r0=.005).done(), SQ), 'gumbo_f': (1, (1536, 0, 2048, 512), lambda: clump(24, '024', .047, 380, .029, per=3, whorl=3, tint=(.84, .80, .80), wide=.75, look='orange', gap=.55, r0=.005).done(), SQ),
+    'oak_n': (2, (0, 0, 1024, 1024), lambda: clump(1, '022g', .048, 1150, .0205, per=3, whorl=2, tint=(.92, .88, .86), wide=.60, tilt=.75, gap=.1, r0=.0055, vary=.17).done(), SQ), 'ficus_n': (2, (1024, 0, 2048, 1024), lambda: clump(3, '022g', .066, 440, .031, per=4, whorl=4, tint=(.72, .70, .74), wide=1.0, tilt=.6, gap=.05).done(), SQ),
+    'gumbo_n': (2, (0, 1024, 1024, 2048), lambda: clump(4, '024', .064, 420, .031, per=4, whorl=3, tint=(.84, .80, .80), wide=.72, tilt=.6, look='orange', gap=.12).done(), SQ), 'grape_n': (2, (1024, 1024, 2048, 2048), lambda: clump(9, 'grape', .15, 60, .062, per=1, whorl=2, tilt=.62, vary=.1, look='brown', r0=.009, gap=.45, spread=62).done(), SQ),
+    'oak_f': (1, (0, 0, 512, 512), lambda: clump(21, '022g', .034, 1650, .0158, per=3, whorl=2, tint=(.92, .88, .86), wide=.68, tilt=.75, gap=.1, r0=.0045, vary=.17).done(), SQ), 'oak_g': (1, (512, 0, 1024, 512), lambda: clump(22, '022g', .034, 1600, .0158, per=3, whorl=2, tint=(.95, .89, .84), wide=.68, tilt=.75, gap=.18, r0=.0045, vary=.17).done(), SQ),
+    'ficus_f': (1, (1024, 0, 1536, 512), lambda: clump(23, '022g', .042, 800, .023, per=4, whorl=4, tint=(.72, .70, .74), gap=.08, r0=.005).done(), SQ), 'gumbo_f': (1, (1536, 0, 2048, 512), lambda: clump(24, '024', .042, 760, .023, per=4, whorl=3, tint=(.84, .80, .80), wide=.75, look='orange', gap=.12, r0=.005).done(), SQ),
     'grape_f': (1, (0, 512, 512, 1024), lambda: clump(29, 'grape', .115, 95, .05, per=1, whorl=2, tilt=.65, gap=.5, r0=.006).done(), SQ), 'bougain': (1, (512, 512, 1024, 1024), lambda: bougain().done(), SQ), 'hibiscus': (1, (1024, 512, 1536, 1024), lambda: hibiscus().done(), SQ), 'hedge': (1, (1536, 512, 2048, 1024), lambda: clump(8, '022g', .075, 260, .036, per=5, whorl=4, tint=(.80, .84, .70), wide=1.1, tilt=.6, gap=-.2).done(), SQ),
-    'grass': (1, (0, 1024, 512, 1536), lambda: blades(1, 210, .35, .95, .009, (.92, 1, .85)), SQ), 'ixora': (1, (512, 1024, 1024, 1536), lambda: ixora().done(), SQ), 'seaoats': (1, (1024, 1024, 1536, 1536), lambda: blades(3, 85, .4, .93, .0055, (1.85, 1.62, 1.75), heads=26), SQ), 'liriope': (1, (1536, 1024, 2048, 1536), lambda: blades(4, 150, .45, .9, .016, (.72, .82, .72), .6), SQ),
+    'poinciana': (0, (1024, 1248, 1536, 1760), lambda: poinciana().done(), SQ), 'feather': (0, (1536, 1248, 2048, 1760), lambda: poinciana(32, 0).done(), SQ), 'moss': (0, (0, 1764, 280, 2044), lambda: mossy().done(), SQ), 'fern': (0, (1024, 1776, 2048, 2032), lambda: fernleaf().done(), (0, -.5, 4, .5)),
+    'croton': (0, (290, 1776, 546, 2032), lambda: croton().done(), SQ),
+    'grass': (1, (0, 1024, 512, 1536), lambda: blades(1, 210, .35, .95, .009, (.92, 1, .85)), SQ), 'ixora': (1, (512, 1024, 1024, 1536), lambda: ixora().done(), SQ), 'seaoats': (1, (1024, 1024, 1536, 1536), lambda: blades(3, 85, .4, .93, .0055, (1.85, 1.62, 1.75), heads=26), SQ), 'liriope': (1, (1536, 1024, 2048, 1536), lambda: blades(4, 118, .42, .93, .0082, (.78, .86, .68), .62, arch=1.9), SQ),
     'bop': (1, (0, 1536, 1024, 1792), lambda: bigleaf('bop'), (0, -.5, 4, .5)), 'agave': (1, (0, 1792, 1024, 2048), lambda: bigleaf('agave'), (0, -.5, 4, .5))}
 if __name__ == '__main__' and 'cards' in sys.argv:
     want = sys.argv[sys.argv.index('cards') + 1:]

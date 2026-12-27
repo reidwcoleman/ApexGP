@@ -36,3 +36,5 @@
 * **They stay**: onlookers keep watching while the body lies there, and go 9 to 35 s after it was covered. Guests within 9 m get up, no table within 11 m is taken.
 * **Blood: Less** = a smear of a hand's length, no streaks. The violet on pink paving was the blue sky mirrored in the wet: the mirror of blood is reddish now (`specularColorNode`).
 * **The officer's door** (`side` in rescue.ts): with another car close beside his own he gets out on the other side; before, he stood wedged between the two for half a minute.
+* **Rain** (`life/shelter.ts`, asked first in every thought): looks up at the first drops; after his own patience (1 to 8 s, shorter in a downpour) who sits or chats in the open gets up, who has an umbrella walks on under it, the others run to a free place under the nearest awning (`hanging()`, 15 m, a clear way) and wait there until it stops; bathers leave the beach, everybody when it thunders; guests stay under the parasols until it pours. `folks.shelter.waiting` = how many stand under cloth now.
+

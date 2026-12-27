@@ -1,5 +1,6 @@
 import { KIND, type Ground } from '../ctx';
 import type { Foot, Surface } from './sim';
+import { poolAt } from '../ground/pool';
 /** Miami as the wheels feel it: KIND -> how loose, how deep, how much grip, how uneven */
 const hard = (grip: number, bumps = 1): [number, number, number, number] => [0, 0, grip, bumps];
 const FEEL: Record<number, [number, number, number, number]> = {
@@ -8,11 +9,11 @@ const FEEL: Record<number, [number, number, number, number]> = {
 };
 export const SEA = -5;
 /** `known(x, z)` = there is land data for this place (loaded or not): beyond it is open water */
-export function citySurface(g: Ground, known: (x: number, z: number) => boolean): Surface {
+export function citySurface(g: Ground, known: (x: number, z: number) => boolean, /** how wet the streets are: standing water carries the tyre a little */ wet: () => number = () => 0): Surface {
   const F: Foot = { y: 0, soft: 0, deep: 0, grip: 1, bumps: 1, kind: 0 };
   return { foot(x, z, near) {
     const h = g.at(x, z, near); if (!h || h.y > near + 2.5) { const wait = !g.loaded(x, z) && known(x, z); F.y = wait ? near : SEA; F.soft = wait ? 0 : 1; F.deep = wait ? 0 : 1; F.grip = wait ? 1 : .3; F.bumps = 0; F.kind = wait ? KIND.asphalt : KIND.water; return { ...F }; }
-    const f = FEEL[h.kind] ?? FEEL[0]; return { y: h.y, soft: f[0], deep: f[1], grip: f[2], bumps: f[3], kind: h.kind };
+    const f = FEEL[h.kind] ?? FEEL[0]; const w = wet(); return { y: h.y, soft: f[0], deep: f[1], grip: w > .15 && f[0] === 0 ? f[2] * (1 - .14 * poolAt(x, z, w)) : f[2], bumps: f[3], kind: h.kind };
   } };
 }
 /** a flat pad, for tests: height and kind as functions */
