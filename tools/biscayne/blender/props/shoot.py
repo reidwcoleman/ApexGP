@@ -117,7 +117,7 @@ def clump(seed, kind, leaf, npts=260, step=.036, per=2, look='brown', tint=(1, 1
         d = N[i] - N[par[i]]; aa = math.atan2(d[1], d[0]); tip = not kids[i]; m = whorl + per if tip else per
         for q in range(m): sd = 1 if (q + i) % 2 else -1; o = math.radians(r.uniform(-70, 70) if tip else sd * (spread + r.normal(0, 18))); t.leaf(N[i] + d * r.uniform(-.5, .5), aa + o, leaf * r.normal(1, .16), kind, z=r.normal(.012, .03), tint=tint, wide=wide, tilt=tilt, vary=vary)
     return t
-def poinciana(seed=31, flowers=480):
+def poinciana(seed=31, flowers=330):
     """royal poinciana: feathers of tiny leaflets, and in summer whole tufts of orange-red flowers over them"""
     t = Twig(seed); r = t.r; heads = []   # (tufts with clear air between them: filled to its corners, the card itself could be seen)
     for _ in range(400):
@@ -128,14 +128,14 @@ def poinciana(seed=31, flowers=480):
         for q in range(1, 9):
             for sd in (-1, 1):
                 b = P[0] + (P[-1] - P[0]) * q / 9; aa = a + sd * math.radians(58); l = L * .42 * math.sin(math.pi * (q + 1.2) / 11) + .02
-                for u in range(5): c = b + V(math.cos(aa), math.sin(aa), 0) * l * (u + .5) / 5; [t.leaf(c, aa + s2 * 1.0, .040, '022g', tint=(.80, .88, .60), wide=.62, tilt=.35, z=.0) for s2 in (-1, 1)]
+                for u in range(5): c = b + V(math.cos(aa), math.sin(aa), 0) * l * (u + .5) / 5; [t.leaf(c, aa + s2 * 1.0, .040, '022g', tint=(.50, .60, .42), wide=.62, tilt=.35, z=.0) for s2 in (-1, 1)]
     main = [V(0, .01, 0)]
     for i in range(10): main.append(main[-1] + V(r.normal(0, .02), .07, 0))
     t.stem(np.array(main), .010, .004, 'brown')
     for k in range(11 if flowers else 0):
         c = heads[k % len(heads)]; t.stem(np.array([main[min(9, int(c[1] * 7))], c]), .0035, .002, 'brown')
         for j in range(flowers // 11):
-            a, q = r.random() * 6.28, r.random() ** .5 * .098; o = c + V(math.cos(a) * q * 1.2, math.sin(a) * q * .9, r.uniform(0, .06)) + V(r.normal(0, .016), r.normal(0, .016), 0); col = V(1.5, .60, .20) * r.uniform(.78, 1.15); [t.leaf(o, b * 1.257 + a, .034, 'pale', tint=col, wide=.8, tilt=.6) for b in range(5)]
+            a, q = r.random() * 6.28, r.random() ** .5 * .098; o = c + V(math.cos(a) * q * 1.2, math.sin(a) * q * .9, r.uniform(0, .06)) + V(r.normal(0, .016), r.normal(0, .016), 0); col = V(1.45, .23, .11) * r.uniform(.78, 1.15); [t.leaf(o, b * 1.257 + a, .034, 'pale', tint=col, wide=.8, tilt=.6) for b in range(5)]
     return t
 def mossy():
     """Spanish moss: a grey curtain of threads, hung from the top edge"""

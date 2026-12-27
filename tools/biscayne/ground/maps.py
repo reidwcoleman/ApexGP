@@ -18,8 +18,14 @@ def by_tile(s, tiles, extra=None):
     """each piece belongs to the tile of its middle; long ones are cut"""
     L = np.hypot(s[:, 2] - s[:, 0], s[:, 3] - s[:, 1]); k = np.maximum(np.ceil(L / 60).astype(int), 1); i = np.repeat(np.arange(len(s)), k); j = np.concatenate([np.arange(n) for n in k]) if len(k) else i; t0, t1 = (j / k[i])[:, None], ((j + 1) / k[i])[:, None]; a, b = s[i, :2], s[i, 2:4]; r = np.c_[a + (b - a) * t0, a + (b - a) * t1]
     c = np.floor((r[:, :2] + r[:, 2:]) / 2 / T).astype(int); key = {t: n for n, t in enumerate(tiles)}; q = np.array([key.get((x, z), -1) for x, z in c]); ok = q >= 0; o = np.argsort(q[ok], kind='stable'); st = np.searchsorted(q[ok][o], np.arange(len(tiles) + 1)); return r[ok][o].astype('f4'), st.astype('u4'), (extra[i][ok][o] if extra is not None else None)
+def whole(g):
+    """without the hair-thin slits where two regions meet: both of their edges lie on one line, no dot could tell which side it is on, and the gutter's concrete was drawn in loops all over the junction"""
+    cl = g.buffer(.1, join_style='mitre', mitre_limit=2).buffer(-.1, join_style='mitre', mitre_limit=2); thin = lambda q: q.area < .12 * q.length / 2
+    add = [p.buffer(.01) for p in shapely.get_parts(cl.difference(g)) if p.geom_type == 'Polygon' and p.length > 1]; g = polys(unary_union([g, *add])); n = 0; o = []
+    for p in shapely.get_parts(g): h = [r for r in p.interiors if not thin(shapely.Polygon(r))]; n += len(p.interiors) - len(h); o.append(shapely.Polygon(p.exterior, h))
+    print('slits closed', len(add), 'thin holes', n); return unary_union(o)
 def lines():
-    tiles = [tuple(t) for t in json.load(open(OUT + 'map.json'))['tiles']]; R, plan = load('regions'), dict(load('plan')); road = polys(unary_union([R['road'], R['solids']])).simplify(.03)
+    tiles = [tuple(t) for t in json.load(open(OUT + 'map.json'))['tiles']]; R, plan = load('regions'), dict(load('plan')); road = whole(polys(unary_union([R['road'], R['solids']]))).simplify(.03)
     edge = segs(road); soft = segs(polys(unary_union([plan[k] for k in ('grass', 'sand', 'dirt', 'ballast', 'median')])).simplify(.25))[:, [2, 3, 0, 1]]; print('edges', len(edge), len(soft))
     n, meta = bx.read(OUT + 'net.binz'); P, S = n['lp'], n['ls']; rows, ex = [], []; g = land_h(P[:, 0], P[:, 2])
     for l in range(len(S) - 1):
