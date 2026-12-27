@@ -25,7 +25,7 @@ const FLAT0 = new THREE.Vector2(), flatU = uniform(new THREE.Vector2()).onObject
 export const RIMS: Record<HeroId, [number, number, number, number]> = { fulgor: [.035, .035, .037, .2], marea: [.03, .03, .032, .22], brisa: [.34, .33, .31, .2] };
 const CAL: Record<HeroId, number> = { fulgor: 0xd8a400, marea: 0xe05a00, brisa: 0xb01010 };
 /** one for all: only the car with the player in it uses it */ let rear: RearView | undefined; const cleared = new Set<string>(), shapes = new Map<string, Shape>();
-let cabin: Promise<void> | undefined; export function loadHero(id: HeroId, /** unpacked in a worker, while somebody drives */ aside = false) { return Promise.all([cabin ??= loadCabin(), people(), file(`cars/${id}_hi.binz`, aside), file(`cars/${id}.binz`, aside)]); }
+export function loadHero(id: HeroId, /** unpacked in a worker, while somebody drives */ aside = false) { return Promise.all([loadCabin(id, aside), people(), file(`cars/${id}_hi.binz`, aside), file(`cars/${id}.binz`, aside)]); }
 export function makeHero(c: Ctx, id: HeroId, o: CarOpts = {}): CarView & { frame(dt: number): void } {
   const hi = files.get(`cars/${id}_hi.binz`)!, lo = files.get(`cars/${id}.binz`)!, meta = lo.meta, spec = SPECS[id], group = new THREE.Group(), chassis = new THREE.Group(), body = new THREE.Group(); group.name = 'car.' + id; group.rotation.order = chassis.rotation.order = body.rotation.order = 'YXZ'; group.add(body); void chassis;
   const pick = (p?: string | Paint): Paint => typeof p === 'object' ? p : PAINTS[p ?? ''] ?? PAINTS[{ fulgor: 'arancio', marea: 'blu', brisa: 'celeste' }[id]];
