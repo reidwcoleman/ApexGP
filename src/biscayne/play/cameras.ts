@@ -34,11 +34,11 @@ const SHARE = { near: .535, chase: .40, far: .305 } as const;
 /** low, medium, high (settings): how far the eye stands over the car as seen from its middle, how far it looks down (rad), share of the distance */
 const HEIGHT = [[.066, .000, 1], [.150, .074, 1], [.49, .42, .95]] as const;
 /** heights over the road (m) of the point it turns about */ const PIVOT = .95;
-/** mounts of each car, body frame [x, y, z], and radians downward: on the glass (30 cm behind it, over the dash top), on the hood, at the lip of the nose */
+/** mounts of each car, body frame [x, y, z], and radians downward: on the glass (a hand behind it, before the driver, left of the inner mirror so that it stays out of the picture), on the hood, at the lip of the nose */
 export const MOUNT: Record<string, { glass: number[]; mirror: number[]; hood: number[]; lip: number[] }> = {
-  fulgor: { glass: [.13, .985, .44, .050], mirror: [-.05, 1.080, .73], hood: [0, .940, 1.26, .10], lip: [0, .42, 2.66, .012] },
-  marea: { glass: [.13, .985, .46, .050], mirror: [-.05, 1.065, .72], hood: [0, .950, 1.36, .10], lip: [0, .42, 2.47, .012] },
-  brisa: { glass: [.13, .945, .36, .050], mirror: [-.05, 1.020, .60], hood: [0, .930, 1.23, .10], lip: [0, .42, 2.36, .012] } };
+  fulgor: { glass: [.32, .99, .60, .028], mirror: [-.05, 1.080, .73], hood: [0, .940, 1.26, .10], lip: [0, .42, 2.66, .012] },
+  marea: { glass: [.33, .995, .60, .028], mirror: [-.05, 1.065, .72], hood: [0, .950, 1.36, .10], lip: [0, .42, 2.47, .012] },
+  brisa: { glass: [.33, .955, .50, .028], mirror: [-.05, 1.020, .60], hood: [0, .930, 1.23, .10], lip: [0, .42, 2.36, .012] } };
 const hangs = (v: ViewName): v is 'near' | 'chase' | 'far' => v === 'near' || v === 'chase' || v === 'far';
 export class Cameras {
   view: ViewName = 'chase'; look: Look = { behind: false, yaw: 0, pitch: 0 }; shake = 1; /** 0..1, how close to being inside the car (sound) */ inside = 0; /** hangs behind the car now: who stands right before the lens fades (people/system.ts) */ hung = false; /** the cinematic crew has the picture: view 'film', or somebody stood still for a minute. Instruments are hidden then */ cinema = false; film: Film; private bars = new Bars(); /** seconds of standing still without a touch before the idle camera begins; 0 = never */ rest60 = 60;

@@ -59,6 +59,18 @@ def pipe(x, y, z, r, t=.0055, deep=.17, seg=44):
 def sooty(bd, box, c):
     """the inside of a pipe that came with the model: soot. box as in B, c = its axis (|x|, y)"""
     m = bd['P'].mean(1); n = bd['N'].mean(1); k = box(m) & np.isin(bd['mat'], [K.M['satin'], K.M['chrome'], K.M['dark']]) & (((np.abs(m[:, 0]) - c[0]) * n[:, 0] * np.sign(m[:, 0]) + (m[:, 1] - c[1]) * n[:, 1]) < -.0004); bd['mat'][k] = K.M['gen']; bd['col'][k] = (.15, .143, .14, .78); print('   soot on', int(k.sum())); return bd
+def doormirrors(o=(.898, .888, .470), foot=(.728, .766, .520), a=.108, b=.062, d=.092, nu=56, nv=18):
+    """a pair of door mirrors for a car that came without: a painted shell like half an egg, a black rim, the glass 7 mm inside it, a painted blade that runs into the door. o = middle of the opening, foot = where it stands on the door (m, left side)"""
+    from numpy import sin, cos; U = np.linspace(0, 2 * np.pi, nu + 1); e = 2 / 2.7; sq = lambda c: np.sign(c) * np.abs(c) ** e; out = []
+    def skin(R, mat, tube=True): # rows of points [rows, nu + 1, 3] -> smooth faces
+        n = np.cross(np.gradient(R, axis=1), np.gradient(R, axis=0)); n[:, 0] = n[:, -1] = n[:, 0] + n[:, -1]; l = np.linalg.norm(n, axis=2, keepdims=True); n = np.where(l < 1e-9, 0, n / np.maximum(l, 1e-9)); n = -n if tube and (n * (R - R[:, :-1].mean(1, keepdims=True))).sum() < 0 else n
+        q = lambda A: np.concatenate([np.stack([A[:-1, :-1], A[:-1, 1:], A[1:, 1:]], 2).reshape(-1, 3, 3), np.stack([A[:-1, :-1], A[1:, 1:], A[1:, :-1]], 2).reshape(-1, 3, 3)]); P, N = q(R), q(n); f = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); bad = (f * N.sum(1)).sum(1) < 0; P[bad], N[bad] = P[bad][:, ::-1], N[bad][:, ::-1]; z = np.abs(N).sum(2) < .5; fn = f / np.maximum(np.linalg.norm(f, axis=1, keepdims=True), 1e-12); fn[bad] *= -1; N[z] = np.repeat(fn[:, None], 3, 1)[z]; out.append(K.soup(P, N, K.M[mat]))
+    def ring(k, z, dx=0., dy=0.): # the outline, a little drawn out toward the car's outside and flat below
+        x, y = a * k * sq(cos(U)), b * k * sq(sin(U)); y = np.where(y < 0, y * .86, y) + .10 * x; return np.stack([x + dx, y + dy, np.full_like(x, z) - .16 * x], 1)
+    T = np.sin(np.linspace(0, np.pi / 2, nv)); shell = np.stack([ring((1 - t ** 2.3) ** .5, d * t, -.020 * t, -.004 * t) for t in T]); skin(shell, 'paint')
+    skin(np.stack([ring(1, 0), ring(.985, -.004), ring(.955, -.0045), ring(.935, -.001), ring(.925, .007)]), 'gloss', False); g = ring(.93, .006); c = g[:-1].mean(0); m = np.stack([np.broadcast_to(c, g.shape), g]); n = np.array([-.16, 0, -1.]) / np.hypot(1, .16); P = np.stack([m[0][:-1], m[1][:-1], m[1][1:]], 1); f = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); w = (f @ n) < 0; P[w] = P[w][:, ::-1]; out.append(K.soup(P, np.broadcast_to(n, P.shape), K.M['mirror']))
+    A, B = np.array(foot) - o, np.array([-.040, -.036, .050]); V = np.linspace(0, 1, 9); mid = A + (B - A) * V[:, None] + np.array([.012, -.012, 0]) * np.sin(V * np.pi)[:, None]; ax = np.array([.25, .97, 0]); ax /= np.linalg.norm(ax); th = .0105 + .006 * np.abs(V * 2 - 1) ** 2; ch = .034 + .016 * (1 - V) ** 2
+    skin(np.stack([p + np.outer(sq(sin(U)) * t, ax) + np.outer(cos(U) * h, [0, 0, 1]) for p, t, h in zip(mid, th, ch)]), 'paint'); s = K.moved(K.join(out), np.eye(3), o); return K.join([s, K.mirrored(s)])
 def extra(id, bd):
     """what the models lack (z still as in the source: the middle of the length is 0)"""
     if id == 'fulgor': # its exhaust had fourteen corners and shone inside
@@ -66,7 +78,7 @@ def extra(id, bd):
         bd = K.join([bd] + [pipe(s * x, .394, -2.234 + ZC[id], .0498) for x in (.1355, .263) for s in (1, -1)])
     if id == 'marea': bd = K.take(bd, ~(B(ax=(0, .06), y=(.70, .79), z=(-2.03, -1.93))(bd['P'].mean(1)) & (bd['mat'] == K.M['satin']))) # (scraps of bright metal behind the rear grille, which looked like a badge)
     if id == 'marea': bd = sooty(bd, B(ax=(.45, .74), y=(.26, .46), z=(-2.4, -1.72)), (.585, .345))
-    return K.join([bd, seals(bd)])
+    return K.join([bd, seals(bd)] + ([doormirrors()] if id == 'brisa' else []))
 ZC = dict(fulgor=-.162, marea=-.144, brisa=.005) # (= -ahead)
 def build(id):
     C = CFG[id]; g = glb.Glb(f'{K.SRC}/glb/{C["src"]}.glb'); ps = g.parts(); R = rot(C['yaw']); pa = [p for p in ps if C['mats'].get(p.mn) == 'paint']; A = np.concatenate([p.P.reshape(-1, 3) for p in ps]) @ R.T; Q = np.concatenate([p.P.reshape(-1, 3) for p in pa]) @ R.T; lo, hi = A.min(0), A.max(0); k = C['L'] / (hi[2] - lo[2]); o = np.array([(Q[:, 0].min() + Q[:, 0].max()) / 2, lo[1], (lo[2] + hi[2]) / 2]); body, wh = [], []
@@ -82,7 +94,8 @@ def build(id):
         if src != a: f = C['fw'] / w; S = np.diag([f, 1, 1]); spin, still = K.moved(spin, S), K.moved(still, S); w = C['fw']; cen[a][0] = C['fx']
         rimx = float(spin['P'].reshape(-1, 3)[np.isin(np.repeat(spin['mat'], 3), [K.M['rim']])][:, 0].max()); W[a] = (spin, still, r, rin, w, rimx); print(id, a, 'R %.3f rim %.3f w %.3f x %.3f z %.3f rim face %.3f' % (r, rin, w, *cen[a][::2], rimx), len(spin['P']), len(still['P']))
     zc = (cen['F'][2] + cen['R'][2]) / 2; info.update(wheelbase=cen['F'][2] - cen['R'][2], track=[2 * cen['F'][0], 2 * cen['R'][0]], wheelR=[cen['F'][1], cen['R'][1]], tyreW=[W['F'][4], W['R'][4]], ahead=-zc)
-    bd = K.clean(K.join([s for s, _ in body])); y, z, t = C['plate']; bd = K.join([bd, plate_mesh(y, z, t)] + ([K.boxes(C['core'])] if 'core' in C else [])); bd = extra(id, bd); bd['P'][..., 2] -= zc; v = bd['P'].reshape(-1, 3); info.update(width=float(np.ptp(v[np.repeat(bd['mat'] == K.M['paint'], 3)][:, 0])), height=float(v[:, 1].max()), box=[v.min(0).tolist(), v.max(0).tolist()])
+    bd = K.clean(K.join([s for s, _ in body])); y, z, t = C['plate']; bd = K.join([bd, plate_mesh(y, z, t)] + ([K.boxes(C['core'])] if 'core' in C else [])); bd = extra(id, bd); bd['P'][..., 2] -= zc; v = bd['P'].reshape(-1, 3); info.update(width=float(np.ptp(v[np.repeat(bd['mat'] == K.M['paint'], 3) & (v[:, 1] < (.76 if id == 'brisa' else 9))][:, 0]))) # (without its painted mirrors)
+    info.update(height=float(v[:, 1].max()), box=[v.min(0).tolist(), v.max(0).tolist()])
     full = [bd]
     for a in 'FR':
         for sg in (1, -1):

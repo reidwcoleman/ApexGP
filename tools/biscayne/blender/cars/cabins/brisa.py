@@ -207,7 +207,7 @@ def build():
     # the slot that keeps the glass clear: a black insert with fins
     for s in (-1, 1):
         x = lin(.05, .57, 26) * s; zf, zl = foot(x), lipz(x); t = .165 / (zf - zl) * .88; c, n = DS.at((x + .737) / 1.474, t); tw = unit(np.gradient(c, axis=0)); w = unit(np.cross(n, tw)); w *= np.sign(w[:, 2:]) 
-        for (a, b, ha, hb, m) in ((-.0135, -.011, .000, .0024, SAT), (-.011, -.009, .0024, .0006, PLA), (-.009, .009, .0006, .0006, DRK), (.009, .011, .0006, .0022, PLA), (.011, .0135, .0024, .0, SAT)): put('fix', np.stack([c + w * a + n * ha, c + w * b + n * hb], 1), quads(26, 2), m, to=(0, 3, 1))
+        for (a, b, ha, hb, m) in ((-.0135, -.011, .000, .0024, PLA), (-.011, -.009, .0024, .0006, PLA), (-.009, .009, .0006, .0006, DRK), (.009, .011, .0006, .0022, PLA), (.011, .0135, .0024, .0, PLA)): put('fix', np.stack([c + w * a + n * ha, c + w * b + n * hb], 1), quads(26, 2), m, to=(0, 3, 1))
         for i in range(1, 47): k = i / 47 * 25; q = A([np.interp(k, np.arange(26), c[:, j]) for j in range(3)]) + A([0, .0012, 0]); w1 = unit(A([np.interp(k, np.arange(26), w[:, j]) for j in range(3)])); e = A([1., 0, 0]) * .0009; put('fix', [q - e - w1 * .009, q + e - w1 * .009, q + e + w1 * .009, q - e + w1 * .009, q - w1 * .009 + Y * .0014, q + w1 * .009 + Y * .0014], [(0, 4, 5, 3), (1, 2, 5, 4)], PLA, to=(q[0], 3, q[2]))
         # small loudspeaker in the corner, and the eye for the light
         c, n = DS.at(A([(s * .605 + .737) / 1.474]), A([.46])); f2 = frame(c[0], n[0], Z); turned('fix', ring(.030, 32), [(0, -.003), (.0004, .0016), (.0014, .0022), (.0030, .0016), (.0034, .0002)], f2, SAT); turned('fix', ring(.0266, 28), [(0, .0006), (.006, .0020), (.016, .0030)], f2, DRK)
