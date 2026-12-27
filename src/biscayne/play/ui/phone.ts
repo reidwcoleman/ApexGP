@@ -9,7 +9,7 @@ import type { Handset } from './phone_ui';
 export interface Place { name: string; x: number; z: number; y?: number; yaw?: number; sub?: string; /** a street sprint that begins there */ sprint?: any }
 export interface Line { text: string; me?: boolean; place?: Place; fresh?: boolean }
 export interface Thread { who: string; face: string; lines: Line[]; at: number; /** answers to choose from */ say?: { text: string; do?: () => void }[] }
-export const WOMEN = ['Nina', 'Camila', 'Zoe', 'Marisol', 'Ava', 'Renata', 'Ines', 'Jade', 'Lucia', 'Talia', 'Odette', 'Paloma'], MEN = ['Mateo', 'Andre', 'Leo', 'Rafael', 'Malik', 'Tomas', 'Julian', 'Dante', 'Omar', 'Nico', 'Elias', 'Bruno'];
+export const WOMEN = ['Nina', 'Camila', 'Zoe', 'Marisol', 'Ava', 'Renata', 'Ines', 'Jade', 'Luna', 'Talia', 'Odette', 'Paloma'], MEN = ['Mateo', 'Andre', 'Leo', 'Rafael', 'Malik', 'Tomas', 'Julian', 'Dante', 'Omar', 'Nico', 'Elias', 'Bruno'];
 /** a small round picture of somebody: the people of this city, photographed in its streets; workshops and the like have a sign */
 export function face(who: string) { const f = WOMEN.indexOf(who), m = MEN.indexOf(who), i = f >= 0 ? f : m >= 0 ? m + 12 : -1; return i < 0 ? `<i class="fc sign">${who[0]}</i>` : `<i class="fc" style="background-image:url(${ROOT}ui/phone/faces.webp);background-position:${(i % 6) * 20}% ${Math.floor(i / 6) * 100 / 3}%"></i>`; }
 const CSS = `
