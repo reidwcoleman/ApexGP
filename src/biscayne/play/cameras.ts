@@ -2,10 +2,10 @@ import * as THREE from 'three/webgpu';
 import type { Ctx } from '../ctx';
 import { SPECS, type CarView, type FleetType } from '../cars/api';
 import { vnoise, type CarSim } from './sim';
-import type { ViewName } from './save';
+import { inCar, type ViewName } from './save';
 import { hanging, under } from './over';
 /** Where the picture is taken from. Every view answers with a place, a point to look at, a lean and a field of view; `Cameras.update` keeps it out of walls and hands it to the camera */
-export const VIEWS: { id: ViewName; name: string }[] = [{ id: 'chase', name: 'Chase' }, { id: 'far', name: 'Chase, far' }, { id: 'hood', name: 'Bonnet' }, { id: 'bumper', name: 'Bumper' }, { id: 'cockpit', name: 'Driver’s seat' }, { id: 'film', name: 'Roadside' }];
+export const VIEWS: { id: ViewName; name: string }[] = [{ id: 'near', name: 'Third person, near' }, { id: 'chase', name: 'Third person, medium' }, { id: 'far', name: 'Third person, far' }, { id: 'cockpit', name: 'First person' }, { id: 'windscreen', name: 'Windshield' }, { id: 'hood', name: 'Hood' }, { id: 'bumper', name: 'Bumper' }, { id: 'film', name: 'Cinematic' }];
 const V = THREE.Vector3, wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x), sm = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, ease = (dt: number, rate: number) => 1 - Math.exp(-dt * rate);
 /** share of the way from a (near the car) to b that is free of walls */
 export function freeWay(c: Ctx, a: THREE.Vector3, b: THREE.Vector3, pad = .3, /** trunks and poles count too */ trunks = false): number {
@@ -43,9 +43,9 @@ export class Cameras {
   /** no other car between, none on top of the tripod */ private open(a: THREE.Vector3, b: THREE.Vector3) { for (const m of this.c.movers.near(b.x, b.z, 4)) if (m.kind === 'car' && Math.abs(m.y - b.y) < 4) { const s = Math.sin(m.yaw), k = Math.cos(m.yaw), dx = b.x - m.x, dz = b.z - m.z; if (Math.abs(dx * k - dz * s) < m.hw + .9 && Math.abs(dx * s + dz * k) < m.hl + .9) return false; } const o = this.others(a, b); return !o.up && o.t === 1; }
   update(dt: number, s: CarSim, view: CarView | null, size: { length: number; height: number; ahead: number; eye: number[] }) {
     const cam = this.c.camera; this.t += dt; const v = s.speed, vy = v > 1 ? Math.atan2(s.vx, s.vz) : s.yaw, fwd = s.v, name = this.view, F = s.F, L = s.L, U = s.U, at = this.at, aim = this.aim, P = (x: number, y: number, z: number, o: THREE.Vector3) => o.set(s.x + L[0] * x + U[0] * y + F[0] * z, s.y + L[1] * x + U[1] * y + F[1] * z, s.z + L[2] * x + U[2] * y + F[2] * z);
-    this.kick *= Math.exp(-dt * 7); const rough = this.shake * (sm(15, 80, v) * .5 + Math.min(1, Math.abs(s.jolt) / 14) * .7 + this.kick * 2.2 + s.off * sm(3, 20, v) * 1.3), n1 = vnoise(this.t * 11, 3), n2 = vnoise(this.t * 13, 40), n3 = vnoise(this.t * 7.3, 80); let roll = 0, want = 55; this.inside = name === 'cockpit' ? 1 : name === 'hood' ? .35 : 0;
-    this.hung = name === 'chase' || name === 'far'; if (name === 'film') { this.roadside(dt, s, size); return; }
-    if (name === 'cockpit' && view) {
+    this.kick *= Math.exp(-dt * 7); const rough = this.shake * (sm(15, 80, v) * .5 + Math.min(1, Math.abs(s.jolt) / 14) * .7 + this.kick * 2.2 + s.off * sm(3, 20, v) * 1.3), n1 = vnoise(this.t * 11, 3), n2 = vnoise(this.t * 13, 40), n3 = vnoise(this.t * 7.3, 80); let roll = 0, want = 55; this.inside = inCar(name) ? 1 : name === 'hood' ? .35 : 0;
+    this.hung = name === 'near' || name === 'chase' || name === 'far'; if (name === 'film') { this.roadside(dt, s, size); return; }
+    if (inCar(name) && view) {
       // the head is a weight on a spring: thrown back by the engine, forward by the brakes, outward by bends; eyes go where the car is about to go
       const h = this.head, tx = clamp(s.ay * .0052, -.05, .05), tz = clamp(-s.ax * .0055, -.06, .055), ty = clamp(-s.jolt * .0016, -.02, .02); for (const [p, q, to] of [['x', 'vx', tx], ['y', 'vy', ty], ['z', 'vz', tz]] as const) { h[q] += ((to - h[p]) * 130 - h[q] * 15) * dt; h[p] += h[q] * dt; } const into = clamp(-s.steer * .75 - s.r * .16, -.5, .5) * sm(1, 9, v); h.turn += (into - h.turn) * ease(dt, 5); view.eye(at); const lean = .08 + h.z; /* a little nearer to the windscreen than a tall driver sits: the roof takes less of the picture */ at.x += L[0] * h.x + F[0] * lean; at.y += h.y - .03 + F[1] * lean + n1 * .0016 * rough; at.z += L[2] * h.x + F[2] * lean;
       const y = h.turn + this.look.yaw + (this.look.behind ? Math.PI * .8 : 0), p = -.035 - this.look.pitch * .6, cy = Math.cos(y), sy = Math.sin(y); aim.set(at.x + (F[0] * cy + L[0] * sy), at.y + (F[1] * cy + L[1] * sy) * .9 + p + n2 * .0012 * rough, at.z + (F[2] * cy + L[2] * sy)); roll = Math.asin(clamp(L[1], -1, 1)) * .75 * cy - h.x * .35; want = 56 + 7 * sm(20, 85, v);
@@ -64,10 +64,10 @@ export class Cameras {
       const g = this.c.ground.at(at.x, at.z, Math.max(at.y, s.y + .4)); if (g && g.y > at.y - .38 && g.y < s.y + 6) at.y = g.y + .38; if (at.y < 1.1 && s.y < .6) at.y = 1.1; /* (never under the bay) */ // look over the car, a little into the bend
       aim.x += fx * 2.6 + L[0] * clamp(-s.r * .6, -.7, .7); aim.z += fz * 2.6 + L[2] * clamp(-s.r * .6, -.7, .7); aim.y += .22 + Math.sin(sl) * 2.6 + (1 - this.room) * .2 - this.lift * .1; at.x += n1 * .010 * rough; at.y += n2 * .013 * rough; aim.y += n3 * .02 * rough; roll = clamp(-s.r * v * .0011, -.028, .028) + n3 * .0016 * rough; want = (far ? 49 : 51) + 19 * sm(8, 85, v) + clamp(s.ax * .22, -1.5, 2.5);
     }
-    this.fov += (want - this.fov) * (this.fresh ? 1 : ease(dt, 4)); this.roll += (roll - this.roll) * ease(dt, name === 'cockpit' ? 14 : 8); this.put(cam, at, aim, this.fov, this.roll); this.fresh = false;
+    this.fov += (want - this.fov) * (this.fresh ? 1 : ease(dt, 4)); this.roll += (roll - this.roll) * ease(dt, inCar(name) ? 14 : 8); this.put(cam, at, aim, this.fov, this.roll); this.fresh = false;
   }
   /** the picture behind the pause menu: the last one of the drive, unless poles, parasols or walls stand before the car: then from a free place, the car right of the menu */
-  rest(s: CarSim, ahead: number) { if (this.view === 'cockpit' || this.view === 'hood' || this.view === 'bumper') return; const cam = this.c.camera, t = new V(s.x + s.F[0] * ahead, s.y + .62, s.z + s.F[2] * ahead); if (clutter(this.c, t, cam.position, cam.fov) < .5) return; const f = freeView(this.c, t, s.yaw), p = round(t, f.yaw, f.pitch, f.d), k = f.d * .16 * Math.min(1, (f.d - 3) / 4); this.hung = false; this.put(cam, p, new V(t.x - Math.cos(f.yaw) * k, t.y, t.z + Math.sin(f.yaw) * k), 44); }
+  rest(s: CarSim, ahead: number) { if (inCar(this.view) || this.view === 'hood' || this.view === 'bumper') return; const cam = this.c.camera, t = new V(s.x + s.F[0] * ahead, s.y + .62, s.z + s.F[2] * ahead); if (clutter(this.c, t, cam.position, cam.fov) < .5) return; const f = freeView(this.c, t, s.yaw), p = round(t, f.yaw, f.pitch, f.d), k = f.d * .16 * Math.min(1, (f.d - 3) / 4); this.hung = false; this.put(cam, p, new V(t.x - Math.cos(f.yaw) * k, t.y, t.z + Math.sin(f.yaw) * k), 44); }
   put(cam: THREE.PerspectiveCamera, at: THREE.Vector3, aim: THREE.Vector3, fov: number, roll = 0) { cam.position.copy(at); cam.up.set(0, 1, 0); cam.lookAt(aim); if (roll) cam.rotateZ(roll); const n = this.view === 'cockpit' ? .05 : .12; if (Math.abs(cam.fov - fov) > .01 || cam.near !== n) { cam.fov = fov; cam.near = n; cam.updateProjectionMatrix(); } }
   /** somebody with a long lens beside the road: waits ahead, follows the car past, then stands somewhere else */
   private roadside(dt: number, s: CarSim, size: { length: number; ahead: number }) {

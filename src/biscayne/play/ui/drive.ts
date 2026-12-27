@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Ctx } from '../../ctx';
-import { saved } from '../save';
+import { inCar, saved } from '../save';
 import type { Toast } from '../fun';
 import { Chart, Radar } from './chart';
 import { BROWS, el, speedText } from './style';
@@ -25,7 +25,7 @@ export class Glass {
     this.text(k[1], 'rw', R.hint || (d < 22 ? 'Stop here' : d < 60 ? 'Pull over at the kerb' : '') || ( r.wish === 'soon' ? late ? 'Late already' : `In a hurry, ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} left` : r.wish === 'show' ? r.joy > .9 ? 'Loves it' : 'Wants a show: slide, pass close, go fast' : r.joy > .7 ? 'Wants a gentle ride' : 'Too rough')); const j = `${Math.round(r.joy * 100)}%`; if (this.was.rj !== j) { this.was.rj = j; k[2].style.setProperty('--k', j); } k[2].classList.toggle('low', r.wish !== 'show' && r.joy < .5);
   }
   update(dt: number) {
-    const p = this.p, s = p.sim, on = p.screen === 'drive' && saved.settings.hud && !this.c.sys.freeCam; this.root.classList.toggle('off', !on); this.v.parentElement!.style.display = p.cams.view === 'cockpit' ? 'none' : ''; /* the car's own dials are before your eyes there */ while (p.toasts.length) this.queue.push(p.toasts.shift()); if (!on) return; this.n++;
+    const p = this.p, s = p.sim, on = p.screen === 'drive' && saved.settings.hud && !this.c.sys.freeCam; this.root.classList.toggle('off', !on); this.v.parentElement!.style.display = inCar(p.cams.view) ? 'none' : ''; /* the car's own dials are before your eyes there */ while (p.toasts.length) this.queue.push(p.toasts.shift()); if (!on) return; this.n++;
     const mph = saved.settings.units === 'mph'; this.text(this.v, 'v', String(Math.round(s.speed * (mph ? 2.23694 : 3.6)))); this.text(this.u, 'u', mph ? 'mph' : 'km/h'); this.text(this.g, 'g', s.reversing ? 'R' : s.speed < .3 && s.thr < .05 ? 'N' : String(s.gear)); const rv = Math.min(1, s.rpm / s.spec.redline); this.g.classList.toggle('hot', rv > .93); this.rev.style.strokeDasharray = `${(this.len * rv).toFixed(1)} 999`; if ((this.was.h !== rv > .9) as any) { this.was.h = rv > .9; this.rev.setAttribute('stroke', rv > .9 ? '#ff5c40' : '#fbf7ee'); }
     if (this.n % 2 === 0) this.radar.draw(p); const area = p.zone?.name ?? '', road = p.street || area; this.text(this.street, 's', road); this.text(this.district, 'z', p.route ? `to ${p.route.name}` : area === road ? '' : area);
     // one piece of news at a time, two at most when it is busy
