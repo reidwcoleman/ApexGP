@@ -34,7 +34,7 @@ All makers' names, badges and scripts are taken off; the cars carry invented nam
 | surfaces of the cabins and clothes (`trim.webp`) | Leather037, Leather030, Fingerprints003, SurfaceImperfections003 | ambientCG | CC0 | https://ambientcg.com | heights only, twelve grey pictures on one sheet |
 | same | scuba_suede, rough_linen, denim_fabric_04 | Poly Haven | CC0 | https://polyhaven.com/textures | same |
 | drivers and riders (`people.*`) | Microsoft Rocketbox avatars | Microsoft | MIT | https://github.com/microsoft/Microsoft-Rocketbox | posed at the wheel and on the bikes, simplified, eight pictures put in one |
-| cabin (`cabin.binz`, `icons.webp`) | cockpit of Passo Nero | own work (this repository's owner) | | | split, simplified, retrimmed for each car |
+| cabins (`cabin_<id>.binz`), signs on the buttons (`icons.webp`) | | made here | own work | | `tools/biscayne/blender/cars/cabins` |
 | tyres, brake discs, number plates, dials, liveries, firms' signs, light bar, lorry box | | made here | own work | | `tools/biscayne/blender/cars`, `src/biscayne/cars` |
 
 No vehicle is made from a share-alike (CC BY-SA) model any more, and none carries conditions beyond naming the author.

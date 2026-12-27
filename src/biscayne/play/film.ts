@@ -21,6 +21,8 @@ export class Film {
   private local(s: CarSim, x: number, y: number, z: number, o: THREE.Vector3) { const { F, L, U } = s; return o.set(s.x + L[0] * x + U[0] * y + F[0] * z, s.y + L[1] * x + U[1] * y + F[1] * z, s.z + L[2] * x + U[2] * y + F[2] * z); }
   /** a lens needs a hand's breadth of air: above the ground, not in water, not in canvas, not over a deck's ceiling */
   private air(me: THREE.Vector3, p: THREE.Vector3): boolean { const g = this.c.ground.at(p.x, p.z, p.y + .5); if (g && g.y > p.y - .16) return false; if (p.y < .5) return false; const o = under(this.c, me, p, p.y - .01, .35); return o.t >= 1 && o.y >= p.y; }
+  /** a crown of leaves on the way from the car up to the lens. Trees are known by their trunks alone (posts of six metres): leaves are to be expected some three metres round them, between five and fourteen metres up */
+  private leaves(me: THREE.Vector3, p: THREE.Vector3): boolean { const dx = p.x - me.x, dz = p.z - me.z, dy = p.y - me.y, D = Math.hypot(dx, dz); if (dy < 4.5 || D < 1) return false; let hit = false; this.c.solids.near((me.x + p.x) / 2, (me.z + p.z) / 2, D / 2 + 3, () => {}, (x, z, r, y0, y1) => { if (hit || r > .45 || Math.abs(y1 - y0 - 6) > .25) return; const k = ((x - me.x) * dx + (z - me.z) * dz) / (D * D), up = me.y + dy * k - y0; if (k > 0 && k < 1.05 && up > 4.5 && up < 14 && Math.hypot(me.x + dx * k - x, me.z + dz * k - z) < 3) hit = true; }); return hit; }
   update(dt: number, s: CarSim, z: Size, standing: boolean): Frame {
     this.t += dt; const me = this.local(s, 0, z.height * .52, z.ahead, this.me); let f = this.shot, cut = false;
     if (f) { f.t += dt; this.place(f, dt, s, z); const seen = f.kind === 'cabin' || f.kind === 'wheel' && f.t < .3 || (this.clear(me, f.p) && this.air(me, f.p)); f.blind = seen ? 0 : f.blind + dt; const past = RIDING.has(f.kind) ? 0 : this.past(f, s, me); if (this.skip || f.t > f.dur || (this.look2(f, me) > 1.1) || f.blind > (RIDING.has(f.kind) && f.kind !== 'heli' ? .12 : .5) || past > 24 + s.speed * .8 || f.p.distanceTo(me) > 190) f = null; }
@@ -33,7 +35,7 @@ export class Film {
   private pick(s: CarSim, z: Size, me: THREE.Vector3, standing: boolean): Shot {
     const list = (standing ? STANDING : MOVING).filter(([k]) => !this.last.includes(k)); let end: Shot | null = null, least = 2.4, left = 18, kind: Kind = 'wheel';
     for (let n = 0; n < 40 && left > 0; n++) { if (n % 8 === 0) /* (a place beside the street is hard to find: eight tries before another sort) */ { if (end) break; let r = Math.random() * list.reduce((a, [, w]) => a + w, 0); for (const [k, w] of list) if ((r -= w) <= 0) { kind = k; break; } if (this.only) kind = this.only; } if ((kind === 'post' || kind === 'road' || kind === 'crane') && s.reversing) continue;
-      const f = this.make(kind, s, me, standing); if (!f) continue; this.place(f, 0, s, z); if (kind !== 'cabin' && (!this.clear(me, f.p) || !this.air(me, f.p))) continue; if (kind === 'wheel' || kind === 'corner' || kind === 'cabin' || kind === 'heli') { if (!end) end = f; break; } const m = this.mess(me, f.p, 38); left--; if (m < least) { least = m; end = f; if (m < .2) break; } }
+      const f = this.make(kind, s, me, standing); if (!f) continue; this.place(f, 0, s, z); if (kind !== 'cabin' && (!this.clear(me, f.p) || !this.air(me, f.p) || this.leaves(me, f.p))) continue; if (kind === 'wheel' || kind === 'corner' || kind === 'cabin' || kind === 'heli') { if (!end) end = f; break; } const m = this.mess(me, f.p, 38); left--; if (m < least) { least = m; end = f; if (m < .2) break; } }
     if (!end) { /* no room anywhere: something bolted to the car */ const own = (['wheel', 'corner', 'cabin'] as Kind[]).filter((k) => !this.last.includes(k)); end = this.make(own[Math.floor(Math.random() * own.length)] ?? 'wheel', s, me, standing)!; } if (!end.t) this.place(end, 0, s, z); this.last = [...this.last, end.kind].slice(-2); return end;
   }
   private make(kind: Kind, s: CarSim, me: THREE.Vector3, standing: boolean): Shot | null {
@@ -50,7 +52,7 @@ export class Film {
     const p = f.p, w = z.width / 2, l = z.length / 2, rough = Math.min(1, s.speed / 40), n = (k: number, r = 11) => vnoise(this.t * r, k); switch (f.kind) {
       case 'wheel': this.local(s, f.side * (w + .40) + n(3) * .002 * rough, .52 + n(40) * .004 * rough, -z.wheelbase / 2 - .06, p); break;
       case 'corner': this.local(s, f.side * (w + .55 + f.t * .06), .40 + n(41) * .003 * rough, z.ahead + f.a * (l + 1.35 + f.t * .05), p); break;
-      case 'cabin': this.local(s, -z.eye[0] * .72 + n(5, 3) * .004, z.eye[1] + .005 + n(6) * .002 * rough, z.eye[2] - .33, p); break;
+      case 'cabin': this.local(s, -z.eye[0] * .72 + n(5, 3) * .004, z.eye[1] + .005 + n(6) * .002 * rough, z.eye[2] - .10, p); break;
       case 'pass': { const k = clamp(f.t / f.dur, 0, 1); this.local(s, f.side * (w + 2.7 + Math.sin(k * 3.14) * .5), 1.02 + vnoise(this.t * 2.2, 8) * .03, z.ahead + f.a * (l + 3.5) * (1 - 2 * (k * k * (3 - 2 * k))), p); break; }
       case 'ahead': this.local(s, f.side * (1.5 + Math.sin(f.t * .5) * .9), .74 + vnoise(this.t * 2, 8) * .04, z.ahead + l + 10.5 + Math.sin(f.t * .7) * 1.6, p); break;
       case 'heli': { const a = f.a + f.t * .045 * f.side, x = this.me.x + Math.sin(a) * f.b * .95, zz = this.me.z + Math.cos(a) * f.b * .95, y = this.me.y + f.b * .62 + vnoise(this.t * .4, 2); if (dt) { const k = ease(dt, 2.2); /* it hangs on the car as on a rubber rope */ p.x += (x - p.x) * k + s.vx * dt * (1 - k); p.z += (zz - p.z) * k + s.vz * dt * (1 - k); p.y += (y - p.y) * k; } else p.set(x, y, zz); break; }
@@ -62,7 +64,7 @@ export class Film {
     const at = this.at.copy(f.p), aim = this.aim, d = Math.max(1, at.distanceTo(me)), /** the car's length takes this share of the picture's width */ share = (k: number) => 2 * Math.atan(z.length / k / 2 / d / 1.78) * 57.3; let want = 40, sway = 0; switch (f.kind) {
       case 'wheel': this.local(s, f.side * (z.width / 2 - .30), .62, 3.6, aim); want = 60; break;
       case 'corner': this.local(s, f.side * z.width * .1, .56, z.ahead + f.a * .55, aim); want = 54; break;
-      case 'cabin': this.local(s, z.eye[0] * .55, z.eye[1] - .10, z.eye[2] + .42, aim); want = 58; break;
+      case 'cabin': this.local(s, z.eye[0] * .55, z.eye[1] - .13, z.eye[2] + .30, aim); want = 62; break;
       case 'pass': aim.copy(me); want = 46; break; case 'ahead': aim.copy(me).setY(me.y + .1); want = share(.62); sway = .004; break; case 'round': aim.copy(me); aim.y -= .06; want = 40; break;
       default: { // an operator follows by hand: a little late, a little restless
         this.to.set(me.x + s.vx * .10, me.y, me.z + s.vz * .10); if (!dt || f.car.distanceTo(this.to) > 9) f.car.copy(this.to); else { f.car.x += s.vx * dt; f.car.z += s.vz * dt; f.car.lerp(this.to, ease(dt, 5)); } aim.copy(f.car); want = clamp(share(f.kind === 'heli' ? .15 : f.kind === 'post' ? .17 : f.kind === 'crane' ? .34 : .36), 7, 56); sway = .0045; } }
