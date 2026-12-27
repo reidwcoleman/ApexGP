@@ -46,6 +46,9 @@ export const W = (code: string, inc: any[] = []) => wgslFn(code.replaceAll('$E',
 export const K = (code: string, inc: any[] = []) => wgsl(code.replaceAll('$E', EPTR), [COMMON, ...inc]) as any;
 
 export type RT = THREE.RenderTarget;
+/** while `on`, the program of a full-screen pass is built beside everything else too; else the chip stands still until it is there */
+export const ahead = { on: false };
+const stands = new Map<string, THREE.RenderTarget>(); /** a small target of the same sort */ const standIn = (t: RT) => { const x = t.texture, k = `${t.textures.length} ${x.type} ${x.format} ${t.depthBuffer}`; let s = stands.get(k); if (!s) { s = new THREE.RenderTarget(4, 4, { type: x.type, format: x.format as THREE.PixelFormat, depthBuffer: t.depthBuffer, count: t.textures.length, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); stands.set(k, s); } return s; };
 export const rt = (w: number, h: number, o: any = {}): RT => { const { name, ...p } = o, t = new THREE.RenderTarget(Math.max(1, w), Math.max(1, h), { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, ...p }); t.texture.name = name ?? 'rt'; return t; };
 export const NEAREST = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
 
@@ -66,6 +69,8 @@ export class Pass {
     if (opt.mrt) { const outs = Array.from({ length: opt.mrt }, () => property('vec4')); m.colorNode = Fn(() => { const r = main(a).toVar(); outs.forEach((o, i) => o.assign(r.element(i))); return vec4(0); })(); (m as any).outputNode = (outputStruct as any)(...outs); }
     else m.fragmentNode = main(a);
   }
+  /** asks for the program before it is needed, without drawing anything that is seen */
+  prepare(r: THREE.WebGPURenderer, target: RT | null, own = false) { const v = r.getRenderTarget(); ahead.on = true; try { this.render(r, target && !own ? standIn(target) : target); } finally { ahead.on = false; r.setRenderTarget(v); } }
   /** `load` keeps what is already in the target */
   render(r: THREE.WebGPURenderer, target: RT | null, face = 0, mip = 0, load = false) { label.now = this.name; r.setRenderTarget(target as any, face, mip); mesh.material = this.mat; const ac = r.autoClear; r.autoClear = !load; mesh.render(r); r.autoClear = ac; label.now = ''; }
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { loadBx, ROOT } from '../bx';
+import { aside } from '../pics';
 /** models and pictures as they come off the disk (made by tools/biscayne/blender/props/pack.py) */
 export interface Lod { geo: THREE.BufferGeometry; tris: number; /** palms: half the width of a leaflet, m */ half?: number }
 export interface Model { name: string; lods: (Lod | null)[]; lo: number[]; hi: number[]; /** metres of the tallest use, for trees */ H?: number; meta: any }
@@ -27,9 +28,8 @@ export async function loadModels(file: string): Promise<Record<string, Model>> {
 async function bitmap(file: string) { const r = await fetch(ROOT + 'props/' + file); if (!r.ok) throw new Error(`${r.status} ${file}`); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); }
 /** pictures (or pieces of them) as the layers of one array texture. `across` and `down` cut a picture into that many layers, row by row */
 export async function layers(files: string[], w: number, h: number, srgb: boolean, across = 1, down = 1): Promise<THREE.DataArrayTexture> {
-  const ims = await Promise.all(files.map(bitmap)), n = files.length * across * down, data = new Uint8Array(w * h * 4 * n), cv = new OffscreenCanvas(w, h), g = cv.getContext('2d', { willReadFrequently: true })!; let k = 0;
-  for (const im of ims) for (let b = 0; b < down; b++) for (let a = 0; a < across; a++) { g.globalCompositeOperation = 'copy'; g.drawImage(im, a * im.width / across, b * im.height / down, im.width / across, im.height / down, 0, 0, w, h); data.set(g.getImageData(0, 0, w, h).data, w * h * 4 * k++); }
-  const t = new THREE.DataArrayTexture(data, w, h, n); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = across > 1 ? 4 : 2; t.needsUpdate = true; return t;
+  const blobs = await Promise.all(files.map(async (f) => { const r = await fetch(ROOT + 'props/' + f); if (!r.ok) throw new Error(`${r.status} ${f}`); return r.blob(); })), n = files.length * across * down, [data] = await aside('cut', { blobs, w, h, across, down }); /* (beside the main thread) */
+  const t = new THREE.DataArrayTexture(data as any, w, h, n); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = across > 1 ? 4 : 2; t.needsUpdate = true; return t;
 }
 /** one plain picture */
 export async function picture(file: string, srgb: boolean): Promise<THREE.Texture> { const t = new THREE.Texture(await bitmap(file) as any); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; return t; }

@@ -73,7 +73,7 @@ function beyond(tex: { map: THREE.Texture; aerial: THREE.Texture }) {
 }
 export default { name: 'water', rough: 0,
   async init(ctx: Ctx) {
-    c = ctx; c.camera.layers.enable(LAYER.main); await loadShore(); const kit = c.sys.ground?.kit, [map, foam] = await Promise.all([pic('water.webp', true, THREE.ClampToEdgeWrapping), pic('foam.webp', false, THREE.RepeatWrapping)]), noise = kit?.noise ?? foam, tex = { map, foam, noise, waves: waveTexture() }; c.progress('water', .7);
+    c = ctx; c.camera.layers.enable(LAYER.main); const sea1 = waveTexture(); await loadShore(); const kit = c.sys.ground?.kit, [map, foam, waves] = await Promise.all([pic('water.webp', true, THREE.ClampToEdgeWrapping), pic('foam.webp', false, THREE.RepeatWrapping), sea1]), noise = kit?.noise ?? foam, tex = { map, foam, noise, waves }; c.progress('water', .7);
     // round mesh: rings that grow with the distance
     { const S = 224, R = 250, P: number[] = [0, 0, 0], I: number[] = []; let r = .7; for (let i = 0; i < R; i++) { for (let j = 0; j < S; j++) { const a = (j + (i % 2) * .5) / S * Math.PI * 2; P.push(Math.sin(a) * r, 0, Math.cos(a) * r); } r *= 1.0395; } for (let j = 0; j < S; j++) I.push(0, 1 + j, 1 + (j + 1) % S); for (let i = 0; i + 1 < R; i++) for (let j = 0; j < S; j++) { const a = 1 + i * S + j, b = 1 + i * S + (j + 1) % S, u = a + S, v = b + S; if (i % 2) I.push(a, u, v, a, v, b); else I.push(a, u, b, b, u, v); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(P), 3)); g.setIndex(new THREE.BufferAttribute(Uint32Array.from(I), 1)); disc = new THREE.Mesh(g, waterLook(tex, false)); disc.name = 'water'; }
