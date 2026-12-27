@@ -74,6 +74,7 @@ export class Net {
   }
   /** every lane that has a point within about r (+ up to one cell) of a place */
   near(x: number, z: number, r: number, f: (lane: number) => void) { const st = ++this.stamp; for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) { const c = this.cells.get(KEY(i, j)); if (c) for (const l of c) if (this.stampOf[l] !== st) { this.stampOf[l] = st; f(l); } } }
+  known(l: number) { return this.conf.has(l); }
   /** lanes of the same junction that this one crosses, joins or leaves together with; worked out when first asked */
   conflicts(l: number): Conflict[] {
     let r = this.conf.get(l); if (r) return r; r = []; this.conf.set(l, r); if (this.kind[l] === 0 && !this.joint[l]) return this.strangers(l, r); const NEAR = 2.45, L = this.len[l], n = Math.max(3, Math.ceil(L)), px = new Float32Array(n), pz = new Float32Array(n), o: Spot = { x: 0, y: 0, z: 0, fx: 0, fz: 0 }; let cx = 0, cz = 0, cy = 0;

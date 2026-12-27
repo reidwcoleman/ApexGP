@@ -34,6 +34,7 @@ export class City {
       this.setHeights(f, w, h, b, vis); this.ready = true;
     } catch (e) { console.info('light: no city map yet, open sky everywhere', String(e).slice(0, 120)); }
   }
+  prepare(r: THREE.WebGPURenderer) { this.p.d0.prepare(r, this.a); this.p.la.prepare(r, this.a); this.p.cl.prepare(r, this.a); }
   /** light on the ground from lamps far away, w*h rgb in scene-light per `unit` (see lamps.ts) */
   setLamps(f: Float32Array) { const d = this.lampT.image.data as unknown as Uint16Array, t = THREE.DataUtils.toHalfFloat; for (let i = 0; i < this.w * this.h; i++) { d[i * 4] = t(f[i * 3]); d[i * 4 + 1] = t(f[i * 3 + 1]); d[i * 4 + 2] = t(f[i * 3 + 2]); } this.lampT.needsUpdate = true; this.lampP.render(this.r, this.map, 2); }
   update(light: THREE.Vector3) {

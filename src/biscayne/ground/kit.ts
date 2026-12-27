@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { ROOT } from '../bx';
 import { begin, finer } from '../finer';
+import { aside } from '../pics';
 import { loadShore } from './sea';
 import { MAP } from './types';
 import { clouds } from './pool';
@@ -10,12 +11,12 @@ type N = any; const { cos, dFdx, dFdy, float, floor, fract, fwidth, length, mix,
 /** layers of the surface pictures (tools/biscayne/ground/textures.py) with the metres one tile covers */
 export const SURF = { asphalt: 0, tar: 1, concrete: 2, stained: 3, trodden: 4, ripples: 5, damp: 6, grass: 7, withered: 8, brick: 9, pavers: 10, planks: 11 } as const, SIZE = [1.55, 2.1, 1.9, 3.1, 2.6, 2.2, 2.0, 1.7, 2.1, 1.8, 1.8, 1.6];
 export const TEX_MID = .22;
-/** `small` = a small copy will do to begin with (see `sharpen`) */ const bitmap = async (f: string, small = false) => createImageBitmap(small ? await begin('ground/' + f) : await (await fetch(ROOT + 'ground/' + f)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+const bitmap = async (f: string) => createImageBitmap(await (await fetch(ROOT + 'ground/' + f)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 function arr(data: Uint8Array, s: number, n: number, srgb: boolean, an: number) { const t = new THREE.DataArrayTexture(data as any, s, s, n); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = an; t.needsUpdate = true; return t; }
 /** colour pictures, and pictures of four grey planes (normal x, normal z, roughness, height or shape) put together into one */
 async function pair(c: string, p: string, n: number, s: number, an: number, tick: () => void) {
-  const C = new Uint8Array(s * s * 4 * n), P = new Uint8Array(s * s * 4 * n), cv = new OffscreenCanvas(s, s * 4), g = cv.getContext('2d', { willReadFrequently: true })!; g.globalCompositeOperation = 'copy';
-  await Promise.all(Array.from({ length: n }, async (_, i) => { const [a, b] = await Promise.all([bitmap(`${c}_${i}.webp`, true), bitmap(`${p}_${i}.webp`, true)]); g.drawImage(a, 0, 0, s, s); C.set(g.getImageData(0, 0, s, s).data, i * s * s * 4); g.drawImage(b, 0, 0, s, s * 4); const d = g.getImageData(0, 0, s, s * 4).data, o = i * s * s * 4, m = s * s; for (let k = 0; k < m; k++) { P[o + k * 4] = d[k * 4]; P[o + k * 4 + 1] = d[(m + k) * 4]; P[o + k * 4 + 2] = d[(2 * m + k) * 4]; P[o + k * 4 + 3] = d[(3 * m + k) * 4]; } a.close(); b.close(); tick(); }));
+  const C = new Uint8Array(s * s * 4 * n), P = new Uint8Array(s * s * 4 * n);
+  await Promise.all(Array.from({ length: n }, async (_, i) => { const [a, b] = await Promise.all([begin(`ground/${c}_${i}.webp`), begin(`ground/${p}_${i}.webp`)]), [x, y] = await aside('pair', { a, b, s }); C.set(x, i * s * s * 4); P.set(y, i * s * s * 4); tick(); }));
   return [arr(C, s, n, true, an), arr(P, s, n, false, an)];
 }
 /** soft tiling noise: four independent clouds in four channels, each from blobs of 1/6 down to 1/96 of the tile */

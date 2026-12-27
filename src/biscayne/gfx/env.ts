@@ -58,6 +58,8 @@ export class Env {
   }
   /** a tiny target like one side of the cube, to build programs in */
   stamp = rt(8, 8, { name: 'stamp', depthBuffer: true, generateMipmaps: false });
+  /** the layers it sees */ get sees() { return this.cams[0].layers.mask; }
+  prepare(r: THREE.WebGPURenderer) { this.pSrc.prepare(r, this.src, true); /* (into the real one: its smaller copies have a program too, which later would have to wait behind all the others while the chip stands still) */ this.pS.prepare(r, this.atlas); this.pC.prepare(r, this.atlas); }
   /** the material that writes movement for the sky needs the engine's outputs */
   finish(mrt: any) { (this.mesh.material as any).mrtNode = mrt; }
   private orient(r: THREE.WebGPURenderer) { const U: any = [[[0, -1, 0], [-1, 0, 0]], [[0, -1, 0], [1, 0, 0]], [[0, 0, 1], [0, 1, 0]], [[0, 0, -1], [0, -1, 0]], [[0, -1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]]]; this.cams.forEach((c, i) => { c.position.copy(this.at); c.up.fromArray(U[i][0]); c.lookAt(this.at.x + U[i][1][0], this.at.y + U[i][1][1], this.at.z + U[i][1][2]); c.updateMatrixWorld(); }); void r; }

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { velocity, outputStruct } from 'three/tsl';
-import { E, eset, eget, emat, rt, NEAREST, label, Timings } from './core';
+import { E, eset, eget, emat, rt, NEAREST, label, Timings, ahead } from './core';
+import { Ahead, LATER, homely } from './ahead';
 import { Atmos, sunAt, sunThrough, unitAt, SUN_LUX, AIR } from './atmos';
 import { Clouds } from './clouds';
 import { City } from './city';
@@ -33,15 +34,17 @@ export async function makeReal(c: Ctx) {
   const time = new Timings(); time.setRenderer(r); if ((r.backend as any).trackTimestamp) (r as any).inspector = time;
   // Two small changes to how three makes pipelines. (1) Programs of things on the stage are built beside the frame, many at a time; a thing shows up when its program is ready, the picture never waits for it.
   // (2) polygonOffset is written for ordinary depth; here near is 1 and far is 0, so it is turned round for everyone.
-  const pu = (r.backend as any).pipelineUtils, mk = pu.createRenderPipeline.bind(pu), keep = keepWhatIsThere(), none = new (THREE as any).BlendMode(THREE.NoBlending), over = new (THREE as any).BlendMode(THREE.NormalBlending); let pending = 0, M: any = null;
-  pu.createRenderPipeline = (o: any, p: any) => { const m = o.material, side = p === null && o.object.isQuadMesh !== true, list: Promise<any>[] | null = side ? [] : p; if (M && o.context.mrt === M) { M.setBlendMode('velocity', m.transparent ? keep : none); M.setBlendMode('gbuf', m.transparent ? over : none); } if (m.polygonOffset) { m.polygonOffsetFactor *= -1; m.polygonOffsetUnits *= -1; } try { mk(o, list); } finally { if (m.polygonOffset) { m.polygonOffsetFactor *= -1; m.polygonOffsetUnits *= -1; } } if (side) for (const q of list!) { pending++; void q.finally(() => { pending--; }); } };
+  const pu = (r.backend as any).pipelineUtils, mk = pu.createRenderPipeline.bind(pu), keep = keepWhatIsThere(), none = new (THREE as any).BlendMode(THREE.NoBlending), over = new (THREE as any).BlendMode(THREE.NormalBlending), soon = new Ahead((r.backend as any).device); let M: any = null;
+  pu.createRenderPipeline = (o: any, p: any) => { const m = o.material, side = p === null && (o.object.isQuadMesh !== true || ahead.on), late = side && (soon.quiet || LATER.test('renderPipeline_' + m.name)), list: Promise<any>[] | null = side ? [] : p; if (M && o.context.mrt === M) { M.setBlendMode('velocity', m.transparent ? keep : none); M.setBlendMode('gbuf', m.transparent ? over : none); } if (m.polygonOffset) { m.polygonOffsetFactor *= -1; m.polygonOffsetUnits *= -1; } try { mk(o, list); } finally { if (m.polygonOffset) { m.polygonOffsetFactor *= -1; m.polygonOffsetUnits *= -1; } } if (side && !late) for (const q of list!) { soon.pending++; void q.finally(() => { soon.pending--; }); } };
+
+  { const be = r.backend as any, make = be.createProgram.bind(be); be.createProgram = (p: any) => { const code = p.code; if (p.stage !== 'compute') p.code = homely(code); try { make(p); } finally { p.code = code; } }; }
 
   // (3) three sends every `DynamicDrawUsage` buffer to the chip again in every pass, changed or not (11 ms a frame with all the plants). Here only what has a new version goes.
   const at0 = (r as any)._attributes, up0 = at0.update.bind(at0); at0.update = (a: any, type: any) => { const d = at0.get(a); if (d.version !== undefined && d.version >= at0._getBufferAttribute(a).version) return; up0(a, type); };
 
   // (5) What has gone to the chip is still held by the page as well: 400 MB of pictures, 150 MB of houses and ground. Pictures that never change (layers with smaller copies of themselves, written once) and the meshes of houses and ground are let go after a while. `texture.userData.keep = true` holds on to one; `userData.once = true` also lets a picture without smaller copies go
   const fresh: { t: THREE.Texture; n: number }[] = [], be0 = r.backend as any, mkT = be0.createTexture.bind(be0); if ((be0 as any).isWebGPUBackend) be0.createTexture = (t: any, o: any) => { mkT(t, o); if (t.isDataArrayTexture ? t.generateMipmaps : t.userData.once === true) fresh.push({ t, n }); };
-  const letGo = () => { for (let i = fresh.length - 1; i >= 0; i--) { const { t, n: n0 } = fresh[i]; if (n - n0 < 900) continue; fresh.splice(i, 1); const im = t.image as any; if (t.version !== 1 || t.userData.keep || !im?.data || !be0.has(t)) continue; im.data = null; }
+  const letGo = () => { for (let i = fresh.length - 1; i >= 0; i--) { const { t, n: n0 } = fresh[i]; if (n - n0 < 650) continue; fresh.splice(i, 1); const im = t.image as any; if (t.version !== 1 || t.userData.keep || !im?.data || !be0.has(t)) continue; im.data = null; }
     for (const g of scene.children) if (g.name === 'buildings' || g.name === 'ground') g.traverse((m: any) => { const q = m.geometry; if (!q || q.userData.gone || !q.boundingSphere) return; let all = true; for (const a of [q.index, ...Object.values(q.attributes)] as any[]) { if (!a || a.isInterleavedBufferAttribute || a.isInstancedBufferAttribute || a.version > 0) { all = false; continue; } if (!a.array.length) continue; if (!be0.has(a) || !be0.get(a).buffer) { all = false; continue; } a.array = new a.array.constructor(0); } if (all) q.userData.gone = true; }); };
 
   // cars first: lacquer, then the rest of the player's car, then the others. What they hide (road, houses, their own seats) is then thrown out before it is lit: .3 to .8 ms at night
@@ -83,7 +86,7 @@ export async function makeReal(c: Ctx) {
   /** another place's own light on the film (the garage): exposure times `key`, more contrast and colour */ const mood = { key: 1, contrast: 0, colour: 0 };
   const skip = new Set<string>(); let stamp: any = null;
   const eng = {
-    /** programs still being built: 0 = everything on the stage is drawn */ get pending() { return pending; }, unit: () => unit, horizon, parts, foot, mood, screen, city, clouds, shadows, lamps, env, lighting, time, tier: S, weather: wx, storm, get size() { return [w, h, W, H]; }, set dynamic(b: boolean) { dynamic = b; }, get scale() { return scale; }, /** share of late frames */ get late() { return +late.toFixed(3); }, set scale(s: number) { scale = s; size(); },
+    /** programs still being built: 0 = everything on the stage is drawn */ get pending() { return soon.pending; }, /** (gfx/ahead.ts) */ soon, unit: () => unit, horizon, parts, foot, mood, screen, city, clouds, shadows, lamps, env, lighting, time, tier: S, weather: wx, storm, get size() { return [w, h, W, H]; }, set dynamic(b: boolean) { dynamic = b; }, get scale() { return scale; }, /** share of late frames */ get late() { return +late.toFixed(3); }, set scale(s: number) { scale = s; size(); },
     frame(dt: number, t: number) {
       const t00 = performance.now(), e = c.env; hand(); if (post.on && Q) held = []; r.info.reset(); (r as any)._nodes; if (first || Math.abs(e.hour - lastHour) > .3) screen.reset = Math.max(screen.reset, first ? 3 : 1); lastHour = e.hour; if (!c.sys.player) wx.update(dt, true); storm.update(c, wx, dt, wx.sky.base * 1000, lerp(1, .55, e.night)); screen.crisp.value = storm.shows ? 0 : .55; /* (sharpened, a bolt gets black rims) */ hour();
       U.time.value = t; U.dt.value = dt; U.wet.value = e.wet; U.rain.value = e.rain; U.cloud.value = e.cloud; U.storm.value = e.storm; U.fog.value = e.fog; U.gust.value = e.gust; U.flash.value = e.flash * .4 /* (drops and spray: as bright as the rest of the scene gets) */; U.eye.value.copy(camera.position); U.wind.value.set(e.wind[0], e.wind[1]);
@@ -105,10 +108,16 @@ export async function makeReal(c: Ctx) {
     },
     resize(a: number, b: number) { const k = Math.min(1, S.out / a); W = Math.round(a * k); H = Math.round(b * k); r.setPixelRatio(1); r.setSize(W, H, false); size(); },
     /** builds the programs of things that are not on the stage yet (picture, reflections, shadows), so that nothing appears late: `await eng.warm(objects)` while loading. They are drawn once into a stamp-sized picture nobody sees */
-    async warm(objects: THREE.Object3D | THREE.Object3D[]) {
-      const l = Array.isArray(objects) ? objects : [objects], back = l.map((o) => o.parent), others = scene.children.map((o) => [o, o.visible] as const), cull: THREE.Object3D[] = [], hid: THREE.Object3D[] = []; for (const [o] of others) o.visible = false; for (const o of l) { if (!o.parent) scene.add(o); o.traverse((x) => { if (x.frustumCulled) { cull.push(x); x.frustumCulled = false; } if (!x.visible) { hid.push(x); x.visible = true; } }); let q = o.parent; while (q) { if (!q.visible) { hid.push(q); q.visible = true; } q = q.parent; } }
-      scene.updateMatrixWorld(true); const cam = camera.clone(); cam.layers.enableAll(); if (!stamp) { stamp = newMain(); stamp.setSize(8, 8); } r.setMRT(M); r.setRenderTarget(stamp as any); r.render(scene, cam); r.setMRT(null); lighting.capture = true; r.setRenderTarget(env.stamp); r.render(scene, cam); lighting.capture = false; shadows.warm(r, scene); r.setRenderTarget(null);
-      for (const x of cull) x.frustumCulled = true; for (const x of hid) x.visible = false; for (const [o, v] of others) o.visible = v; l.forEach((o, i) => { if (!back[i]) scene.remove(o); }); while (pending > 0) await new Promise((k) => setTimeout(k, 30));
+    async warm(objects: THREE.Object3D | THREE.Object3D[], /** hidden things too */ hidden = true) {
+      const l = Array.isArray(objects) ? objects : [objects], back = l.map((o) => o.parent), others = scene.children.map((o) => [o, o.visible] as const), cull: THREE.Object3D[] = [], hid: THREE.Object3D[] = []; for (const [o] of others) o.visible = false; for (const o of l) { if (!o.parent) scene.add(o); o.traverse((x) => { if (x.frustumCulled) { cull.push(x); x.frustumCulled = false; } if (!x.visible && hidden) { hid.push(x); x.visible = true; } }); let q = o.parent; while (q) { if (!q.visible) { hid.push(q); q.visible = true; } q = q.parent; } }
+      scene.updateMatrixWorld(true); /* each picture only asks for what can come into it (the layers its camera sees): things that never stand in the surroundings, the player's own car or the sea, used to have a program for them all the same, some fifty for nothing */ const cam = camera.clone(); if (!stamp) { stamp = newMain(); stamp.setSize(8, 8); } r.setMRT(M); r.setRenderTarget(stamp as any); r.render(scene, cam); r.setMRT(null); lighting.capture = true; r.setRenderTarget(env.stamp); cam.layers.mask = env.sees; r.setRenderObjectFunction(((o: any, s: any, k: any, g: any, mt: any, gr: any, ln: any, cl: any, pid: any) => { if (!own(o)) (r as any).renderObject(o, s, k, g, mt, gr, ln, cl, pid); }) as any); r.render(scene, cam); r.setRenderObjectFunction(null as any); lighting.capture = false; shadows.warm(r, scene); r.setRenderTarget(null);
+      for (const x of cull) x.frustumCulled = true; for (const x of hid) x.visible = false; for (const [o, v] of others) o.visible = v; l.forEach((o, i) => { if (!back[i]) scene.remove(o); }); if (document.body.dataset.ready) while (soon.pending > 0) await new Promise((k) => setTimeout(k, 30)); /* (while the game loads nobody waits for his own: main.ts waits for all of them at the end) */
+    },
+    /** everything else that can come on the stage (hidden now: other sorts of trees and things, rain, the glow of lamps): built behind the title, one a moment. While the driver builds a program, the browser's own drawing of the page waits for it and the whole picture stands still, up to .3 s: that was the jerk on the first ride into a new part of town */
+    async spare() {
+      const seen = new Set<string>(), list: THREE.Object3D[] = [], wait = () => new Promise((k) => setTimeout(k, 90)); for (const g of scene.children) if (g !== env.mesh) g.traverse((m: any) => { if (!m.isMesh || !m.material || !m.geometry?.attributes || m.geometry.index?.count === 0 || m.geometry.drawRange.count === 0) return; const k = `${[m.material].flat().map((q: any) => q.uuid)} ${Object.entries(m.geometry.attributes).map(([n, a]: any) => n + a.itemSize + (a.normalized ? 'n' : ''))} ${m.castShadow} ${m.layers.mask}`; if (!seen.has(k)) { seen.add(k); list.push(m); } });
+      for (const m of list) { await wait(); let top: any = m; while (top.parent) top = top.parent; if (top !== scene) continue; soon.quiet = true; try { void eng.warm([m]); } finally { soon.quiet = false; } }
+      await wait(); const off = air.children.filter((o) => !o.visible); soon.quiet = true; try { for (const o of off) o.visible = true; r.autoClear = false; r.setRenderTarget(stamp as any); r.setMRT(MA); r.render(air, camera); } finally { r.setMRT(null); r.setRenderTarget(null); r.autoClear = true; for (const o of off) o.visible = false; soon.quiet = false; }
     },
     skip, rainMesh: rain.mesh, /** handings-over to the chip, numbers written, numbers spared (`post.on = false`: as three does it) */ post,
     /** true cost of each part in ms: the whole frame with and without it (nothing else may run: takes a few seconds) */
@@ -116,5 +125,10 @@ export async function makeReal(c: Ctx) {
     timings: () => ({ ...time.ms, all: +Object.values(time.ms).reduce((a, b) => a + b, 0).toFixed(2) }),
     stats: () => ({ hour: +c.env.hour.toFixed(2), alt: +alt.toFixed(1), unit: +unit.toPrecision(3), size: [w, h], lamps: lamps.lit, lampsKnown: (c.lamps as any).list.size, calls: r.info.render.drawCalls, tris: r.info.render.triangles, shadow: shadows.calls, around: env.cubeCalls }),
   };
-  hour(); eset('EYE', camera.position.x, camera.position.y, camera.position.z, 0); eset('MISC', 1, .016, 0, 0); atmos.update(r, sun); clouds.hour = c.env.hour; await clouds.first(r, alt > -10 ? sun : moonDir, sight, camera.position); await city.load(); void rt; return eng;
+  hour(); void rt; return Object.assign(eng, {
+    /** what can go on beside the loading of the parts: the engine's own programs, the first sky, the map of the city. The first frame waits for it */
+    async begin() {
+      r.initRenderTarget(main); hour(); eset('EYE', camera.position.x, camera.position.y, camera.position.z, 0); eset('MISC', 1, .016, 0, 0); clouds.pass.prepare(r, clouds.pano[0]); const sky1 = soon.last; screen.prepare(r); env.prepare(r); city.prepare(r); atmos.update(r, sun); clouds.hour = c.env.hour;
+      const map = city.load(); await sky1; await clouds.first(r, alt > -10 ? sun : moonDir, sight, camera.position); await map;
+    } });
 }
