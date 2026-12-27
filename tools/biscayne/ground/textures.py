@@ -52,36 +52,23 @@ def cover(i, kind):
     h = np.asarray(im.resize((D, D), Image.LANCZOS)).astype('f4') / 255; yy, xx = np.mgrid[0:D, 0:D]; r = np.hypot(xx - D / 2, yy - D / 2) / (D / 2); al = np.clip((.985 - r) * 40, 0, 1); h = nd.gaussian_filter(h, .8); no = noise(D, 90, i) ; fine = rng.normal(size=(D, D)); fine = nd.gaussian_filter(fine, .8)
     top = np.clip((h - .3) * 2.5, 0, 1); wear = np.clip(top * .8 + no * .15, 0, 1)[..., None]; rust = np.array([.115, .062, .036]); iron = np.array([.17, .155, .145]); c3 = rust * (1 - wear) + iron * wear; c3 = c3 * (1 + fine[..., None] * .25 + no[..., None] * .12); dirt = np.clip(1 - h * 3.2, 0, 1)[..., None]; c3 = c3 * (1 - dirt) + np.array([.055, .05, .042]) * dirt
     con = np.clip((r - .93) * 60, 0, 1)[..., None]; c3 = c3 * (1 - con) + np.array([.10, .095, .085]) * con; nx, nz = normals(h + fine * .015, 5); save(('d', i, 'dn'), c3, al, nx, nz, .8 - top * .38 + fine * .04, (84, 80))
-def cracks(i, seal):
-    """a square of cracked road: jagged lines that branch; seal = with a band of tar poured over them"""
-    S = D * 2; im = Image.new('L', (S, S), 0); g = ImageDraw.Draw(im); r = np.random.default_rng(31 + i)
-    def walk(p, a, n, w):
-        a0 = a
-        for k in range(n):
-            a += r.normal() * .34 + (a0 - a) * .25; q = p + np.array([np.cos(a), np.sin(a)]) * S * .012; g.line([tuple(p), tuple(q)], fill=255, width=max(1, int(w * (1 + r.normal() * (.12 if seal else .45))))); (g.ellipse((q[0] - w / 2, q[1] - w / 2, q[0] + w / 2, q[1] + w / 2), fill=255) if seal else None); p = q
-            if not seal and r.random() < .06: walk(p.copy(), a + r.choice([-1, 1]) * r.uniform(.6, 1.4), int(n * .3), w * .6)
-            if (p < S * .03).any() or (p > S * .97).any(): return
-    if seal: walk(np.array([S * .06, S * r.uniform(.4, .6)]), 0, 90, S * .02); walk(np.array([S * .5, S * .5]), 1.35, 40, S * .017); 
-    else:
-        for y in (.25, .5, .72): walk(np.array([S * .05, S * (y + r.uniform(-.06, .06))]), 0, 90, 2.6)
-        walk(np.array([S * .4, S * .06]), 1.5, 80, 2.6)
-    a = np.asarray(im.resize((D, D), Image.LANCZOS)).astype('f4') / 255; no = noise(D, 40, i + 50); fine = nd.gaussian_filter(rng.normal(size=(D, D)), 1)
-    if seal: b = nd.gaussian_filter(a, 1.6); al = np.clip((b - .45 + no * .05) * 6, 0, 1); h = nd.gaussian_filter(a, 4); nx, nz = normals(h + fine * .02, 6); save(('d', i, 'dn'), np.full((D, D, 3), .022) * (1 + no[..., None] * .2 + fine[..., None] * .2), al, nx, nz, .42 + no * .06 + fine * .05, (80, 76))
-    else: b = nd.gaussian_filter(a, .7); al = np.clip(b * 1.5 + no * .1 * (b > .05), 0, 1); nx, nz = normals(-nd.gaussian_filter(a, 1.3), 9); save(('d', i, 'dn'), np.full((D, D, 3), .02) * (1 + fine[..., None] * .4), al, nx, nz, np.full((D, D), .95), (80, 76))
+def blank(i):
+    """a layer nobody looks at any more: repairs, tar and cracks (5 to 9, 11) are worked out in src/biscayne/ground/roads.ts"""
+    Image.new('RGB', (D, D), (60, 60, 60)).save(f'{OUT}d_{i}.webp', quality=50, method=6); Image.new('L', (D, D * 4), 128).save(f'{OUT}dn_{i}.webp', quality=50, method=6)
 def grate(i):
     """storm grate at the kerb: bars across a dark pit, in a concrete collar"""
     yy, xx = np.mgrid[0:D, 0:D] / D; h = np.full((D, D), .55); fr = (abs(xx - .5) < .42) & (abs(yy - .5) < .40); h[fr] = .8; pit = (abs(xx - .5) < .37) & (abs(yy - .5) < .35); h[pit] = 0; bar = pit & ((((xx - .13) * 15) % 1) < .42); h[bar] = .78; cr = pit & (abs(yy - .5) < .03); h[cr] = .76; h = nd.gaussian_filter(h, .7); fine = nd.gaussian_filter(rng.normal(size=(D, D)), .8); no = noise(D, 80, 9)
     iron = np.array([.12, .09, .07]); con = np.array([.30, .285, .255]); c = np.where((h > .66)[..., None], iron, np.where((h > .35)[..., None], con, [.006, .006, .006])) * (1 + fine[..., None] * .22 + no[..., None] * .12); nx, nz = normals(h + fine * .01, 7); save(('d', i, 'dn'), c, np.ones((D, D)), nx, nz, np.where(h > .66, .5, .88) + fine * .04, (84, 80))
-def patch(i):
-    """a repaired square: rough edges; the colour itself comes from the asphalt layer in the shader"""
-    yy, xx = np.mgrid[0:D, 0:D] / D; no = noise(D, 60, 77); e = np.minimum(np.minimum(xx, 1 - xx), np.minimum(yy, 1 - yy)) + no * .004 - .012; al = np.clip(e * 160, 0, 1); rim = np.clip(1 - abs(e - .006) * 90, 0, 1); fine = nd.gaussian_filter(rng.normal(size=(D, D)), .9); c = np.full((D, D, 3), .05) * (1 + no[..., None] * .14 + fine[..., None] * .3) * (1 - rim[..., None] * .55); nx, nz = normals(fine * .35 + rim * .3, 3); save(('d', i, 'dn'), c, al, nx, nz, .9 - rim * .4 + fine * .05, (80, 76))
 def foam():
     """two nets of foam as they float on the sea (red, green) and fine bubbles (blue)"""
     a, b = (arr(pic(n, 'Opacity', mode='L'), 768) for n in ('Foam001', 'Foam003')); f = lambda x: np.clip(x / np.percentile(x, 99.3), 0, 1) ** .7; bub = nd.gaussian_filter(rng.random((768, 768)), 1.6, mode='wrap'); bub = (bub - bub.min()) / np.ptp(bub); Image.fromarray((np.dstack([f(a), f(b), bub]) * 255).astype('u1')).save(OUT + 'foam.webp', quality=72, method=6); print('foam', os.path.getsize(OUT + 'foam.webp') // 1024)
+def spare(i):
+    """a surface no look asks for any more (1 tar: repairs take the grain of the road; 10 pavers: every stone is worked out in roads.ts)"""
+    Image.new('RGB', (N, N), (127, 127, 127)).save(f'{OUT}s_{i}.webp', quality=40, method=6); Image.new('L', (N, N * 4), 128).save(f'{OUT}n_{i}.webp', quality=40, method=6)
 def main():
     os.makedirs(OUT, exist_ok=True); w = sys.argv[1:] or ['s', 'd', 'f']
     if 's' in w:
-        for i, l in enumerate(LAYERS): layer(i, *l)
+        for i, l in enumerate(LAYERS): spare(i) if i in (1, 10) else layer(i, *l)
     if 'f' in w: foam()
-    if 'd' in w: cover(0, 0); cover(1, 1); scan(2, 'ManholeCover005', tint=.7); scan(3, 'ManholeCover011', tint=.8); grate(4); patch(5); scan(6, 'AsphaltDamage001', tint=.55); cracks(7, True); cracks(8, True); cracks(9, False); scan(10, 'ManholeCover007', (0, 0, 1024, 1024), .85); cracks(11, False)
+    if 'd' in w: cover(0, 0); cover(1, 1); scan(2, 'ManholeCover005', tint=.7); scan(3, 'ManholeCover011', tint=.8); grate(4); scan(10, 'ManholeCover007', (0, 0, 1024, 1024), .85); [blank(i) for i in (5, 6, 7, 8, 9, 11)]
 if __name__ == '__main__': main()

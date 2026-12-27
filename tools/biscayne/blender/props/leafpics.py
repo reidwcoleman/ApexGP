@@ -55,7 +55,10 @@ def pack():
         if L == 0: col[:126, :, :3] = base[:126]; col[:126, :, 3] = 255; nor[:126, :, 2] = 255; nor[62:126, :, 2] = 30
         for c in cards:
             if c['layer'] != L: continue
-            x0, y0, x1, y1 = c['box']; q = np.asarray(Image.open(f"{B}/card_{c['name']}.png").convert('RGBA').resize((x1 - x0, y1 - y0), Image.LANCZOS)); n = np.asarray(Image.open(f"{B}/card_{c['name']}_n.png").convert('RGBA').resize((x1 - x0, y1 - y0), Image.LANCZOS)); col[y0:y1, x0:x1, :3] = bleed(q[..., :3], q[..., 3]); col[y0:y1, x0:x1, 3] = q[..., 3]; nor[y0:y1, x0:x1] = bleed(n[..., :3], q[..., 3])
-        Image.fromarray(col).save(f'{OUT}/leaf{L}.webp', quality=84 if L < 2 else 80, alpha_quality=92 if L < 2 else 85, method=6); Image.fromarray(nor).resize((1024, 1024), Image.BOX).save(f'{OUT}/leafn{L}.webp', quality=82, method=6)
+            x0, y0, x1, y1 = c['box']; q = np.asarray(Image.open(f"{B}/card_{c['name']}.png").convert('RGBA').resize((x1 - x0, y1 - y0), Image.LANCZOS)); n = np.asarray(Image.open(f"{B}/card_{c['name']}_n.png").convert('RGBA').resize((x1 - x0, y1 - y0), Image.LANCZOS))
+            if c['name'].startswith('mat_'):   # the closed skin of hedges: no holes. In place of them it has a height, so that it comes and goes leaf by leaf (mats.ts `there`), and less light comes through than through single leaves
+                l = nd.gaussian_filter(q[..., :3].mean(2).astype(float), 1.2); q = q.copy(); q[..., 3] = 205 + 50 * np.clip((l - l.mean()) / l.std() * .28 + .5, 0, 1); n = n.copy(); n[..., 2] = n[..., 2] * .45
+            col[y0:y1, x0:x1, :3] = bleed(q[..., :3], q[..., 3]); col[y0:y1, x0:x1, 3] = q[..., 3]; nor[y0:y1, x0:x1] = bleed(n[..., :3], q[..., 3])
+        Image.fromarray(col).save(f'{OUT}/leaf{L}.webp', quality=84 if L < 1 else 80, alpha_quality=92 if L < 2 else 85, method=6); Image.fromarray(nor).resize((1024, 1024), Image.BOX).save(f'{OUT}/leafn{L}.webp', quality=82, method=6)
         bg = Image.new('RGB', (2048, 2048), (125, 130, 160)); im = Image.fromarray(col); bg.paste(im, (0, 0), im); bg.save(f'{B}/look_leaf{L}.jpg', quality=88); im.save(f'{B}/leaf{L}.png'); print(L, os.path.getsize(f'{OUT}/leaf{L}.webp') // 1024, 'KB', os.path.getsize(f'{OUT}/leafn{L}.webp') // 1024, 'KB')
 {'strips': strips, 'pack': pack}[sys.argv[1]]()

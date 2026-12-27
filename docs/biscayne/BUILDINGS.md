@@ -54,3 +54,9 @@ Photographs say: the difference between a house in South Beach and a box is what
 * **Roofs** take only their brightness from the aerial photograph (`roofTone`): it had seen pools and tennis courts, hence the turquoise plains.
 * `tower_bridges.ts`: coloured light along the parapets of the port bridge and the MacArthur Causeway, one mesh, drawn only at night. Started from `sys/buildings.ts`: the dev server does not see a new file in `sys/` until it is started anew.
 * Pictures through a free camera that stands inside a house show its frames and floating slabs from within: choose places on a street or over water.
+
+## Garden walls and the foot of houses (Dec 26, night)
+* **`build/garden_wall.ts`** (was in fronts.ts): plinth, shaft and coping with a dark joint between them; `shaft()` = a pillar through rings with eased corners (light goes round them); every field between pillars has its own tone; dirt at the foot and under the coping through the corners' values, few drips and cracks. By seed: cast coping with a drip edge or a saddle of barrel tiles stopped with mortar, lantern / globe / stone ball on the gate pillars (each with a foot), black or white iron, number plate, letter box, bell. Beyond 125 m the same outline out of boxes.
+* **`foot()`** in `fronts.ts`: a hand's width of old mortar and dirt where wall and pavement meet, with a short drop below it, because some pavements lie up to 12 cm under a house's base (one in twenty).
+* **Round corners**: the sill bends with the wall (a straight one sank into it), and the piers between their windows keep the colour of the wall (a pale oblong beside one window looked like a mistake).
+

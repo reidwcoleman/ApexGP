@@ -2,7 +2,7 @@
 Everything handed to shoot() lies in picture axes: x right, y up, z toward the eye."""
 import bpy, sys, os, json, math; sys.path.insert(0, os.path.dirname(__file__))
 from kit import *
-import palms
+import palms, shrubpics
 
 def shoot(groups, box, size, out, ao=.12, samples=24, dark=.42):
     """groups: [{p, n, t(uv, v down), c(rgb, squared = linear), f, img: path, clip: bool}]; box = (x0, y0, x1, y1) seen; writes out.png (sRGB colour + alpha) and out_n.png (normal xy, translucency in b)"""
@@ -14,9 +14,11 @@ def shoot(groups, box, size, out, ao=.12, samples=24, dark=.42):
         ob = bpy.data.objects.new('o', me); sc.collection.objects.link(ob); m = bpy.data.materials.new('m'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new; L = nt.links.new; im = N('ShaderNodeTexImage'); im.image = bpy.data.images.load(g['img'], check_existing=True); im.extension = g.get('ext', 'EXTEND'); at = N('ShaderNodeAttribute'); at.attribute_name = 'col'; mul = N('ShaderNodeVectorMath'); mul.operation = 'MULTIPLY'; L(im.outputs['Color'], mul.inputs[0]); L(at.outputs['Vector'], mul.inputs[1]); a_ = N('ShaderNodeAmbientOcclusion'); a_.inputs['Distance'].default_value = ao; a_.samples = 6; r = N('ShaderNodeMapRange'); r.inputs[3].default_value = dark; L(a_.outputs['AO'], r.inputs[0]); m2 = N('ShaderNodeVectorMath'); m2.operation = 'SCALE'; L(mul.outputs[0], m2.inputs[0]); L(r.outputs[0], m2.inputs['Scale']); em = N('ShaderNodeEmission'); L(m2.outputs[0], em.inputs['Color']); an = N('ShaderNodeAttribute'); an.attribute_name = 'nor'; tr = N('ShaderNodeBsdfTransparent'); mx = N('ShaderNodeMixShader'); out_ = N('ShaderNodeOutputMaterial'); L(tr.outputs[0], mx.inputs[1]); L(em.outputs[0], mx.inputs[2]); L(mx.outputs[0], out_.inputs['Surface'])
         if g.get('clip'): L(im.outputs['Alpha'], mx.inputs[0])
         else: mx.inputs[0].default_value = 1
+        if g.get('nimg'):   # the leaves' own directions on top of the card's: a spray of the far pictures is no smooth pad
+            i2 = N('ShaderNodeTexImage'); i2.image = bpy.data.images.load(g['nimg'], check_existing=True); i2.image.colorspace_settings.name = 'Non-Color'; i2.extension = 'EXTEND'; sb = N('ShaderNodeVectorMath'); sb.operation = 'SUBTRACT'; sb.inputs[1].default_value = (.5, .5, 0); ml = N('ShaderNodeVectorMath'); ml.operation = 'MULTIPLY'; ml.inputs[1].default_value = (.9, .9, 0); ad = N('ShaderNodeVectorMath'); ad.operation = 'ADD'; L(i2.outputs['Color'], sb.inputs[0]); L(sb.outputs[0], ml.inputs[0]); L(ml.outputs[0], ad.inputs[0]); L(an.outputs['Vector'], ad.inputs[1]); an = ad
         me.materials.append(m); mats.append((nt, an, em, m2))
     sc.render.filepath = out + '.png'; bpy.ops.render.render(write_still=True); sc.view_settings.view_transform = 'Raw'
-    for nt, an, em, m2 in mats: nt.links.new(an.outputs['Vector'], em.inputs['Color'])
+    for nt, an, em, m2 in mats: nt.links.new(an.outputs[0 if an.type == 'VECT_MATH' else 'Vector'], em.inputs['Color'])
     sc.cycles.samples = 8; sc.render.filepath = out + '_n.png'; bpy.ops.render.render(write_still=True)
 
 LV = json.load(open(BUILD + '/leaves.json')) if os.path.exists(BUILD + '/leaves.json') else None
@@ -77,22 +79,6 @@ def bigleaf(kind):
     m = Mesh(0); r = np.random.default_rng(3); n = 41; t = np.linspace(0, 1, n); w = {'bop': .5 * np.sin(np.pi * np.clip(t * .97 + .02, 0, 1)) ** .62 * (1 - .15 * t), 'agave': .36 * (1 - t ** 2.2) * (.75 + .5 * np.sin(np.pi * np.clip(t * 1.2, 0, 1)) * .6)}[kind]; sx, sy = palms.STRIP['green']; G, U, C = [], [], []
     for v in np.linspace(-1, 1, 25): tear = (r.random(n) < .1) * .12 if kind == 'bop' and abs(v) > .9 else 0; G.append(np.stack([t * 4, v * (w - tear), .25 * abs(v) ** 1.3 * w + .012 * np.sin(t * 160 + abs(v) * 14) * (kind == 'bop')], 1)); U.append(np.stack([(sx + 20 + t * 440) / 2048, np.full(n, (sy + 11 + 7 * np.sin(v * 9)) / 2048)], 1)); base = V(.95, 1.05, .85) if kind == 'bop' else V(1.02, 1.12, 1.35); edge = abs(v) > .93; mid = abs(v) < .05; C.append(np.broadcast_to(base * (1.35 if mid and kind == 'bop' else 1.25 if edge and kind == 'agave' else 1) * (.92 + .1 * np.sin(t * 160 + abs(v) * 14)[:, None]), (n, 3)))
     m.grid(np.stack(G, 1), np.stack(U, 1), col=np.stack(C, 1), flip=False); d = m.done(); return [dict(p=d['p'], n=d['n'], t=d['t'], c=d['c'], f=d['f'], img=BUILD + '/palmbase.png')]
-def bougain():
-    t = spray(5, '004', .085, 14, 11, L=.48, tint=(.98, 1, .9))
-    for i in range(260):
-        a, q = t.r.random() * 6.28, t.r.random() ** .5; c = V(math.cos(a) * .42 * q, .5 + math.sin(a) * .44 * q)
-        for j in range(3): t.leaf(np.r_[c, .05 + t.r.random() * .1], j * 2.09 + a, .048, 'pale', tint=V(1.16, .40, .88) * t.r.uniform(.8, 1.12), tilt=.55)
-    return t
-def hibiscus():
-    t = spray(6, '004', .13, 14, 8, L=.46, tint=(1.05, 1.02, 1))
-    for p in ((-.22, .62), (.2, .78), (.1, .36), (-.12, .25)): flower(t, V(*p), .1, V(1.16, .24, .30))
-    return t
-def ixora():
-    t = spray(7, '022g', .11, 14, 10, L=.46, tint=(.84, .82, .76))
-    for i in range(7):
-        c = V(t.r.uniform(-.3, .3), t.r.uniform(.4, .92))
-        for j in range(46): a, q = t.r.random() * 6.28, t.r.random() ** .5 * .075; t.leaf(np.r_[c + V(math.cos(a), math.sin(a)) * q, .1 + .04 * (1 - q * 13)], a, .024, 'pale', tint=V(1.2, .42, .28) * t.r.uniform(.8, 1.15), tilt=.4)
-    return t
 def clump(seed, kind, leaf, npts=260, step=.036, per=2, look='brown', tint=(1, 1, 1), wide=1., tilt=.7, vary=.13, r0=.0065, shape=.5, gap=.0, whorl=3, spread=52, stalk=.0):
     """a card one metre high that is one ragged mass of twigs and leaves: the twigs grow toward free light as in trees.py, so no two sprigs lie the same way"""
     t = Twig(seed); r = t.r; ph = r.random(4) * 6; P = []
@@ -154,24 +140,20 @@ def fernleaf():
         q = (i + .5) / 62; l = .47 * min(1, q * 7 + .3) * (1 - q ** 2.6) + .03
         for sd in (-1, 1): t.leaf(V(q * 3.95, 0, 0), sd * math.radians(82 - 14 * q + r.normal(0, 3)), l * r.normal(1, .05), '022g', tint=V(.98, 1.16, .74) * r.uniform(.85, 1.1), wide=.50, tilt=.12)
     return t
-def croton():
-    """croton: long stiff leaves, green when young, then yellow, orange and wine red, all on one twig"""
-    t = Twig(61); r = t.r; C = [V(.92, .16, .14), V(1.15, .55, .14), V(1.2, .95, .22), V(.42, .62, .16), V(.62, .10, .14), V(.36, .55, .18)]
-    for i in range(7): x = (i - 3) * .09; t.stem(np.array([V(x * .3, .0, 0), V(x, .45, 0), V(x * 1.5, .8, 0)]), .008, .004, 'brown')
-    for i in range(110):
-        x = r.uniform(-.34, .34); y = r.uniform(.12, .80); a = math.pi / 2 - x * 2.4 + r.normal(0, .55); t.leaf(V(x, y, r.uniform(-.05, .08)), a, r.uniform(.15, .23), 'pale', tint=C[int(r.integers(0, 6))] * r.uniform(.75, 1.1), wide=.36, tilt=.45)
-    return t
 SQ = (-.5, 0, .5, 1)
 CARDS = {**{k: (0, palms.CARD[k], lambda k=k: flat_palm(k.replace('dead', ''), 'dead' if 'dead' in k else 'green'), None) for k in palms.CARD},
     'oak_n': (2, (0, 0, 1024, 1024), lambda: clump(1, '022g', .048, 1150, .0205, per=3, whorl=2, tint=(.92, .88, .86), wide=.60, tilt=.75, gap=.1, r0=.0055, vary=.17).done(), SQ), 'ficus_n': (2, (1024, 0, 2048, 1024), lambda: clump(3, '022g', .066, 440, .031, per=4, whorl=4, tint=(.72, .70, .74), wide=1.0, tilt=.6, gap=.05).done(), SQ),
     'gumbo_n': (2, (0, 1024, 1024, 2048), lambda: clump(4, '024', .064, 420, .031, per=4, whorl=3, tint=(.84, .80, .80), wide=.72, tilt=.6, look='orange', gap=.12).done(), SQ), 'grape_n': (2, (1024, 1024, 2048, 2048), lambda: clump(9, 'grape', .15, 60, .062, per=1, whorl=2, tilt=.62, vary=.1, look='brown', r0=.009, gap=.45, spread=62).done(), SQ),
     'oak_f': (1, (0, 0, 512, 512), lambda: clump(21, '022g', .034, 1650, .0158, per=3, whorl=2, tint=(.92, .88, .86), wide=.68, tilt=.75, gap=.1, r0=.0045, vary=.17).done(), SQ), 'oak_g': (1, (512, 0, 1024, 512), lambda: clump(22, '022g', .034, 1600, .0158, per=3, whorl=2, tint=(.95, .89, .84), wide=.68, tilt=.75, gap=.18, r0=.0045, vary=.17).done(), SQ),
     'ficus_f': (1, (1024, 0, 1536, 512), lambda: clump(23, '022g', .042, 800, .023, per=4, whorl=4, tint=(.72, .70, .74), gap=.08, r0=.005).done(), SQ), 'gumbo_f': (1, (1536, 0, 2048, 512), lambda: clump(24, '024', .042, 760, .023, per=4, whorl=3, tint=(.84, .80, .80), wide=.75, look='orange', gap=.12, r0=.005).done(), SQ),
-    'grape_f': (1, (0, 512, 512, 1024), lambda: clump(29, 'grape', .115, 95, .05, per=1, whorl=2, tilt=.65, gap=.5, r0=.006).done(), SQ), 'bougain': (1, (512, 512, 1024, 1024), lambda: bougain().done(), SQ), 'hibiscus': (1, (1024, 512, 1536, 1024), lambda: hibiscus().done(), SQ), 'hedge': (1, (1536, 512, 2048, 1024), lambda: clump(8, '022g', .075, 260, .036, per=5, whorl=4, tint=(.80, .84, .70), wide=1.1, tilt=.6, gap=-.2).done(), SQ),
+    'grape_f': (1, (0, 512, 512, 1024), lambda: clump(29, 'grape', .115, 95, .05, per=1, whorl=2, tilt=.65, gap=.5, r0=.006).done(), SQ), 'bougain': (1, (512, 512, 1024, 1024), lambda: shrubpics.bougain(), SQ), 'hibiscus': (1, (1024, 512, 1536, 1024), lambda: shrubpics.hibiscus(), SQ), 'hedge': (1, (1536, 512, 2048, 1024), lambda: shrubpics.tips(8, '022g', .155, 9, tint=(.80, .84, .70), wide=1.2), SQ),
     'poinciana': (0, (1024, 1248, 1536, 1760), lambda: poinciana().done(), SQ), 'feather': (0, (1536, 1248, 2048, 1760), lambda: poinciana(32, 0).done(), SQ), 'moss': (0, (0, 1764, 280, 2044), lambda: mossy().done(), SQ), 'fern': (0, (1024, 1776, 2048, 2032), lambda: fernleaf().done(), (0, -.5, 4, .5)),
-    'croton': (0, (290, 1776, 546, 2032), lambda: croton().done(), SQ),
-    'grass': (1, (0, 1024, 512, 1536), lambda: blades(1, 210, .35, .95, .009, (.92, 1, .85)), SQ), 'ixora': (1, (512, 1024, 1024, 1536), lambda: ixora().done(), SQ), 'seaoats': (1, (1024, 1024, 1536, 1536), lambda: blades(3, 85, .4, .93, .0055, (1.85, 1.62, 1.75), heads=26), SQ), 'liriope': (1, (1536, 1024, 2048, 1536), lambda: blades(4, 118, .42, .93, .0082, (.78, .86, .68), .62, arch=1.9), SQ),
-    'bop': (1, (0, 1536, 1024, 1792), lambda: bigleaf('bop'), (0, -.5, 4, .5)), 'agave': (1, (0, 1792, 1024, 2048), lambda: bigleaf('agave'), (0, -.5, 4, .5))}
+    'croton': (0, (290, 1776, 546, 2032), lambda: shrubpics.croton(), SQ),
+    'grass': (1, (0, 1024, 512, 1536), lambda: blades(1, 210, .35, .95, .009, (.92, 1, .85)), SQ), 'ixora': (1, (512, 1024, 1024, 1536), lambda: shrubpics.ixora(), SQ), 'seaoats': (1, (1024, 1024, 1536, 1536), lambda: blades(3, 85, .4, .93, .0055, (1.85, 1.62, 1.75), heads=26), SQ), 'liriope': (1, (1536, 1024, 2048, 1536), lambda: blades(4, 118, .42, .93, .0082, (.78, .86, .68), .62, arch=1.9), SQ),
+    'bop': (1, (0, 1536, 1024, 1792), lambda: bigleaf('bop'), (0, -.5, 4, .5)), 'agave': (1, (0, 1792, 1024, 2048), lambda: bigleaf('agave'), (0, -.5, 4, .5)),
+    # the closed skin of clipped plants, one metre square, repeats (shrubpics.py): broad leaves (clusia, cocoplum) and small ones (ficus, podocarpus)
+    'mat_broad': (1, (1024, 1536, 1536, 2048), lambda: shrubpics.mat(81, '022g', .092, 420, per=8, tint=(.80, .84, .70), wide=1.25), SQ), 'mat_fine': (1, (1536, 1536, 2048, 2048), lambda: shrubpics.mat(82, '022g', .052, 1300, per=8, tint=(.66, .70, .62), wide=1.05, deep=.08), SQ),
+    'philo': (0, (560, 1776, 1016, 2032), lambda: shrubpics.philo(), (0, -.5, 1.78, .5))}
 if __name__ == '__main__' and 'cards' in sys.argv:
     want = sys.argv[sys.argv.index('cards') + 1:]
     for n, (layer, b, f, box) in CARDS.items():

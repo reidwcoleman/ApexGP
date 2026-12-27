@@ -14,3 +14,7 @@ Drawn by our own scripts, no source: the seagrape leaves (`leafpics.py grapeleaf
 All shop, hotel, newspaper, lawyer and drink names on signs and adverts are invented; phone numbers are 555 numbers. Traffic signs follow the public-domain US MUTCD designs. Street names and places of trees come from OpenStreetMap (ODbL, see the geo credits).
 
 Dec 26, third round: all street furniture of `street2.py`, the planes of `fliers.ts` and the pictures of `signs2.py` were modelled and drawn by our own scripts from looking at photographs (Wikimedia Commons, to look at only; none is used in a file). Names on banners, boards, the food van and the bicycle docks are invented.
+
+Fourth round: the closed skins of hedges (`mat_broad`, `mat_fine`), sprigs, bougainvillea, hibiscus, ixora and croton are painted by `shrubpics.py` from the same ambientCG leaves (LeafSet004, 022, 023, CC0); the philodendron leaf is drawn. Photographs of gardens (Wikimedia Commons) were only looked at.
+
+Dec 26, night: the furniture of `street3.py` (planters, benches, hoops, carts, crates, fences, beach things, ladders, piles) is modelled by our own script from looking at photographs on Wikimedia Commons; no picture or model of others is used in a file.

@@ -1,4 +1,4 @@
-"""Garden plants, hedges and beds.  blender -b --python trees.py -- [name ...]      (the broad trees are in crowns.py, which uses cards, limbs and trim from here)"""
+"""Big-leaved garden plants, and what shrubs.py and crowns.py share.  blender -b --python trees.py -- [name ...]      (the broad trees are in crowns.py, which uses cards, limbs and trim from here)"""
 import sys, os; sys.path.insert(0, os.path.dirname(__file__))
 from kit import *
 import palms, shoot, bpy
@@ -48,26 +48,6 @@ def limbs(m, N, par, R, lay, H, tint=(1, 1, 1), vk=.6, rmin=.012, sides=None, sw
         if len(line) < 2: continue
         if cut: r[-1] *= .22   # (what is too thin to draw is left out: the piece before it must end in a point, not in a sawn-off stump)
         st = [1, 2, 4][m.lod]; ix = sorted(set([q for q in range(len(line)) if q % st == 0 or (fr < 0 and N[line[q]][1] < 1.05)] + [len(line) - 1])); P = N[[line[q] for q in ix]]; r = r[ix]; sd = [18, 9, 5][m.lod] if fr < 0 and r.max() > .12 else [12, 7, 4][m.lod] if r.max() > .12 else [7, 4, 3][m.lod] if r.max() > .04 else [4, 3, 3][m.lod]; L = m.lod; m.lod = 0; w = np.stack([np.clip(P[:, 1] / 8, 0, 1), np.clip((.09 - r) / .09, 0, 1) * .35 * swayk, np.zeros(len(P)), 0 * r], 1); m.tube(P, r, sd, False, w=w, up=V(1, 0, .01)); m.lod = L; t = m.t[-1]; rr = max(r.max(), .01); wraps = max(1, round(rr * 6.28 / .9)); m.t[-1] = np.stack([t[:, 0] / rr / 6.2832 * wraps, t[:, 1] * vk], 1); m.c[-1][:, :3] = np.asarray(tint)
-def shrub(name, seed, H, W, leaf, n, size, tint=(1, 1, 1), box=None, stems=6, arch=0., far=None):
-    """a mound (or, with box, a clipped hedge block one length long) of sprays over a dark heart"""
-    out = []
-    for lod in (0, 1, 2):
-        rng = np.random.default_rng(seed); m = Mesh(lod); k = [n, int(n * .45), int(n * .18)][lod]; sz = size * [1, 1.45, 2.1][lod]; leaf_ = leaf if lod == 0 else far or leaf; c = V(0, H * .3, 0); S, D = [], []
-        for i in range(k):
-            if box:  # sprays laid flat on the clipped faces, a little proud and a little askew
-                L, B = box; f = (i * .61803) % 1; top = f < .34; z = rng.uniform(-.5, .5) * B if top else (1 if i % 2 else -1) * B * .5; y = H if top else rng.uniform(.0, 1) * H; x = ((i * .7548777) % 1 - .5) * L; o = V(0, 1, 0) if top else V(0, .1, np.sign(z)); a = rng.random() * 6.283 if top else rng.normal(math.pi / 2, .5); tn = V(math.cos(a), 0, math.sin(a)) if top else V(math.cos(a), math.sin(a), 0); S.append((V(x, y, z) - tn * sz * .32 + o * rng.uniform(-.07, .035), unit(o + rng.normal(0, .28, 3)))); D.append(tn)
-            else: d = unit(rng.normal(size=3) + V(0, .55, 0)); d[1] = abs(d[1]); q = rng.random() ** .4 * .8; p = V(0, H * .08, 0) + d * V(W / 2, H * .72, W / 2) * q; S.append(p); D.append(unit(d + V(0, .4 - arch * 1.4 * q, 0)))
-        if box:
-            for (p, o), tn in zip(S, D): cards(m, [p], [tn], p - o * 9, leaf_, sz, rng, tint, round_=.55, sway=.1, bend=.1, flat=o)
-        else: cards(m, np.array(S), np.array(D), c, leaf_, sz, rng, tint, round_=.5, sway=.35)
-        if box:
-            L, B = box; m.lay = palms and 0; g = m; sx, sy = palms.STRIP['green']; m.mat((.36, .4, .32)); b = .09; v = len(m.p); m.box((0, H * .46, 0), (L * .8, H * .92, B - b * 2), 0); m.t[-1] = m.t[-1] * 0 + [(sx + 200) / 2048, (sy + 6) / 2048]; m.w[-1][:] = 0
-        elif lod < 2:
-            m.lay = 7
-            for i in range(stems): a = i / stems * 6.283 + rng.normal(0, .3); q = np.linspace(0, 1, 4); L = m.lod; m.lod = 0; m.tube(np.stack([np.cos(a) * W * .28 * q ** 1.4, -.05 + H * .62 * q, np.sin(a) * W * .28 * q ** 1.4], 1), .016 * (1 - q * .6) * (W / 1.5), 4, False, w=(0, .1, 0, 0)); m.lod = L; m.c[-1][:, :3] = V(.8, .68, .55)
-        out.append(m)
-    save(name, out, dict(kind='plant', **({'len': box[0]} if box else {})), rays=12, reach=.7, floor=False, power=.8)
-
 def blade(m, at, az, e0, bend, L, w, name, fold=.35, ns=7, ph=0, tint=(1, 1, 1), stalk=0., r=.012, twist=0):
     """one big leaf (bird of paradise, agave) on its stalk"""
     ns = [ns, 4, 3][m.lod]; Ry = rot((0, 1, 0), -az); t = np.linspace(0, 1, ns + 1); e = e0 - bend * t ** 1.4; ds = L / ns; x = np.r_[0, np.cumsum(np.cos((e[1:] + e[:-1]) / 2) * ds)]; y = np.r_[0, np.cumsum(np.sin((e[1:] + e[:-1]) / 2) * ds)]; o = V(0, 0, 0)
@@ -78,52 +58,13 @@ def blade(m, at, az, e0, bend, L, w, name, fold=.35, ns=7, ph=0, tint=(1, 1, 1),
 def mulch(m, R=1.12, h=.09):
     """a low round heap of brown bark chips with a ragged rim"""
     r = np.random.default_rng(7); seg = [20, 12, 8][m.lod]; th = np.linspace(0, 6.28319, seg + 1); wob = 1 + .05 * np.sin(th * 3 + 1) + .035 * np.sin(th * 7); Q = [(1.0, -.05), (.93, .035), (.6, h), (.0, h * 1.15)]; P = np.array([[(a * R * w * math.cos(t), y, a * R * w * math.sin(t)) for t, w in zip(th, wob)] for a, y in Q]); m.lay = 4; m.grid(P, P[..., [0, 2]] * 1.7, w=np.zeros(P.shape[:2] + (4,)), col=np.broadcast_to(V(.56, .47, .40), P.shape), N=np.broadcast_to(V(0, 1, 0), P.shape) + P * V(.25, 0, .25)); m.lay = 0
-def tuffet(m, rng, at, H, W, leaf, n, size, tint=(1, 1, 1), arch=0., tints=None):
-    """one small mound of sprays at a place of a bed"""
-    n = max(1, int(round(n * [1, .5, .26][m.lod]))); size = size * [1, 1.35, 1.8][m.lod]; S, D = [], []
-    for i in range(n): d = unit(rng.normal(size=3) * V(1, .6, 1) + V(0, .8, 0)); q = rng.random() ** .5 * .7; S.append(V(0, H * .05, 0) + d * V(W / 2, H * .5, W / 2) * q); D.append(unit(d + V(0, .5 - arch, 0)))
-    m.push(at)
-    for a, b in zip(S, D): cards(m, np.array([a]), np.array([b]), V(0, H * .2, 0), leaf, size, rng, tints[int(rng.integers(0, len(tints)))] if tints else tint, round_=.5, sway=.25)
-    m.pop()
 def fern(m, rng, at, L=.62, n=11):
-    for i in range([n, n * 2 // 3, n // 2][m.lod]): a = i * 2.4 + rng.normal(0, .25); blade(m, np.asarray(at) + V(math.cos(a) * .03, .02, math.sin(a) * .03), a, math.radians(rng.uniform(46, 82)), math.radians(rng.uniform(55, 95)), L * rng.uniform(.7, 1.15), L * rng.uniform(.21, .26) * [1, 1.2, 1.5][m.lod], 'fern', fold=.15, ns=5, ph=rng.random(), tint=V(.76, .67, 1.) * rng.uniform(.8, 1)); m.c[-1][:, 3] = CODE[0] / 255
+    for i in range([n, n * 2 // 3, n // 2][m.lod]): a = i * 2.4 + rng.normal(0, .25); blade(m, np.asarray(at) + V(math.cos(a) * .03, .02, math.sin(a) * .03), a, math.radians(rng.uniform(46, 82)), math.radians(rng.uniform(55, 95)), L * rng.uniform(.7, 1.15), L * rng.uniform(.21, .26) * [1, 1.2, 1.5][m.lod], 'fern', fold=.15, ns=5, ph=rng.random(), tint=V(.82, .80, .66) * rng.uniform(.8, 1)); m.c[-1][:, 3] = CODE[0] / 255
 def brom(m, rng, at, tint, L=.4):
     n = [15, 10, 6][m.lod]
     for i in range(n): a = i * 2.39996; k = (i + .5) / n; blade(m, np.asarray(at) + V(math.cos(a) * .02, .03, math.sin(a) * .02), a, math.radians(80 - 48 * k), math.radians(24 + 50 * k), L * rng.uniform(.85, 1.15), .075 * [1, 1.2, 1.5][m.lod], 'agave', fold=.7, ns=4, ph=rng.random(), tint=np.clip(np.asarray(tint) * (1.1 - .45 * k), 0, 1))
 def beds(want):
-    """what gardeners lay round the foot of a street tree: mulch and a ring of low plants, open in the middle for the trunk"""
-    B = {'bed_liriope': 1, 'bed_ixora': 2, 'bed_fern': 3, 'bed_croton': 4, 'bed_mulch': 5}
-    for name, k in B.items():
-        if not want(name): continue
-        out = []
-        for lod in (0, 1, 2):
-            rng = np.random.default_rng(k * 11); m = Mesh(lod); mulch(m)
-            for ring, r, cnt in ((0, .82, 9), (1, .52, 5)):
-                for i in range(cnt):
-                    a = (i + ring * .5 + rng.normal(0, .14)) / cnt * 6.283; at = V(math.cos(a) * r * rng.uniform(.9, 1.06), .05, math.sin(a) * r * rng.uniform(.9, 1.06))
-                    if k == 1: tuffet(m, rng, at, .32, .42, 'liriope', 7, .44, arch=.42)
-                    elif k == 2: tuffet(m, rng, at, .5, .5, 'ixora', 9, .40)
-                    elif k == 3: fern(m, rng, at, rng.uniform(.45, .62), 9)
-                    elif k == 4: tuffet(m, rng, at, .55, .4, 'croton', 7, .45) if ring else brom(m, rng, at, [(1., .42, .5), (.95, 1., .7), (1., .55, .5)][i % 3], .36)
-                    elif k == 5 and i % 4 == 0 and ring == 0: tuffet(m, rng, at, .25, .3, 'grass', 2, .3)
-            out.append(m)
-        save(name, out, dict(kind='plant'), rays=12, reach=.5, floor=True)
-    for name, k in {'bed_strip_a': 1, 'bed_strip_b': 2, 'bed_strip_c': 3, 'bed_strip_d': 4}.items():   # two metres of planted strip with a low concrete rim, along the pavement
-        if not want(name): continue
-        out = []
-        for lod in (0, 1, 2):
-            rng = np.random.default_rng(k * 7); m = Mesh(lod); m.lay = 7; m.col = V(1.0, .98, .93)
-            for c, z in (((0, .07, -.44), (2, .2, .1)), ((0, .07, .44), (2, .2, .1))): m.box(c, z, .012, uv=.6); m.w[-1][:] = 0
-            m.lay = 4; m.grid(np.array([[(x, .10 + .03 * math.sin(x * 5 + z * 7), z) for z in (-.4, 0, .4)] for x in np.linspace(-1, 1, 7)]), np.array([[(x * 1.7, z * 1.7) for z in (-.4, 0, .4)] for x in np.linspace(-1, 1, 7)]), w=np.zeros((7, 3, 4)), col=np.broadcast_to(V(.56, .47, .40), (7, 3, 3)), N=np.broadcast_to(V(0, 1, 0), (7, 3, 3))); m.lay = 0
-            for row in (0, 1):
-                for i in range(5):
-                    at = V(-.8 + i * .4 + rng.normal(0, .05), .10, (-.2 if row else .2) + rng.normal(0, .03))
-                    if k == 1: tuffet(m, rng, at, .34, .44, 'liriope', 7, .47, arch=.42)
-                    elif k == 2: tuffet(m, rng, at, .62, .5, ['grape_n' if lod == 0 else 'grape_f'], 7, .42, tint=(.70, .80, .66)) if row else tuffet(m, rng, at, .3, .4, 'liriope', 4, .4, arch=.2)
-                    elif k == 3: tuffet(m, rng, at, .55, .5, 'ixora', 9, .42)
-                    else: tuffet(m, rng, at, .6, .42, 'croton', 7, .46) if row else fern(m, rng, at, .42, 8)
-            out.append(m)
-        save(name, out, dict(kind='plant', len=2), rays=12, reach=.5, floor=True)
+    """palms and ferns of the garden (beds, hedges and shrubs are in shrubs.py)"""
     if want('bush_areca'):   # the clump of thin yellow-green palms that hides every second wall in Miami
         out = []
         for lod in (0, 1, 2):
@@ -141,25 +82,16 @@ def beds(want):
                 q = (i + .5) / n * 2 - 1; el = math.radians(90 - abs(q) * 74 + rng.normal(0, 2)); blade(m, V(q * .22, .9 + .25 * (1 - abs(q)), rng.normal(0, .03)), 0 if q > 0 else math.pi, el - .22, math.radians(rng.uniform(16, 44)), rng.uniform(1.5, 1.9), rng.uniform(.42, .5), 'bop', fold=.3, ns=6, ph=rng.random(), stalk=rng.uniform(1.5, 1.9), r=.03, tint=V(1, 1, .9) * rng.uniform(.8, 1), twist=rng.normal(0, .5) + 1.2)
             out.append(m)
         save('plant_travel', out, dict(kind='plant'), rays=10, reach=.8)
-    if want('tuft'):
-        out = []
-        for lod in (0, 1, 2): rng = np.random.default_rng(5); m = Mesh(lod); [tuffet(m, rng, V(rng.normal(0, .12), -.03, rng.normal(0, .12)), .2, .22, 'grass', 2 if lod else 1, .30, arch=.2) for _ in range([5, 2, 1][lod])]; out.append(m)
-        save('tuft', out, dict(kind='plant'), rays=10, reach=.3)
     if want('plant_fern'):
         out = []
         for lod in (0, 1, 2): rng = np.random.default_rng(9); m = Mesh(lod); fern(m, rng, V(0, 0, 0), 1.0, 20); out.append(m)
         save('plant_fern', out, dict(kind='plant'), rays=12, reach=.5)
-    if want('bush_croton'):
-        out = []
-        for lod in (0, 1, 2): rng = np.random.default_rng(10); m = Mesh(lod); tuffet(m, rng, V(0, 0, 0), 1.35, 1.0, 'croton', 40, .58); out.append(m)
-        save('bush_croton', out, dict(kind='plant'), rays=12, reach=.6)
-
 def garden(want):
     if want('plant_bop'):
         out = []
         for lod in (0, 1, 2):
             rng = np.random.default_rng(3); m = Mesh(lod)
-            for i in range([22, 16, 9][lod]): a = i * 2.4 + rng.normal(0, .2); q = rng.random(); blade(m, V(math.cos(a) * .22 * q, 0, math.sin(a) * .22 * q), a + rng.normal(0, .3), math.radians(rng.uniform(58, 84)), math.radians(rng.uniform(12, 45)), rng.uniform(.62, .85), rng.uniform(.25, .33), 'bop', ph=rng.random(), stalk=rng.uniform(.55, 1.0), tint=V(1, 1, .95) * rng.uniform(.8, 1), twist=rng.normal(0, .7))
+            for i in range([22, 16, 9][lod]): a = i * 2.4 + rng.normal(0, .2); q = rng.random(); blade(m, V(math.cos(a) * .22 * q, 0, math.sin(a) * .22 * q), a + rng.normal(0, .3), math.radians(rng.uniform(44, 83)), math.radians(rng.uniform(16, 58)), rng.uniform(.62, .85), rng.uniform(.25, .33), 'bop', ph=rng.random(), stalk=rng.uniform(.55, 1.0), tint=V(1, 1, .95) * rng.uniform(.8, 1), twist=rng.normal(0, .7))
             if lod < 2:
                 for i in range(6 if lod == 0 else 4):
                     a = i * 1.1; h = rng.uniform(1.0, 1.35); p = V(math.cos(a) * .3, h, math.sin(a) * .3); m.lay = 0; m.rod(V(math.cos(a) * .08, 0, math.sin(a) * .08), p, .009, 4, False); m.t[-1] = m.t[-1] * 0 + [30 / 2048, 80 / 2048]; m.w[-1][:] = (0, .2, .3, 0); m.c[-1][:, :3] = V(.7, .85, .7)
@@ -172,13 +104,10 @@ def garden(want):
     if want('plant_agave'):
         out = []
         for lod in (0, 1, 2):
-            rng = np.random.default_rng(5); m = Mesh(lod); n = [38, 26, 13][lod]
-            for i in range(n): a = i * 2.39996; k = (i + .5) / n; blade(m, V(math.cos(a) * .07, .06 + .1 * (1 - k), math.sin(a) * .07), a, math.radians(84 - 74 * k), math.radians(-6 + 26 * k), .72 * (.62 + .5 * k ** .6) * rng.normal(1, .04), .135, 'agave', fold=.55, ns=5, ph=rng.random(), tint=V(1, 1, 1) * rng.uniform(.88, 1))
+            rng = np.random.default_rng(5); m = Mesh(lod); n = [32, 22, 13][lod]
+            for i in range(n): a = i * 2.39996; k = (i + .5) / n; blade(m, V(math.cos(a) * .07, .06 + .1 * (1 - k), math.sin(a) * .07), a, math.radians(84 - 74 * k), math.radians(-6 + 26 * k), .80 * (.62 + .5 * k ** .6) * rng.normal(1, .05), .098 * [1, 1.1, 1.35][lod], 'agave', fold=.7, ns=5, ph=rng.random(), tint=V(1, 1, 1) * rng.uniform(.88, 1))
             out.append(m)
         save('plant_agave', out, dict(kind='plant'), rays=16, reach=.5)
 if __name__ == '__main__':
     only = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; want = lambda n: not only or any(n.startswith(o) for o in only); os.makedirs(BUILD, exist_ok=True)
-    SH = {'bush_bougain': dict(seed=2, H=2.0, W=2.5, leaf='bougain', n=130, size=.8, arch=.5), 'bush_hibiscus': dict(seed=3, H=1.6, W=1.6, leaf='hibiscus', n=70, size=.75), 'bush_ixora': dict(seed=4, H=.85, W=1.1, leaf='ixora', n=60, size=.5), 'bush_seagrape': dict(seed=5, H=1.5, W=2.0, leaf='grape_n', far='grape_f', n=95, size=.85), 'bush_green': dict(seed=6, H=1.2, W=1.4, leaf='hedge', n=90, size=.55), 'bush_liriope': dict(seed=7, H=.42, W=.6, leaf='liriope', n=14, size=.5, stems=0), 'bush_seaoats': dict(seed=8, H=.9, W=.9, leaf='seaoats', n=8, size=1.05, stems=0), 'hedge_a': dict(seed=9, H=1.15, W=0, leaf='hedge', n=210, size=.50, box=(2, .8), tint=(.90, .88, .84)), 'hedge_c': dict(seed=21, H=1.5, W=0, leaf='grape_n', far='grape_f', n=250, size=.52, box=(2, .85), tint=(.70, .80, .66)), 'hedge_b': dict(seed=10, H=.62, W=0, leaf='ficus_n', far='ficus_f', n=130, size=.46, box=(2, .6), tint=(.86, .84, .86))}
-    for n, a in SH.items():
-        if want(n): shrub(n, **a)
     garden(want); beds(want)

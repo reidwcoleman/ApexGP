@@ -4,7 +4,8 @@ import { KIND } from '../ctx';
 import { loadBx, ROOT } from '../bx';
 import { LAYER } from '../gfx/shadows';
 import { loadKit, sharpen, WRAP, type Kit } from '../ground/kit';
-import { decalMat, farMat, hardMat, paintMat, roadMat, softMat } from '../ground/mats';
+import { farMat, softMat } from '../ground/mats';
+import { decalMat, hardMat, paintMat, roadMat } from '../ground/roads';
 import { Skids } from '../ground/skids';
 import { MAP, T, type MapsOut, type Piece, type TileOut } from '../ground/types';
 /** The ground of the city. Full tiles within some 560 m of the player come from a worker; everything beyond is one simple mesh whose corners step aside where a full tile stands.
@@ -18,7 +19,7 @@ const ask = <A>(job: string, ix = 0, iz = 0): Promise<A | null> => new Promise((
 
 function piece(p: Piece, name: (typeof PIECES)[number], x: number, z: number): THREE.Mesh {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p.pos, 3)); if (p.nk) g.setAttribute('nk', new THREE.BufferAttribute(p.nk, 4, true)); if (p.road) g.setAttribute('road', new THREE.BufferAttribute(p.road, 2)); if (p.uv) g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2)); if (p.info) g.setAttribute('info', new THREE.BufferAttribute(p.info, 4, true)); g.setIndex(new THREE.BufferAttribute(p.idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.ball[0], p.ball[1], p.ball[2]), p.ball[3]);
-  const m = new THREE.Mesh(g, s.mats[name]); m.name = 'ground ' + name; m.position.set(x, 0, z); m.updateMatrix(); m.updateMatrixWorld(true); m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; if (name === 'shade') { m.castShadow = true; m.layers.set(LAYER.shadow); } else { m.receiveShadow = true; m.layers.set(LAYER.main); m.renderOrder = name === 'paint' ? 1 : name === 'decals' ? 2 : 0; } return m;
+  const m = new THREE.Mesh(g, s.mats[name]); m.name = 'ground ' + name; m.position.set(x, 0, z); m.updateMatrix(); m.updateMatrixWorld(true); m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; if (name === 'shade') { m.castShadow = true; m.layers.set(LAYER.shadow); } else { m.receiveShadow = true; m.layers.set(LAYER.main); /* (see-through both, before all glass and smoke) */ m.renderOrder = name === 'paint' ? -12 : name === 'decals' ? -11 : 0; } return m;
 }
 /** a tile that has come from the worker is put up piece by piece, one a frame */
 function raise(t: Tile, o: TileOut) {

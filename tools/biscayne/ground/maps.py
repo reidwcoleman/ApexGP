@@ -28,9 +28,13 @@ def lines():
     tiles = [tuple(t) for t in json.load(open(OUT + 'map.json'))['tiles']]; R, plan = load('regions'), dict(load('plan')); road = whole(polys(unary_union([R['road'], R['solids']]))).simplify(.03)
     edge = segs(road); soft = segs(polys(unary_union([plan[k] for k in ('grass', 'sand', 'dirt', 'ballast', 'median')])).simplify(.25))[:, [2, 3, 0, 1]]; print('edges', len(edge), len(soft))
     n, meta = bx.read(OUT + 'net.binz'); P, S = n['lp'], n['ls']; rows, ex = [], []; g = land_h(P[:, 0], P[:, 2])
+    # how old the asphalt is: one number for a street from junction to junction (90 bleached almost white to 150 grey; 20 to 50 laid lately, dark), now and then a single lane was laid anew. 255 = a way through a junction. The order matters: between two numbers the shader sees everything in between
+    E = load('roads')['E']; et = STRtree([LineString(e['p'][:, :2]) for e in E]); rg = np.random.default_rng(23); nb_ = {}; [nb_.setdefault(k, []).append(i) for i, e in enumerate(E) for k in (e['n0'], e['n1'])]; era = rg.random(len(E)); era = np.array([np.mean([era[i], *(era[q] for k in (E[i]['n0'], E[i]['n1']) for q in nb_[k] if E[q]['name'] == E[i]['name'])]) for i in range(len(E))]); laid = np.where((rg.random(len(E)) < .15) & (np.array([e['cls'] for e in E]) < 5), rg.integers(20, 50, len(E)), 90 + np.clip((era - .5) * 1.7 + .5, 0, 1) * 60).astype(int)
+    def years(p): m = len(p) // 2; q = (p[m - 1][[0, 2]] + p[m][[0, 2]]) / 2; v = laid[et.nearest(Point(q))]; return int(rg.integers(35, 60)) if v >= 90 and rg.random() < .05 else int(v)
     for l in range(len(S) - 1):
         p = P[S[l]:S[l + 1]]
         if len(p) < 2 or n['cls'][l] > 4: continue
+        code = 255 if n['kind'][l] == 1 else years(p)
         d = np.r_[0, np.cumsum(np.hypot(*np.diff(p[:, [0, 2]], axis=0).T))]; low = (p[:, 1] - g[S[l]:S[l + 1]]) < 2.6; stop = n['sig'][l] >= 0 or n['stop'][l] == 1
         # keep only the corners a lane really has
         q = p[:, [0, 2]]; keep = [0]
@@ -39,12 +43,12 @@ def lines():
             if abs(u[0] * w[1] - u[1] * w[0]) / max(np.hypot(*u), 1e-6) > .05 or d[i] - d[keep[-1]] > 14 or low[i] != low[keep[-1]]: keep.append(i)
         keep.append(len(q) - 1)
         for a, b in zip(keep[:-1], keep[1:]):
-            if low[a]: rows.append([*q[a], *q[b]]); br = lambda x: np.clip(1 - (d[-1] - x) / 45, 0, 1) if stop else 0.; ex.append([br(d[a]) * 255, br(d[b]) * 255, 255 if n['kind'][l] == 1 else 0])
+            if low[a]: rows.append([*q[a], *q[b]]); br = lambda x: np.clip(1 - (d[-1] - x) / 45, 0, 1) if stop else 0.; ex.append([br(d[a]) * 255, br(d[b]) * 255, code])
     e, es, _ = by_tile(edge, tiles); s, ss, _ = by_tile(soft, tiles); a, as_, x = by_tile(np.array(rows), tiles, np.array(ex)); q, q2 = (1 / 32,) * 4, (1 / 8,) * 4
     # quays and banks: walls for whoever swims against them
     b = segs(LAND.simplify(.4)); m = (b[:, :2] + b[:, 2:]) / 2; k = (m[:, 0] > B[0] + 1) & (m[:, 0] < B[2] - 1) & (m[:, 1] > B[1] + 1) & (m[:, 1] < B[3] - 1); sh = np.array(json.load(open(OUT + 'water.json'))['beach']); st_ = LineString(sh).buffer(15); shapely.prepare(st_); k &= ~shapely.contains_xy(st_, *m.T); b, m = b[k], m[k]; sea = np.c_[b, np.full(len(b), -4.), land_h(m[:, 0], m[:, 1]) - .06].astype('f4')
     bx.write(DST + 'lines.binz', dict(edge=e, edgeStart=es, soft=s, softStart=ss, lane=a, laneStart=as_, laneInfo=x.astype('u1'), sea=sea), dict(tiles=tiles), small=dict(edge=q, soft=q2, lane=q2, sea=(1 / 32,) * 6)); print('lines', len(e), len(s), len(a), os.path.getsize(DST + 'lines.binz') / 1e6, 'MB')
-COVER, STORM, COVER2, BOXLID, GRATE, PATCH, DAMAGE, SEAL, SEAL2, CRACK, SLABLID, CRACK2, BIKE, CHEVRON, STREAKS, SPRAY = range(16)   # (the last four: decals2.py)
+COVER, STORM, COVER2, BOXLID, GRATE, PATCH, DAMAGE, SEAL, SEAL2, CRACK, SLABLID, CRACK2, BIKE, CHEVRON, STREAKS, SPRAY, KNOBS, GHOST = range(18)   # (12 to 15: decals2.py; 5 to 9, 11, 16, 17 are worked out in ground/roads.ts without a picture)
 def decals():
     from sample import World
     W = World(); E = load('roads')['E']; rng = np.random.default_rng(11); rows = []; road = load('regions')['road']; shapely.prepare(road); inner = road.buffer(-.9); shapely.prepare(inner)
@@ -58,22 +62,39 @@ def decals():
         def every(gap):
             s = rng.random() * gap + 3
             while s < L - 3: yield s; s += gap * rng.uniform(.5, 1.6)
-        if high:      # bridges only get tyre-worn cracks and small patches
-            for s in every(60): x, z, y, a = at_(s, rng.uniform(-max(wl - 1.5, 0), max(wr - 1.5, .01))); put(x, z, y, a, rng.uniform(.5, 1.2), rng.uniform(.8, 2.5), PATCH)
+        if high:      # bridges only get small patches
+            for s in every(60): x, z, y, a = at_(s, rng.uniform(-max(wl - 1.5, 0), max(wr - 1.5, .01))); put(x, z, y, a, rng.uniform(.5, 1.2), rng.uniform(.8, 2.5), PATCH, rng.random() * .97)
             continue
-        for s in every(46): x, z, y, a = at_(s, rng.choice(off) + rng.choice([-.1, .1, lw / 2 - .7])); put(x, z, y, a + rng.random() * .6, .72, .72, rng.choice([COVER, COVER, STORM, COVER2]))
-        for s in every(38 / (.25 + bad)):
-            o = rng.choice(off) + rng.normal() * .6; w = rng.uniform(.8, 2.4); x, z, y, a = at_(s, o); put(x, z, y, a, w, w * rng.uniform(.7, 2.4), PATCH if rng.random() < .8 else DAMAGE)
-        if rng.random() < .35 * (.4 + bad) and L > 25:      # a trench for a pipe: along the lane, or right across the street
-            s = rng.uniform(6, L - 12)
+        # every repair has a reason, and is cut square to the street: new asphalt round a cover, a service pipe from the kerb, a trench along a lane or right across, a pothole in a wheel track
+        young = lambda: rng.random() * .97
+        for s in every(46):
+            x, z, y, a = at_(s, rng.choice(off) + rng.choice([-.1, .1, lw / 2 - .7]))
+            if rng.random() < .5: q_ = rng.random() < .55; w = rng.uniform(1.15, 1.4) if q_ else rng.uniform(1.3, 1.9); put(x, z, y, a, w, w if q_ else w * rng.uniform(1, 1.3), PATCH, .982 + rng.random() * .017 if q_ else young())
+            put(x, z, y, a + rng.random() * .6, .72, .72, rng.choice([COVER, COVER, STORM, COVER2]))
+        for s in every(85 / (.3 + bad)):
+            sg, w = ((1, wr), (-1, wl))[rng.integers(2)]; n = rng.uniform(1.4, max(min(w - .8, 4.5), 1.5)); x, z, y, a = at_(s, sg * (w - .50 - n / 2)); put(x, z, y, a, n, rng.uniform(.8, 2.1), PATCH, young())
+        for s in every(75 / (.15 + bad)): o = rng.choice(off) + rng.choice([-.84, .84]) + rng.normal() * .12; x, z, y, a = at_(s, o); put(x, z, y, a, rng.uniform(.5, .95), rng.uniform(.55, 1.5), PATCH, young())
+        straight = lambda a, b: abs(np.angle(np.exp(1j * (at_(a, 0)[3] - at_(b, 0)[3])))) < .012
+        if rng.random() < .42 * (.4 + bad) and L > 25:
+            s = rng.uniform(6, L - 14); se = young()
             if rng.random() < .5:
-                o = rng.choice(off) + rng.uniform(-1, 1); n = int(min((L - s - 5) / 4, rng.integers(2, 7))); 
-                for k in range(n): x, z, y, a = at_(s + k * 3.9, o); put(x, z, y, a, .75, 4., PATCH, .37)
-            else:
-                k0 = -wl + .8
-                while k0 < wr - .8: w = min(3., wr - .5 - k0); x, z, y, a = at_(s, k0 + w / 2); put(x, z, y, a, w + .02, .8, PATCH, .41); k0 += w
-        for s in every(15 / (.12 + bad)):
-            seam = rng.random() < .6 and len(off) > 1; o = (rng.choice(off) + lw / 2 if seam else rng.uniform(-max(wl - 2, 0), max(wr - 2, .01))); x, z, y, a = at_(s, o); w = rng.uniform(2.6, 4.); put(x, z, y, a + (np.pi / 2 if seam or rng.random() < .3 else 0) + rng.normal() * .05, w, w, rng.choice([SEAL, SEAL2]) if rng.random() < .55 else rng.choice([CRACK, CRACK2]))
+                o = rng.choice(off) + rng.uniform(-.9, .9); w = rng.uniform(.65, 1.15); e_ = min(L - 5, s + rng.uniform(10, 55))
+                while s < e_ - 3:
+                    n = min(18., e_ - s)
+                    if not straight(s, s + n): break
+                    x, z, y, a = at_(s + n / 2, o); put(x, z, y, a, w, n + .02, PATCH, se); s += n
+            else: a0, b0 = (-wl + .5, wr - .5) if rng.random() < .6 else ((-wl + .5, 0) if rng.random() < .5 else (0, wr - .5)); n = b0 - a0; x, z, y, a = at_(s, (a0 + b0) / 2); (put(x, z, y, a, n, rng.uniform(.7, 1.1), PATCH, se) if 1 < n < 19 else None)
+        if bad > .38:
+            for s in every(80 / bad): x, z, y, a = at_(s, rng.choice(off) + rng.choice([-.8, .8])); put(x, z, y, a, rng.uniform(.8, 1.5), rng.uniform(1.6, 3.6), DAMAGE)
+        # cracks open along the paver's seams (3.3 m apart, STRIP in roads.ts) and in the wheel tracks, and right across every dozen metres; in some streets tar was poured into nearly all of them
+        filled = .85 if rng.random() < .30 else .08; pick = lambda: rng.choice([SEAL, SEAL2]) if rng.random() < filled else rng.choice([CRACK, CRACK2]); ks = np.arange(np.ceil((-wl + 1.2) / 3.3), np.floor((wr - 1.2) / 3.3) + 1)
+        for s in every(24 / (.08 + bad)):
+            o = rng.choice(ks) * 3.3 + rng.normal() * .04 if rng.random() < .55 and len(ks) else rng.choice(off) + rng.choice([-1, 1]) * rng.uniform(.6, 1.1); n = rng.uniform(3, 15); s = min(s, max(L - n - 2, 2)); n = min(n, L - s - 1)
+            if n > 2 and straight(s, s + n): x, z, y, a = at_(s, o); put(x, z, y, a, n, .1, pick())
+        for s in every(19 / (.06 + bad)): sg = rng.choice([-1, 1]); w = wr if sg < 0 else wl; o = -sg * (w - .52) if rng.random() < .6 else -sg * rng.uniform(0, max(w - 1, .1)); x, z, y, a = at_(s, o); n = min(rng.uniform(2, 9), w - .52 + (wl if sg < 0 else wr) - .6); put(x, z, y, a - sg * np.pi / 2 + rng.normal() * .06, n, .1, pick())
+        if rng.random() < .16 and L > 40 and len(off) > 1:      # the old line beside the new one, from before the lanes were moved
+            s = rng.uniform(8, L - 26); o = rng.choice(off) + lw / 2 + rng.choice([-1, 1]) * rng.uniform(.32, .6)
+            if straight(s, s + 16): x, z, y, a = at_(s + 8, o); put(x, z, y, a, .11, rng.uniform(9, 16), GHOST)
         for sg, w in ((1, wr), (-1, wl)):
             for s in every(70): x, z, y, a = at_(s, sg * (w - .36)); put(x, z, y, a + np.pi / 2, 1.25, .72, GRATE)
             for s in every(34): x, z, y, a = at_(s, sg * (w + rng.uniform(.8, 1.4))); put(x, z, y, a, .62, .62, rng.choice([BOXLID, SLABLID]))
@@ -102,14 +123,32 @@ def decals():
         if (n_['sig'][l] >= 0 and rng.random() < .55) or rng.random() < .03:
             c, u = lane(max(d[-1] - rng.uniform(4.5, 9), 1)); q = c[[0, 2]] + np.array([-u[1], u[0]]) * rng.normal() * .25; put(q[0], q[1], 0, np.arctan2(u[0], u[1]) + rng.normal() * .03, 2.05, rng.uniform(5, 9), STREAKS, 0.)
         if rng.random() < .16: c, u = lane(rng.random() * d[-1]); q = c[[0, 2]] + np.array([-u[1], u[0]]) * rng.uniform(-.2, w / 2); put(q[0], q[1], 0, rng.random() * 6.28, 1.25, 1.25, SPRAY, 0.)
-    r = np.array(rows, float); y, k, _ = W.at(r[:, 0], r[:, 1], land_h(r[:, 0], r[:, 1]) + r[:, 2]); t = r[:, 6]; side_ = np.isin(t, (BOXLID, SLABLID)); half = np.hypot(r[:, 4], r[:, 5]) / 2
-    ok = np.isfinite(y) & np.where(side_, np.isin(k, (2, 1, 7)), np.isin(k, (0, 8)))
+    # yellow plates with knobs where a crossing meets the pavement, square to the kerb
+    wp, we, wk = n_['wp'].astype(float), n_['we'].astype(int), n_['wk']; rb = STRtree(shapely.get_parts(road)); nk_ = 0; seen_ = []
+    for a, b in we[wk == 1]:
+        A_, B_ = wp[a][[0, 2]], wp[b][[0, 2]]; u = B_ - A_; l_ = np.hypot(*u)
+        if l_ < 4 or max(wp[a][1], wp[b][1]) > 4: continue
+        u = u / l_; mid = Point((A_ + B_) / 2); hit = rb.query(mid, predicate='intersects')
+        if not len(hit): continue
+        poly = rb.geometries[hit[0]]; cut = LineString([A_ - u * 3, B_ + u * 3]).intersection(poly); cut = min(shapely.get_parts(cut), key=lambda g: g.distance(mid)) if not cut.is_empty else None
+        if cut is None or cut.geom_type != 'LineString': continue
+        for q in (cut.coords[0], cut.coords[-1]):
+            q = np.array(q); rings = shapely.get_parts(shapely.get_rings(poly)); ri = rings[np.argmin(shapely.distance(rings, Point(q)))]; t_ = ri.project(Point(q)); c0, c1 = (np.array(ri.interpolate((t_ + v) % ri.length).coords[0]) for v in (-.4, .4)); t = (c1 - c0) / max(np.hypot(*(c1 - c0)), 1e-6); nn = np.array([-t[1], t[0]]); out = q - np.array(mid.coords[0]); nn *= np.sign(nn @ out) or 1
+            if nn @ out / max(np.hypot(*out), 1e-6) < .75: nn = out / np.hypot(*out)
+            v = q + nn * .50
+            if any((v[0] - h[0]) ** 2 + (v[1] - h[1]) ** 2 < 2.2 for h in seen_[-60:]): continue
+            seen_.append(v); nk_ += 1; put(v[0], v[1], 0, np.arctan2(nn[0], nn[1]), 1.22, .61, KNOBS)
+    print('plates', nk_)
+    r = np.array(rows, float); y, k, _ = W.at(r[:, 0], r[:, 1], land_h(r[:, 0], r[:, 1]) + r[:, 2]); t = r[:, 6]; side_ = np.isin(t, (BOXLID, SLABLID, KNOBS)); half = np.hypot(r[:, 4], r[:, 5]) / 2
+    ok = np.isfinite(y) & np.where(side_, np.isin(k, (2, 1, 7, 13)), np.isin(k, (0, 8)))
     ed = STRtree(shapely.linestrings(segs(polys(road)).reshape(-1, 2, 2))); near_ = shapely.distance(ed.geometries[ed.nearest(shapely.points(r[:, :2]))], shapely.points(r[:, :2])); ok &= (t != GRATE) | (near_ < .62)          # (grates belong at a kerb, not where two carriageways meet)
     # nothing may hang over the kerb: every corner has to lie on the same sort of ground
     for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-        c, s = np.cos(r[:, 3]), np.sin(r[:, 3]); dx, dz = a * r[:, 4] / 2, b * r[:, 5] / 2; X, Z = r[:, 0] + c * dx + s * dz, r[:, 1] - s * dx + c * dz; yy, kk, _ = W.at(X, Z, np.nan_to_num(y)); loose = np.isin(t, (SEAL, SEAL2, CRACK, CRACK2, STREAKS)); ok &= loose | (np.isfinite(yy) & (np.abs(yy - y) < .09) & np.where(side_, np.isin(kk, (2, 1, 7)), np.isin(kk, (0, 8))))
-    r[:, 2] = np.nan_to_num(y); r = r[ok]; tk = np.floor(r[:, :2] / T).astype(int); tiles = [tuple(v) for v in json.load(open(OUT + 'map.json'))['tiles']]; key = {v: n for n, v in enumerate(tiles)}; q = np.array([key.get(tuple(v), 9999) for v in tk]); r = r[q < 9999]; q = q[q < 9999]; o = np.argsort(q, kind='stable'); r = r[o]; q = q[o]; st = np.searchsorted(q, np.arange(len(tiles) + 1)).astype('u4')
-    r[:, 3] = np.mod(r[:, 3], 2 * np.pi); bx.write(DST + 'decals.binz', dict(p=r[:, :3].astype('f4'), s=r[:, 3:6].astype('f4'), t=r[:, 6].astype('u1'), seed=(r[:, 7] * 255).astype('u1'), start=st), dict(tiles=tiles), small=dict(p=(1 / 32, 1 / 32, 1 / 16), s=(1 / 64, 1 / 64, 1 / 64))); print('decals', len(r), 'of', len(rows), np.bincount(r[:, 6].astype(int)), os.path.getsize(DST + 'decals.binz') / 1e6)
+        c, s = np.cos(r[:, 3]), np.sin(r[:, 3]); dx, dz = a * r[:, 4] / 2, b * r[:, 5] / 2; X, Z = r[:, 0] + c * dx + s * dz, r[:, 1] - s * dx + c * dz; yy, kk, _ = W.at(X, Z, np.nan_to_num(y)); loose = np.isin(t, (SEAL, SEAL2, CRACK, CRACK2, STREAKS, GHOST, DAMAGE)); ok &= loose | (np.isfinite(yy) & (np.abs(yy - y) < np.where(t == PATCH, .30, .09)) & np.where(side_, np.isin(kk, (2, 1, 7, 13)), np.isin(kk, (0, 8))))
+    fr_ = W.at(r[:, 0] - np.sin(r[:, 3]) * .85, r[:, 1] - np.cos(r[:, 3]) * .85, np.nan_to_num(y))[0]; ok &= (t != KNOBS) | (np.abs(np.nan_to_num(fr_, nan=9) - y) < .075)          # (only where the kerb is let down)
+    # what is drawn first lies lowest: old lines, cracks, then repairs over them, then streaks, covers and signs
+    lay = np.zeros(18, int); lay[[PATCH]] = 1; lay[[STREAKS, SPRAY]] = 2; lay[[COVER, STORM, COVER2, BOXLID, GRATE, SLABLID, BIKE, CHEVRON, KNOBS]] = 3; r[:, 2] = np.nan_to_num(y); r = r[ok]; r = r[np.argsort(lay[r[:, 6].astype(int)], kind='stable')]; tk = np.floor(r[:, :2] / T).astype(int); tiles = [tuple(v) for v in json.load(open(OUT + 'map.json'))['tiles']]; key = {v: n for n, v in enumerate(tiles)}; q = np.array([key.get(tuple(v), 9999) for v in tk]); r = r[q < 9999]; q = q[q < 9999]; o = np.argsort(q, kind='stable'); r = r[o]; q = q[o]; st = np.searchsorted(q, np.arange(len(tiles) + 1)).astype('u4')
+    r[:, 3] = np.mod(r[:, 3], 2 * np.pi); bx.write(DST + 'decals.binz', dict(p=r[:, :3].astype('f4'), s=r[:, 3:6].astype('f4'), t=r[:, 6].astype('u1'), seed=np.minimum(r[:, 7] * 255, 255).astype('u1'), start=st), dict(tiles=tiles), small=dict(p=(1 / 32, 1 / 32, 1 / 16), s=(1 / 64, 1 / 64, 1 / 64))); print('decals', len(r), 'of', len(rows), np.bincount(r[:, 6].astype(int)), os.path.getsize(DST + 'decals.binz') / 1e6)
 def shore():
     b = np.array(json.load(open(OUT + 'water.json'))['beach']); o = np.argsort(b[:, 1]); b = b[o]; zs = np.arange(-3000, 1304, 4.); x = np.interp(zs, b[:, 1], b[:, 0]); from scipy.ndimage import gaussian_filter1d; x = gaussian_filter1d(x, 1.2, mode='nearest'); json.dump(dict(z0=-3000, dz=4, x=[round(float(v), 2) for v in x]), open(DST + 'shore.json', 'w'), separators=(',', ':')); print('shore', len(x), x.min(), x.max(), 'monotone', (np.diff(b[:, 1]) > 0).all())
 def boats():
