@@ -18,3 +18,6 @@ Dec 26, third round: all street furniture of `street2.py`, the planes of `fliers
 Fourth round: the closed skins of hedges (`mat_broad`, `mat_fine`), sprigs, bougainvillea, hibiscus, ixora and croton are painted by `shrubpics.py` from the same ambientCG leaves (LeafSet004, 022, 023, CC0); the philodendron leaf is drawn. Photographs of gardens (Wikimedia Commons) were only looked at.
 
 Dec 26, night: the furniture of `street3.py` (planters, benches, hoops, carts, crates, fences, beach things, ladders, piles) is modelled by our own script from looking at photographs on Wikimedia Commons; no picture or model of others is used in a file.
+
+## The Keys (Dec 27)
+All models, signs and names of `keys1.py`, `signs_keys.py` and `facade/keys_boards.py` are our own; no new downloads. Letters: the Open Font License fonts listed in the credits of the buildings, and fonts of the system. Photographs of Key Largo (Wikimedia Commons and web search) were only looked at, nothing of them is in the game.

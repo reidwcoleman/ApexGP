@@ -284,7 +284,7 @@ def walks(W):
                 nd = b if j == m else (a, b, j); G.add_node(nd, p=p + (q - p) * j / m); G.add_edge(prev, nd, w=wd, k=k); prev = nd
     shore = load('shore'); rnd = np.random.default_rng(3)
     # people walk along the water: a line on the wet sand joined to the paths that reach the beach
-    for l in shapely.get_parts(shapely.line_merge(shore)):
+    for l in shapely.get_parts(shapely.line_merge(shore) if shore.length else shore):
         if l.length < 300: continue
         s = np.arange(0, l.length, 24.); q = shapely.get_coordinates(l.interpolate(s)); q2 = shapely.get_coordinates(l.interpolate(np.minimum(s + 2, l.length))); u = q2 - q; n = np.c_[-u[:, 1], u[:, 0]]; n /= np.maximum(np.hypot(*n.T), 1e-6)[:, None]; sg = -1 if LAND.contains(Point(q[5] - n[5] * 8)) else 1; pv = None
         for i, (a, b) in enumerate(zip(q, n)):

@@ -13,3 +13,11 @@ export const SHOTS: Shot[] = [
   { name: 'the skyline over the bay at dusk', hour: 18.74, arrive: 0, length: 17, focus: [-2250, 1100], at(t) { const k = t / 17, p = mix([-1650, 3.4, 1470], [-1990, 7.5, 1010], k); return { p, to: mix([-3150, 105, 1330], [-3150, 92, 760], k), fov: 44, aside: .1 }; } },
   { name: 'neon on Ocean Drive', hour: 20.6, arrive: 0, length: 17, at(t, c) { const k = t / 17; return { p: from(c, 74 - 36 * k, .4, 3.7 + .3 * k) /* (over the roofs of the cars that go by) */, to: from(c, 20 - 36 * k, -15, 7.2), fov: 50, aside: .06 }; } },
 ];
+/** the house in Key Largo (docs/biscayne/HOUSE.md): its own frame, x along the shore to the north-east, z inland, the bay at -z */ export const HOUSE = { x: -2934.78, y: 1.3, z: 5769.57, yaw: .624 };
+const lot = (x: number, y: number, z: number) => [HOUSE.x + x * Math.cos(HOUSE.yaw) + z * Math.sin(HOUSE.yaw), HOUSE.y + y, HOUSE.z - x * Math.sin(HOUSE.yaw) + z * Math.cos(HOUSE.yaw)];
+/** before the first chapter is over the title stands there */
+export const KEYS: Shot[] = [
+  { name: 'in from the bay, round the house, to the truck', arrive: 11, length: 36, at(t) { const k = ease(t / 11), q = 1 - k, a = .16 * Math.sin((t - 11) * .09), top = lot(-10, 13, -120), mid = lot(13, 25, -4), end = lot(9.7 + 2.5 * a, 1.55 + .3 * Math.sin((t - 11) * .07), 26 - 1.2 * a), p = top.map((v, i) => v * q * q + mid[i] * 2 * q * k + end[i] * k * k); /* over the water, round the house, behind the truck: past it to the bay and the city */ return { p, to: mix(lot(0, 3, 6), lot(4.6, 2.5, 8), Math.min(1, k * 1.1)), fov: 50, aside: .16 * k }; } },
+  { name: 'from the dock to the city at dusk', hour: 18.72, arrive: 0, length: 17, at(t) { const k = t / 17; return { p: mix(lot(-1.2, 2.1, -20), lot(-1.6, 2.6, -31), k), to: mix([-3050, 62, 1500], [-3000, 58, 1500], k), fov: 30, aside: .08 }; } },
+  { name: 'along the long bridge', hour: 17.7, arrive: 0, length: 17, focus: [-2060, 4060], at(t) { const k = t / 17; return { p: mix([-1868, 15, 4312], [-1985, 25, 4188], k), to: mix([-2230, 12, 3760], [-2420, 22, 3300], k), fov: 44, aside: .1 }; } },
+];

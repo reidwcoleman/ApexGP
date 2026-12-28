@@ -2,8 +2,9 @@
  lines.binz   road edges, edges between hard and soft ground, lanes: straight pieces sorted by tile (the loader paints distance maps from them)
  decals.binz  covers, grates, patches, cracks, laid out once for the whole city
  shore.json   where the sea begins at every z of the ocean beach
+ around.webp  the land round the map from a satellite picture
  water.webp   colour of the water from the aerial photograph without boats, wakes and land (rgb), and how deep it is (alpha: 255 = shore, 0 = 80 m out and more)
-Run: tools/biscayne/heavy.sh cpu assets-src/biscayne/venv/bin/python tools/biscayne/ground/maps.py [lines decals shore water]"""
+Run: tools/biscayne/heavy.sh cpu assets-src/biscayne/venv/bin/python tools/biscayne/ground/maps.py [lines decals shore water around boats]"""
 import os, sys
 sys.path[:0] = ['tools/biscayne/geo', 'tools/biscayne']
 from base import *
@@ -163,21 +164,54 @@ def boats():
                     l = u.exterior; n = int(l.length / 24); s = np.arange(n) * l.length / n; c = shapely.get_coordinates(l.interpolate(s)); from scipy.ndimage import gaussian_filter1d; c = gaussian_filter1d(c, 1.2, axis=0, mode='wrap'); near = np.array([len(mt.query(Point(a).buffer(13), predicate='intersects')) for a in c]); wet = shapely.contains_xy(w, *c.T)
                     if n > 30 and wet.all() and (near > 0).mean() < .04: out.append([round(float(v), 1) for a in c for v in a]); print('  round', round(l.length), 'moorings near', int((near > 0).sum()), c[0].round().tolist())
     json.dump(dict(loops=out), open(DST + 'boats.json', 'w'), separators=(',', ':')); print('boats: rounds', len(out), os.path.getsize(DST + 'boats.json') // 1024, 'KB')
-WX, WZ, WS = (-4900, -2850), (5100, 3150), 4.9
+WX, WZ, WS = (-4900, -2850), (5134, 7654), 10034 / 2048          # the square of the world on the picture (sys/water.ts: PX, PZ, PW, PH) and metres to a dot
+SEAM = 4650.          # north of it the photograph of the real Biscayne Bay, south of it that of Key Largo's water, moved
 def water():
-    """land, boats, wakes and shadows of towers go; what is left is spread under them"""
-    from PIL import Image; from scipy import ndimage as nd; import photo, cv2
-    W, H = 2048, 1228; a = np.array(photo.rgb()[::2, ::2]); a = cv2.resize(a, (W * 2, H * 2), interpolation=cv2.INTER_AREA); hh, ww = H * 2, W * 2; m = np.ones((hh, ww), 'u1'); sx, sz = ww / 10000, hh / 6000
-    f = lambda g: [np.round((shapely.get_coordinates(r) - (-4900, -2850)) * (sx, sz)).astype(np.int32) for r in shapely.get_parts(shapely.get_rings(shapely.get_parts(g)))]
-    land = np.zeros((hh, ww), 'u1'); cv2.fillPoly(land, f(LAND), 1); dist = cv2.distanceTransform(1 - land, cv2.DIST_L2, 5) / sx; c = a.astype('f4'); lum = c.mean(2); med = cv2.medianBlur(cv2.resize(a, (ww // 4, hh // 4), interpolation=cv2.INTER_AREA), 9).astype('f4'); med = cv2.resize(med, (ww, hh), interpolation=cv2.INTER_CUBIC); sat = c.max(2) - c.min(2)
-    bad = (land > 0) | (np.abs(c - med).max(2) > 20) | (sat < 26) | (c[..., 0] > c[..., 2] + 14); bad = cv2.dilate(bad.astype('u1'), np.ones((5, 5), 'u1')) > 0; ocean = np.zeros_like(bad)
-    w = (~bad).astype('f4'); c = np.where(bad[..., None], 0, c); out = np.zeros_like(c); have = np.zeros((hh, ww), 'f4')
-    for s in (2, 5, 12, 30, 80, 200):      # holes are filled from their surroundings, near ones first
-        d = cv2.GaussianBlur(w, (0, 0), s); q = cv2.GaussianBlur(c, (0, 0), s) / np.maximum(d, 1e-6)[..., None]; t = np.clip(d * (6 if s < 100 else 1e4), 0, 1) * (1 - have); out += q * t[..., None]; have += t
-    k = cv2.GaussianBlur(w, (0, 0), 1.5)[..., None]; c = c + 0; out = np.where(w[..., None] > 0, c * k + out * (1 - k), out)
-    # the two flights of the photograph differ east of x = 3300 in the south: carried over smoothly
+    """land, boats, wakes and shadows of towers go; what is left is spread under them.  Round the Keys the photograph only says where it is shallow and where seagrass grows: its colours (taken on a dull day) are laid anew, turquoise over sand, olive and dark over the grass"""
+    from PIL import Image; import photo, cv2
+    W, H = 2048, round((WZ[1] - WX[1]) / WS); A, N = photo.rgb(), photo.ndvi(); hh, ww = H * 2, W * 2; sx = ww / (WZ[0] - WX[0]); own = 3650.          # (own: Key Largo's photograph is there from this z on)
+    row = lambda z: int((z - WX[1]) * sx)
+    def shrink(P, z0, z1, w0, ch):
+        """a band of a photograph (0.5 m a dot, from x = -4900, its first line at w0) at the picture's size, in strips"""
+        o = np.zeros((row(z1) - row(z0), ww, ch), 'u1'); wd = int(P.shape[1] / 2 * sx)
+        for j in range(0, len(o), 512): k = min(512, len(o) - j); r0 = max(0, int(((j + row(z0)) / sx + WX[1] - w0) * 2)); r1 = min(r0 + int(k / sx * 2), P.shape[0]); q = cv2.resize(np.array(P[r0:r1:2, ::2]), (wd, k), interpolation=cv2.INTER_AREA).reshape(k, wd, ch); o[j:j + k, :min(ww, wd)] = q[:, :ww]; o[j:j + k, wd:] = q[:, -1:]
+        return o
+    f = lambda g: [np.round((shapely.get_coordinates(r) - WX) * sx).astype(np.int32) for r in shapely.get_parts(shapely.get_rings(shapely.get_parts(g)))]
+    land = np.zeros((hh, ww), 'u1'); cv2.fillPoly(land, f(LAND), 1); dist = cv2.distanceTransform(1 - land, cv2.DIST_L2, 5) / sx
+    def median(a): m = cv2.medianBlur(cv2.resize(a, (a.shape[1] // 4, a.shape[0] // 4), interpolation=cv2.INTER_AREA), 9).astype('f4'); return cv2.resize(m, (a.shape[1], a.shape[0]), interpolation=cv2.INTER_CUBIC)
+    def fill(c, bad, sizes=(2, 5, 12, 30, 80, 200)):
+        """holes are filled from their surroundings, near ones first"""
+        w = (~bad).astype('f4'); c = np.where(bad[..., None], 0, c); o = np.zeros_like(c); have = np.zeros(w.shape, 'f4')
+        for s in sizes: d = cv2.GaussianBlur(w, (0, 0), s); q = cv2.GaussianBlur(c, (0, 0), s).reshape(c.shape) / np.maximum(d, 1e-6)[..., None]; t = np.clip(d * (6 if s < 100 else 1e4), 0, 1) * (1 - have); o += q * t[..., None]; have += t
+        k = cv2.GaussianBlur(w, (0, 0), 1.5)[..., None]; return np.where(w[..., None] > 0, c * k + o * (1 - k), o)
+    grow = lambda b, n: cv2.dilate(b.astype('u1'), np.ones((n, n), 'u1')) > 0
+    # the bay of the city, down to the Keys
+    a = shrink(A, WX[1], SEAM, photo.Z0, 3); c = a.astype('f4'); med = median(a); sat = c.max(2) - c.min(2); old = np.zeros(a.shape[:2], 'u1'); cv2.fillPoly(old, [q for g in (Polygon([(-1990, 3290), (-1720, 3120), (-1500, 2950), (-1480, 2560), (-300, 2300), (1900, 2300), (2150, 3000), (2000, 4000), (1000, 4700), (-900, 4700), (-1990, 3480)]), shapely.box(-3010, 3345, -1950, 3440)) for q in f(g)], 1)          # (on the photograph, not in the world: Virginia Key, the high bridge)
+    bad = grow((land[:len(a)] > 0) | (old > 0) | (np.abs(c - med).max(2) > 20) | (sat < 26) | (c[..., 0] > c[..., 2] + 14), 5); city = fill(c, bad); lu = city.mean(2, keepdims=True); slow = cv2.GaussianBlur(city, (0, 0), 28); lu = lu / np.maximum(slow.mean(2, keepdims=True), 1); city = cv2.GaussianBlur(np.where(lu < .82, slow * .86, np.where(lu > 1.3, slow * 1.25, city)), (0, 0), 2.4)          # (blots left by shadows of ships and bridges)
+    # Key Largo: brightness -> depth and what grows below.  The real key goes on beyond our cut ends: there open water, spread in from the sides
+    top = np.zeros((2000, 20000, 3), 'u1'); tn = np.zeros((2000, 20000), 'u1')
+    for j in (13, 14):
+        for i in range(20):
+            try: q = np.array(Image.open(f'{SRC}dl/naipk_{i}_{j}_rgb.jpg')); n = np.array(Image.open(f'{SRC}dl/naipk_{i}_{j}_nir.jpg')).astype('f4')
+            except FileNotFoundError: continue
+            s_ = np.s_[(j - 13) * 1000:(j - 12) * 1000, i * 1000:(i + 1) * 1000]; top[s_] = q; tn[s_] = np.clip(((n[..., 0] - n[..., 1]) / np.maximum(n[..., 0] + n[..., 1], 1) + 1) * 127.5, 0, 255)
+    k = np.concatenate([shrink(top, own, SEAM, own, 3), shrink(A, SEAM, WZ[1], photo.Z0, 3)]); nd_ = np.concatenate([shrink(tn, own, SEAM, own, 1), shrink(N, SEAM, WZ[1], photo.Z0, 1)])[..., 0]; r0 = row(own); hk = min(len(k), hh - r0); k, nd_ = k[:hk], nd_[:hk]; ld, ds = land[r0:r0 + hk] > 0, dist[r0:r0 + hk]
+    c = k.astype('f4'); lum = c.mean(2); gone = cv2.morphologyEx(((nd_ > 128) | (lum > 135)).astype('u1'), cv2.MORPH_OPEN, np.ones((5, 5), 'u1')); bad = ld | (np.abs(c - median(k)).max(2) > 26) | (c[..., 0] > c[..., 1] - 2) | grow(gone, 15) | (lum < 4); g = fill(lum[..., None], grow(bad, 5), (2, 5, 12, 30, 80, 200))[..., 0]; w = (~ld).astype('f4'); big = cv2.GaussianBlur(g * w, (0, 0), 110) / np.maximum(cv2.GaussianBlur(w, (0, 0), 110), 1e-3); md = np.median(g[~ld])
+    t = np.clip(.40 + (g - big) / 38 + (big - md) / 70, 0, 1); rim = np.clip((22 - ds) / 20, 0, 1) * .8 * (cv2.GaussianBlur((ds < 18).astype('f4'), (0, 0), 9) < .62); t = np.maximum(t, cv2.GaussianBlur(rim, (0, 0), 3))          # (a pale rim along the banks, not in narrow canals: those are dark)
+    canal = np.clip((cv2.GaussianBlur(ld.astype('f4'), (0, 0), 14) - .45) / .2, 0, 1); t = t * (1 - canal) + .14 * canal
+    pal = np.array([(24, 72, 80), (32, 98, 104), (46, 128, 128), (78, 164, 154), (124, 194, 176)], 'f4'); u = t * (len(pal) - 1); i = np.clip(u.astype(int), 0, len(pal) - 2); fr = (u - i)[..., None]; keys_ = pal[i] * (1 - fr) + pal[i + 1] * fr
+    out = np.zeros((hh, ww, 3), 'f4'); out[:len(city)] = city; q = np.clip((np.arange(hk) / sx) / (SEAM - 60 - own), 0, 1); q = (q * q * (3 - 2 * q))[:, None, None]; out[r0:r0 + hk] = out[r0:r0 + hk] * (1 - q) + keys_ * q; out[r0 + hk:] = out[r0 + hk - 1:r0 + hk]
     im = cv2.resize(out, (W, H), interpolation=cv2.INTER_AREA); al = 255 - np.clip(cv2.resize(dist.astype('f4'), (W, H)), 0, 80) / 80 * 255; al = np.maximum(al, 3)          # (where the picture is wholly transparent the packer throws its colours away)
-    slow = cv2.GaussianBlur(im, (0, 0), 14); lu = im.mean(2, keepdims=True) / np.maximum(slow.mean(2, keepdims=True), 1); im = np.where(lu < .82, slow * .86, np.where(lu > 1.3, slow * 1.25, im)); im = cv2.GaussianBlur(im, (0, 0), 1.2)          # blots left by shadows of ships and bridges
-    Image.fromarray(np.dstack([im, al]).clip(0, 255).astype('u1'), 'RGBA').save(DST + 'water.webp', quality=84, method=6, alpha_quality=90, exact=True); Image.fromarray(im.clip(0, 255).astype('u1')).save('assets-src/biscayne/ground/water.jpg'); print('water', os.path.getsize(DST + 'water.webp') / 1e6)
+    Image.fromarray(np.dstack([im, al]).clip(0, 255).astype('u1'), 'RGBA').save(DST + 'water.webp', quality=84, method=6, alpha_quality=90, exact=True); Image.fromarray(im.clip(0, 255).astype('u1')).save('assets-src/biscayne/ground/water.jpg'); print('water', (W, H), os.path.getsize(DST + 'water.webp') / 1e6)
+AROUND = (-16000, -14000, 16000, 19000)
+def around():
+    """the real land round the map (for the flat plane out there): Sentinel-2, 4 January 2025, 25 m a dot -> around.webp: rgb, alpha 255 = land.  Its colours are drawn to those of the city's own photograph"""
+    import io, requests, cv2, photo; from PIL import Image
+    f0 = SRC + 'keys/around.npz'; W, H = 1280, 1320; x0, z0, x1, z1 = AROUND
+    if not os.path.exists(f0):
+        n, w = ll(x0, z0); s, e = ll(x1, z1); U = f'https://planetarycomputer.microsoft.com/api/data/v1/item/crop/{w:.6f},{s:.6f},{e:.6f},{n:.6f}/{W}x{H}'; it = [('collection', 'sentinel-2-l2a'), ('item', 'S2A_MSIL2A_20250104T160511_R054_T17RNJ_20250104T205957')]
+        r = requests.get(U + '.png', it + [('assets', 'visual'), ('asset_bidx', 'visual|1,2,3')], timeout=180); r.raise_for_status(); rgb = np.array(Image.open(io.BytesIO(r.content)).convert('RGB')); r = requests.get(U + '.png', it + [('assets', 'B08'), ('rescale', '0,4000')], timeout=180); r.raise_for_status(); nir = np.array(Image.open(io.BytesIO(r.content)).convert('L')); np.savez_compressed(f0, rgb=rgb, nir=nir)
+    q = np.load(f0); rgb, nir = q['rgb'].astype('f4'), q['nir']; X, Z = np.meshgrid(x0 + (np.arange(W) + .5) * (x1 - x0) / W, z0 + (np.arange(H) + .5) * (z1 - z0) / H); m = nir > 95; m &= ~((X > -4811) & (Z > 2769)); from scipy import ndimage as nd; m = nd.binary_opening(nd.binary_closing(m, iterations=1), iterations=1); ins = m & (X > CITY[0] + 100) & (X < CITY[2] - 100) & (Z > CITY[1] + 100) & (Z < CITY[3] - 100) & (X < 3300)
+    r, c = photo.px(X[ins], Z[ins]); A = photo.rgb(); ref = np.array([A[i:i + 40:4, j:j + 40:4].reshape(-1, 3).mean(0) for i, j in zip(r[::3], c[::3])]); src = rgb[ins][::3]; print('land share', m.mean().round(3), 'tone', src.mean(0).round(), '->', ref.mean(0).round()); out = (rgb - src.mean(0)) * (ref.std(0) / np.maximum(src.std(0), 1)).clip(.6, 1.6) + ref.mean(0); al = cv2.GaussianBlur(m.astype('f4'), (0, 0), .7) * 255; Image.fromarray(np.dstack([out, np.maximum(al, 3)]).clip(0, 255).astype('u1'), 'RGBA').save(DST + 'around.webp', quality=80, method=6, alpha_quality=90, exact=True); print('around', os.path.getsize(DST + 'around.webp') / 1e6)
 if __name__ == '__main__':
-    for n in sys.argv[1:] or ['lines', 'decals', 'shore', 'water', 'boats']: globals()[n]()
+    for n in sys.argv[1:] or ['lines', 'decals', 'shore', 'water', 'around', 'boats']: globals()[n]()

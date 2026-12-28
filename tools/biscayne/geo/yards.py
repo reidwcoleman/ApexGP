@@ -92,6 +92,7 @@ def grounds(road, svc, blds, land):
     from zones import ZONES
     D = load('roads'); E = D['E']; Z = polys(unary_union([ZONES[k] for k in ISLES])); shapely.prepare(Z); shapely.prepare(road); rnd = np.random.default_rng(31)
     V = [p for p in parts(blds) if p.area > 120 and Z.contains(p.centroid)]; vt = STRtree(V); allb = STRtree(parts(blds)); st = [(i, LineString(e['p'][:, :2])) for i, e in enumerate(E) if e['cls'] in (3, 4) and e['e'].max() < .05 and not e['inner'] and Z.contains(Point(at(e['p'][:, :2], [cum(e['p'])[-1] / 2])[0]))]; sl = STRtree([l for _, l in st]); redge = shapely.get_parts(shapely.get_rings(shapely.get_parts(polys(road.intersection(Z.buffer(30)))))); rt = STRtree(redge)
+    if not len(redge) or not st: return Polygon(), [], [], [], [], [], []          # (only the south is built)
     pools0 = polys(unary_union([a for a in areas(lambda t: t.get('leisure') == 'swimming_pool') if Z.contains(a.centroid)] + areas(lambda t: t.get('leisure') == 'pitch'))); has = svc.intersection(Z.buffer(10)); drives = []; hasn = 0
     for k, v in enumerate(V):
         c = np.array(v.centroid.coords[0]); r = redge[rt.nearest(v)]; ln = shapely.shortest_line(v, r); a, b = np.array(ln.coords); d = ln.length

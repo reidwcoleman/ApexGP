@@ -28,7 +28,9 @@ def gather():
     near_sea = shoreline().buffer(140); shapely.prepare(near_sea); on_sand = lambda w: w['t'].get('surface') in ('sand', 'dirt', 'ground', 'unpaved', 'grass') or w['t']['highway'] == 'path' and w['t'].get('surface') is None and near_sea.contains(Point(w['p'][len(w['p']) // 2]))          # (trodden tracks are no pavement)
     plaza = [area(w) for w in F if w['t']['highway'] == 'pedestrian' and area(w) is not None] + [LineString(w['p']).buffer(7) for w in F if w['t']['highway'] == 'pedestrian' and area(w) is None]
     prom = [LineString(w['p']).buffer(2.4) for w in F if ('walk' in w['t'].get('name', '').lower() or w['t'].get('name', '') == 'Lummus Park Promenade') and w['t'].get('footway') != 'sidewalk']
-    V = photo.ndvi(); v = np.array(V[::2, ::2]).astype('f4'); v = nd.uniform_filter(v, 3); veg = nd.median_filter((v > 142).astype('u1'), 5); veg = nd.binary_opening(veg, iterations=1)
+    V = photo.ndvi(); H_ = V.shape[0] // 2; veg = np.zeros((H_, V.shape[1] // 2), bool); a0 = max(0, int(B[1] - photo.Z0) - 40)
+    for r in range(a0, H_, 1500):          # (in strips: the whole picture at once takes a gigabyte)
+        a, b = max(r - 12, 0), min(r + 1512, H_); v = nd.uniform_filter(np.array(V[a * 2:b * 2:2, ::2]).astype('f4'), 3); veg[r:min(r + 1500, H_)] = nd.binary_opening(nd.median_filter((v > 142).astype('u1'), 5), iterations=1)[r - a:r - a + 1500]
     return dict(isles=[ZONES[k] for k in ISLES], front=[ZONES['ocean_drive']], road=[road], svc=[svc], lots=[lots], med=[med], land=[land], solids=[solids], blds=[R['blds']], pools=pools, court=[a for a in areas(lambda t: t.get('leisure') == 'pitch' and t.get('sport') in ('tennis', 'basketball', 'pickleball', 'volleyball', 'handball') and t.get('surface') not in ('sand', 'grass'))], walk=[LineString(w['p']).buffer(1.5, quad_segs=3) for w in F if w['t'].get('footway') in sub], other=[LineString(w['p']).buffer(1.25, quad_segs=3) for w in F if w['t'].get('footway') not in sub and w['t']['highway'] != 'pedestrian' and not on_sand(w)], paver=prom + plaza,
         sand=areas(lambda t: t.get('natural') in ('beach', 'sand') and t.get('golf') is None), grass=areas(lambda t: t.get('landuse') == 'grass' or t.get('leisure') in ('garden',) or t.get('natural') in ('scrub', 'wood', 'heath')), park=areas(lambda t: t.get('leisure') in ('park', 'playground', 'dog_park') or t.get('landuse') == 'recreation_ground'),
         dirt=areas(lambda t: t.get('landuse') in ('construction', 'brownfield')), ballast=[LineString(w['p']).buffer(2.3, cap_style='flat') for w in ways if w['t'].get('railway') == 'rail' and not w['t'].get('bridge') and num0(w['t'].get('layer')) == 0 and len(w['p']) > 1]), veg
@@ -50,7 +52,10 @@ def square(k):
             if live.intersects(p): o.append(p if p.area > 24 else None)
             elif p.area > 90: o.append(polys(p.simplify(3)))
         return polys(unary_union([p for p in o if p is not None]))
-    lab('kerb', polys(road.buffer(.16, quad_segs=3, join_style='mitre').difference(road)), .01, 0); lab('median', I['med'], 1, .02); lab('pool', I['pools'].difference(I['blds'].buffer(.3))); lab('court', I['court'])
+    keys = k[1] * CH >= 4096; lot = KEY['lot'].buffer(1.5)
+    if keys: lab('sand', lot.intersection(road.buffer(200)) if not road.is_empty else lot, .5, 0); lab('dirt', road.buffer(1.7, quad_segs=2), .2, 0)          # (no kerbs: a strip of crushed coral beside the asphalt; the lot of the house is sand)
+    else: lab('kerb', polys(road.buffer(.16, quad_segs=3, join_style='mitre').difference(road)), .01, 0)
+    lab('median', I['med'], 1, .02); lab('pool', I['pools'].difference(I['blds'].buffer(.3))); lab('court', I['court'])
     # city pavements: from the kerb to the mapped pavement and 1.5 m beyond, to the house fronts in the dense quarters
     sw = I['walk']; near = polys(road.union(solids).buffer(5.2, quad_segs=3)); band = unary_union([road.buffer(4.2, quad_segs=3).intersection(DENSE), sw.intersection(near)]); fronts = I['blds'].buffer(2.6, join_style='mitre').intersection(road.buffer(9, quad_segs=3)).intersection(DENSE)
     lab('sidewalk', polys(unary_union([band, sw, fronts.difference(I['isles'])])).buffer(.5, join_style='mitre').buffer(-.5, join_style='mitre').simplify(.2), 1.5); lab('paver', I['paver'].simplify(.05)); lab('path', I['other'].simplify(.06))
@@ -59,7 +64,7 @@ def square(k):
     # what is left between the pavement along the kerb and the pavement along the house fronts is pavement too, not a strip of something else in its middle
     bare = polys(rest.difference(I['blds'].buffer(.05, join_style='mitre'))); slit = polys(bare.difference(polys(bare.buffer(-2.7, join_style='mitre').buffer(2.8, join_style='mitre')))).intersection(road.buffer(11, quad_segs=3)).intersection(DENSE); lab('sidewalk', slit, .3, 0)
     # the villas stand on paved terraces in lawns, the hotels of Ocean Drive on paved forecourts: no bare concrete there
-    lab('paver', unary_union([I['isles'].intersection(unary_union([I['blds'].buffer(2.6, join_style='mitre'), I['pools'].buffer(1.7, join_style='mitre')])), I['front']]), 1.5); lab('grass', I['isles'], 1.5, .05); out.append(('concrete', rest)); return out
+    lab('paver', unary_union([I['isles'].intersection(unary_union([I['blds'].buffer(2.6, join_style='mitre'), I['pools'].buffer(1.7, join_style='mitre')])), I['front']]), 1.5); lab('grass', I['isles'], 1.5, .05); out.append(('dirt' if keys else 'concrete', rest)); return out
 def main():
     global SRCS, VEG
     import multiprocessing as mp
@@ -69,7 +74,7 @@ def main():
     with mp.get_context('fork').Pool(4) as p:
         for l in p.imap_unordered(square, ks):
             for n, g in l: res.setdefault(n, []).extend(parts(g))
-    out = [(n, shapely.multipolygons(res[n])) for n in ('kerb', 'median', 'pool', 'court', 'sidewalk', 'paver', 'path', 'sand', 'ballast', 'grass', 'dirt', 'concrete')]; print({n: round(g.area / 1e6, 3) for n, g in out}); save('plan', out)
+    out = [(n, shapely.multipolygons(res[n]) if n in res else MultiPolygon()) for n in ('kerb', 'median', 'pool', 'court', 'sidewalk', 'paver', 'path', 'sand', 'ballast', 'grass', 'dirt', 'concrete')]; print({n: round(g.area / 1e6, 3) for n, g in out}); save('plan', out)
 def quarter(p):
     """big polygons in handy pieces"""
     if shapely.get_num_coordinates(p) < 2500: return [p]

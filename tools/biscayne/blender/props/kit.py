@@ -54,7 +54,7 @@ class Mesh:
             for x in (-1, 1):
                 for y in (-1, 1):
                     for z in (-1, 1): o = {0: x, 1: y, 2: z}; tri(g(0, x, o), g(1, y, o), g(2, z, o))
-        P = np.array(P) + np.asarray(c, float); T = np.array(T) + ((np.asarray(c)[[0, 1]]) * .37); s.raw(P, N, T * (uv or 1), F)
+        P = np.array(P) + np.asarray(c, float); T = np.array(T) + ((np.asarray(c)[[0, 1]]) * .37); T = T[:, ::-1] if s.lay == 4 and size[1] > max(size[0], size[2]) else T; s.raw(P, N, T * (uv or 1), F)
     def lathe(s, prof, seg=16, at=(0, 0, 0), R=None, crease=32, uv=1, squash=(1, 1), a0=0, a1=360, w=None):
         """turn a profile [(radius, y), ...] (bottom to top, outside) round y"""
         if s.lod == 1: seg = max(5, int(seg * .55))
@@ -73,7 +73,7 @@ class Mesh:
                 if pr[i, 0] > 1e-6: F.append(np.stack([a + 1, b, b + 1], 1))
         P, N = np.concatenate(P), np.concatenate(N)
         if R is not None: P, N = P @ R.T, N @ R.T
-        s.raw(P + np.asarray(at, float), N, np.concatenate(T), np.concatenate(F), w=w)
+        T = np.concatenate(T); s.raw(P + np.asarray(at, float), N, T[:, ::-1] if s.lay == 4 else T, np.concatenate(F), w=w)   # (wood: its grain runs along the post)
     def tube(s, path, r, sides=8, caps=True, uv=1, w=None, close=False, up=None):
         """a round bar along points; r a number or one per point"""
         if s.lod == 1: sides = max(4, int(sides * .6))
@@ -84,7 +84,7 @@ class Mesh:
             if i: k = np.arange(sides); a, b = (i - 1) * (sides + 1) + k, i * (sides + 1) + k; F += [np.stack([a, a + 1, b], 1), np.stack([a + 1, b + 1, b], 1)]
         if close: k = np.arange(sides); a, b = (n - 1) * (sides + 1) + k, k; F += [np.stack([a, a + 1, b], 1), np.stack([a + 1, b + 1, b], 1)]
         if w is not None and np.ndim(w) == 2: w = np.repeat(w, sides + 1, 0)
-        s.raw(np.concatenate(P), np.concatenate(N), np.concatenate(T), np.concatenate(F), w=w)
+        T = np.concatenate(T); s.raw(np.concatenate(P), np.concatenate(N), T[:, ::-1] if s.lay == 4 else T, np.concatenate(F), w=w)
         if caps and not close and s.lod < 2:
             for i, sg in ((0, -1), (n - 1, 1)):
                 ring = P[i][:-1]; m = len(ring); c = np.vstack([ring, Q[i]]); k = np.arange(m); f = np.stack([k, (k + 1) % m, np.full(m, m)], 1); s.raw(c, np.repeat([T_[i] * sg], m + 1, 0), (c - Q[i])[:, :2], f if sg > 0 else f[:, ::-1], w=None if w is None or np.ndim(w) == 2 else w)

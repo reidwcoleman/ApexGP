@@ -22,4 +22,10 @@ export function tyreSide(): THREE.Texture {
   t('305/30 ZR20', 1090, 62, 44, '800', 'Arial'); t('TREADWEAR 240  TRACTION AA', 1400, 48, 16, '600', 'Arial', '#a0a0a0'); t('TEMPERATURE A  TUBELESS RADIAL', 1400, 72, 16, '600', 'Arial', '#a0a0a0'); t('OUTSIDE', 1770, 60, 24, '800', 'Arial', '#b8b8b8');
   side = new THREE.CanvasTexture(c); side.wrapS = THREE.RepeatWrapping; side.colorSpace = THREE.NoColorSpace; side.anisotropy = 8; side.generateMipmaps = true; side.minFilter = THREE.LinearMipmapLinearFilter; side.name = 'cars.tyre'; return side;
 }
+let old: THREE.Texture | undefined; /** the side of a cross-ply tyre of 1970 */
+export function tyreOld(): THREE.Texture {
+  if (old) return old; const W = 2048, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!; g.fillStyle = '#404040'; g.fillRect(0, 0, W, H); g.fillStyle = '#626262'; for (const y of [8, 12, 16, 96, 101, 106]) g.fillRect(0, y, W, 2); g.fillStyle = '#4d4d4d'; for (let x = 0; x < W; x += 12) g.fillRect(x, 111, 6, 14); const t = (s: string, x: number, y: number, px: number, col = '#cfcfcf') => { g.fillStyle = col; g.font = `700 ${px}px Arial`; g.textBaseline = 'middle'; g.fillText(s, x, y); };
+  for (const x of [0, 1024]) { t('G78-15LT', x + 60, 60, 44); t('LOAD RANGE C', x + 350, 48, 20, '#a8a8a8'); t('6 PLY RATING  TUBELESS', x + 350, 74, 15, '#989898'); t('HIGHWAY RIB', x + 660, 60, 32, '#b4b4b4'); }
+  old = new THREE.CanvasTexture(c); old.wrapS = THREE.RepeatWrapping; old.colorSpace = THREE.NoColorSpace; old.anisotropy = 8; old.generateMipmaps = true; old.minFilter = THREE.LinearMipmapLinearFilter; old.name = 'cars.tyre.old'; return old;
+}
 export function mulberry(a: number) { return () => { a |= 0; a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }

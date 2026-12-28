@@ -8,7 +8,7 @@ from scipy import ndimage as nd
 from shapely.geometry import box, Polygon
 from shapely.ops import unary_union
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..')); sys.path.insert(0, os.path.join(ROOT, 'tools/biscayne')); import bx
-GEO, C = os.path.join(ROOT, 'public/biscayne/geo'), 4
+GEO, C = os.environ.get('GEO_OUT', os.path.join(ROOT, 'public/biscayne/geo')).rstrip('/'), 4
 tiles = [(int(m[1]), int(m[2]), f) for f in glob.glob(GEO + '/g_*.binz') if (m := re.search(r'g_(-?\d+)_(-?\d+)\.binz', f))]
 x0, z0 = min(t[0] for t in tiles) * 256, min(t[1] for t in tiles) * 256; W, H = (max(t[0] for t in tiles) + 1) * 256 - x0, (max(t[1] for t in tiles) + 1) * 256 - z0
 im = Image.new('L', (W // C, H // C), 0); d = ImageDraw.Draw(im)

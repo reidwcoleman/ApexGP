@@ -64,7 +64,7 @@ def build():
                     E.append(dict(p=q, n=list(n[i0:i + 1]), f=f, b=b, c=c, one=one, cls=cls, hw=t['highway'], name=t.get('name') or t.get('ref') or '', bridge=t.get('bridge') not in (None, 'no'), layer=int(num(t.get('layer'), 1 if t.get('bridge') not in (None, 'no') else 0)), t=t, way=w['id']))
             i0 = i
     # join the pieces of one road that OSM splits for tags we do not use
-    key = lambda e: (e['f'], e['b'], e['c'], e['one'], e['cls'], e['name'], e['bridge'], e['layer'], e['t'].get('turn:lanes'), e['t'].get('turn:lanes:forward'), e['t'].get('turn:lanes:backward'), e['t'].get('junction'), e['t'].get('placement'), e['t'].get('cycleway:right'))
+    key = lambda e: (e['f'], e['b'], e['c'], e['one'], e['cls'], e['name'], e['bridge'], e['layer'], e['t'].get('turn:lanes'), e['t'].get('turn:lanes:forward'), e['t'].get('turn:lanes:backward'), e['t'].get('junction'), e['t'].get('placement'), e['t'].get('cycleway:right'), e['t'].get('piece'))
     inc = {}
     for i, e in enumerate(E): inc.setdefault(e['n'][0], []).append(i); inc.setdefault(e['n'][-1], []).append(i)
     for k in list(inc):
@@ -108,7 +108,7 @@ def widths(E):
             med[i, sg] = (np.nanmedian(s) if np.isfinite(s).mean() > .3 else np.nan, np.nanpercentile(dB[k], 15) if np.isfinite(dB[k]).any() else 99, np.nanmedian(r) if np.isfinite(r).mean() > .5 else np.nan)
             if np.isfinite(med[i, sg][0]): byname.setdefault((e['name'], e['one'], e['f'] + e['b'] + e['c'], sg if e['one'] else 0), []).append((med[i, sg][0], e['L']))
     for i, e in enumerate(E):
-        t = e['t']; cls = e['cls']; LW = 3.6 if cls <= 1 else 3.05 if cls == 4 else 2.9 if cls == 5 else 3.3; n = e['f'] + e['b'] + e['c']
+        t = e['t']; cls = e['cls']; LW = num(t.get('lw')) if t.get('lw') else 3.6 if cls <= 1 else 3.05 if cls == 4 else 2.9 if cls == 5 else 3.3; n = e['f'] + e['b'] + e['c']
         if e['cls'] == 2 and e['hw'].startswith('trunk'): LW = 3.5
         if cls == 5 and not e['one']: LW = 2.7
         half = n * LW / 2; shift = 0.; m = re.match(r'(right_of|left_of|middle_of):(\d+)', t.get('placement', ''))
@@ -131,6 +131,8 @@ def widths(E):
             if np.isfinite(sw) and cls >= 2 and .3 < room - w < 1.3: w = room - .25          # a little more width where the kerb is known to be further out
             e['pr' if sg == 1 else 'pl'] = park; e['br' if sg == 1 else 'bl'] = bike; kerb[sg] = max(lanes + (.1 if cls == 5 else .2), min(w, max(room + .9, lanes + .2)))
             if kerb[sg] < lanes + extra + bike + park - .8: e['pr' if sg == 1 else 'pl'] = 0
+        if 'keys' in t:          # no kerbs, no parking bays: a paved shoulder on the highway, elsewhere the asphalt just ends
+            ex = {2: 1.7, 3: .35}.get(cls, .15); lf = 1.1 if e['bridge'] else .5; kerb = {1: half + shift + (2.4 if e['bridge'] else ex), -1: half - shift + (lf if e['one'] else ex)}; e['pr'] = e['pl'] = e['br'] = e['bl'] = 0
         if e['name'] == 'Ocean Drive' and e['one'] and n == 1 and at(e['p'], [e['L'] / 2])[0][1] < 300:
             # one lane south beside the terraces, then the green two-way cycle track, then parked cars on the park side
             e['off'] = [1.95]; kerb = {1: max(kerb[1] - .1, 3.9), -1: 4.95}; e['pr'] = 0; e['pl'] = 2.2; e['br'] = 0; e['bl'] = 2.4; e['green'] = 1
@@ -175,7 +177,8 @@ def clusters(E):
     return C, P
 
 # ---- heights
-WATER_CLEAR = [('MacArthur', 11.5), ('Port Boulevard', 11.), ('I 395', 6.), ('Venetian', 2.2), ('Brickell Key', 3.5), ('Brickell Avenue', 6.5), ('Miami Avenue', 5.5), ('Flagler', 5.5), ('Southwest', 5.5), ('Northwest', 5.5), ('I 95', 15.), ('', 1.6)]
+CENTRE = LineString(KEY['centre']); CHANNEL = 1010.          # metres along it
+WATER_CLEAR = [('MacArthur', 11.5), ('Port Boulevard', 11.), ('I 395', 6.), ('Venetian', 2.2), ('Brickell Key', 3.5), ('Brickell Avenue', 6.5), ('Miami Avenue', 5.5), ('Flagler', 5.5), ('Southwest', 5.5), ('Northwest', 5.5), ('I 95', 15.), ('Overseas', 4.4), ('Rickenbacker', 2.6), ('', 1.6)]
 def heights(E):
     """Height above the land by a linear program: stay low, keep clearances, slopes and bends within limits. Unknowns every ~12 m along every road that can leave the ground."""
     from scipy.optimize import linprog; from scipy.sparse import coo_matrix
@@ -217,10 +220,11 @@ def heights(E):
             q = var(60.); k = ds * ds / 700.; le([(a, 1), (b, -2), (c, 1), (q, -1)], k); le([(a, -1), (b, 2), (c, -1), (q, -1)], k)
         if e['bridge']:                    # over water: room for boats
             want = next(v for n, v in WATER_CLEAR if n in e['name']); far = shapely.distance(COAST, shapely.points(p)) if want > 7 else None
+            low = 'keys' in e['t']; clear_ = lambda k: 4.4 + 10.6 * np.exp(-((CENTRE.project(Point(p[k])) - CHANNEL) / 190) ** 2)          # (our long bridge: low over the shallows, 15 m over the one channel for boats)
             c = s; mid = [k for k in range(len(ids)) if not onland[k]]
             for k in mid:
                 # full clearance only away from the banks, where the slope allows it
-                q = var(4.); le([(ids[k], -1), (q, -1)], -(want if far is None else min(want, 1.8 + .042 * far[k])))
+                q = var(4.); le([(ids[k], -1), (q, -1)], -(clear_(k) if low else want if far is None else min(want, 1.8 + .042 * far[k])))
             if not mid and e['L'] > 60 and e['cls'] <= 1:
                 for k in range(1, len(ids) - 1): q = var(3.); le([(ids[k], -1), (q, -1)], -6.7)
     # junctions are flat: the first dozen metres of every street that meets another

@@ -5,10 +5,10 @@ from shapely import Polygon, LineString, MultiPolygon, Point, STRtree
 from shapely.ops import polygonize, unary_union
 sys.path[:0] = [os.path.dirname(__file__), os.path.dirname(os.path.dirname(__file__))]
 import bx
-from proj import KX, KZ, LAT0, LON0, xz, ll
+from proj import KX, KZ, LAT0, LON0, xz, ll, B, CITY
 SRC, OUT, WORK = 'assets-src/biscayne/geo/', os.environ.get('GEO_OUT', 'public/biscayne/geo/'), os.environ.get('GEO_WORK', 'assets-src/biscayne/geo/work/')          # (both can point to a copy: build there, then move everything over at once)
 os.makedirs(WORK, exist_ok=True); os.makedirs(OUT, exist_ok=True)
-B = (*xz(25.802, -80.208), *xz(25.752, -80.115))   # x0, z0 (north west), x1, z1 (south east)
+if os.environ.get('GEO_NORTH'): B = (B[0], float(os.environ['GEO_NORTH']), *B[2:])          # (only the south, to try things out: GEO_NORTH=2304, a tile border)
 BOX = shapely.box(*B); T = 256
 Q = 128.                                          # plan coordinates are kept on a 1/128 m grid
 
@@ -23,7 +23,7 @@ def geo(g): return np.array([((p['lon'] - LON0) * KX, -(p['lat'] - LAT0) * KZ) f
 def _osm():
     """ways: {id, t (tags), p (Nx2), n (node ids)}; nodes: {t, p}; rels: {t, poly}"""
     ways, nodes, rels = [], [], []
-    for e in json.load(open(SRC + 'osm.json'))['elements']:
+    for e in json.load(open(SRC + 'osm_all.json'))['elements']:
         t = e.get('tags', {})
         if e['type'] == 'node': nodes.append(dict(id=e['id'], t=t, p=np.array(xz(e['lat'], e['lon']))))
         elif e['type'] == 'way': ways.append(dict(id=e['id'], t=t, p=geo(e['geometry']), n=e.get('nodes', [])))
@@ -46,11 +46,11 @@ def polys(g):
     return unary_union([p for p in getattr(g, 'geoms', []) if p.geom_type in ('Polygon', 'MultiPolygon')])
 def parts(g): return [p for p in (g.geoms if hasattr(g, 'geoms') else [g]) if p.geom_type == 'Polygon' and not p.is_empty]
 
-def _land():
+KEY = load('keys')          # keys.py: cut, canals, mangroves, the lot of the house, the bridge
+def _coast(box, W):
     """OSM coastlines keep the land on their left: cut the box along them and ask each face which side it is on"""
-    L = [w for w in ways if w['t'].get('natural') == 'coastline']; big = BOX.buffer(100, join_style="mitre")
-    lines = unary_union([LineString(w['p']) for w in L] + [big.exterior]); left = []
-    for w in L:
+    lines = unary_union([LineString(w['p']) for w in W] + [box.exterior]); left = []
+    for w in W:
         p = w['p']; d = np.diff(p, axis=0); n = np.hypot(*d.T); ok = n > .5; m = (p[:-1] + p[1:])[ok] / 2; d = d[ok] / n[ok, None]
         left.append(np.c_[m + np.c_[d[:, 1], -d[:, 0]] * .2, np.ones(len(m))]); left.append(np.c_[m - np.c_[d[:, 1], -d[:, 0]] * .2, -np.ones(len(m))])
     V = np.concatenate(left); land = []
@@ -58,7 +58,15 @@ def _land():
         shapely.prepare(f); i = shapely.contains_xy(f, V[:, 0], V[:, 1]); s = V[i, 2].sum()
         if s > 0: land.append(f)
         elif s == 0: print('coast: face without a side', f.area, f.representative_point())
-    land = unary_union(land)
+    return unary_union(land)
+def _land():
+    """three pieces: the city as it always was, the mainland south of it to where US-1 begins, the Keys"""
+    from keys import wild, LOT, M_, U_, W_
+    L = [w for w in ways if w['t'].get('natural') == 'coastline']; key, real = [w for w in L if 'keys' in w['t']], [w for w in L if 'keys' not in w['t']]; x0, z0, x1, z1 = CITY; city = _coast(shapely.box(x0 - 100, z0 - 100, x1 + 100, z1 + 100), real)
+    south = _coast(shapely.box(x0 - 100, 2650, -2650, 3900), real); flats = wild(np.array([(-400, 2000), (2400, 2000), (2400, 2560), (1500, 2705), (1050, 2742), (700, 2726), (420, 2690), (150, 2640), (-400, 2600)], float), 13., 10., 8)          # (Virginia Key ends in a shore of its own, before the works on it)
+    seam = shapely.box(x0 - 100, 2650, -2650, 3900); isle = shapely.box(-2650, 2350, x1 + 100, 3000); city = unary_union([city.difference(seam).difference(isle), city.intersection(isle).intersection(flats)]); keys = _coast(shapely.box(-4100, 4300, -900, 7700), key).intersection(KEY['cut'])
+    keys = unary_union([keys, KEY['tip'], KEY['mang'], LOT.buffer(14).intersection(Polygon([M_ - U_ * 40, M_ + U_ * 40, M_ + U_ * 40 + W_ * 60, M_ - U_ * 40 + W_ * 60]))]); front = Polygon([M_ - U_ * 13, M_ + U_ * 13, M_ + U_ * 13 - W_ * 30, M_ - U_ * 13 - W_ * 30]); keys = keys.difference(KEY['canals']).difference(front); keys = unary_union([p.simplify(.25) for p in parts(polys(keys)) if p.area > 90])
+    land = unary_union([city, south, keys])
     inner = unary_union([a for a in areas(lambda t: t.get('natural') == 'water' and t.get('water') not in ('pool', 'fountain')) if a.area > 60])
     return shapely.make_valid(land.difference(inner)), inner
 LAND, INNER = cached('land', _land)
@@ -72,11 +80,14 @@ class Land:
     def __init__(s):
         def make():
             from PIL import Image; from scipy import ndimage as nd
-            Image.MAX_IMAGE_PIXELS = None; a = np.array(Image.open(SRC + 'dl/dem.tif')).astype(float); w, h = int((B[2] - B[0]) / s.S) + 1, int((B[3] - B[1]) / s.S) + 1
-            zz, xx = np.mgrid[0:h, 0:w] * s.S; X, Z = xx + B[0], zz + B[1]; r = np.clip((zz / (B[3] - B[1]) * 1390).astype(int), 0, 1389); c = np.clip((xx / (B[2] - B[0]) * 2330).astype(int), 0, 2329); v = a[r, c]
+            Image.MAX_IMAGE_PIXELS = None; from proj import BOX as LL; from keys import LOT, LOT_Y, Z_KEY; w, h = int((B[2] - B[0]) / s.S) + 1, int((B[3] - B[1]) / s.S) + 1
+            zz, xx = np.mgrid[0:h, 0:w] * s.S; X, Z = xx + B[0], zz + B[1]; v = np.full(X.shape, np.nan)
+            def lay(a, la0, lo0, la1, lo1, la, lo, m):          # one elevation model: a picture over a box of latitude and longitude
+                r, c = ((la1 - la) / (la1 - la0) * a.shape[0]).astype(int), ((lo - lo0) / (lo1 - lo0) * a.shape[1]).astype(int); k = m & (r >= 0) & (r < a.shape[0]) & (c >= 0) & (c < a.shape[1]); v[k] = a[r[k], c[k]]
+            la, lo = ll(X, Z); im = lambda f: np.array(Image.open(f)).astype(float); lay(im(SRC + 'dl/dem.tif'), *LL, la, lo, Z < CITY[3]); lay(im(SRC + 'keys/dem_south.tif'), 25.735, -80.215, 25.7535, -80.180, la, lo, (Z >= CITY[3]) & (Z < Z_KEY)); lay(np.load(SRC + 'keys/dem_key.npy'), 25.070, -80.470, 25.112, -80.420, 25.135 - (Z - 1050) / 110763, -80.475 + (X + 5950) / 100807.12, Z >= Z_KEY)
             shapely.prepare(LAND); inside = shapely.contains_xy(LAND, X.ravel(), Z.ravel()).reshape(X.shape); good = inside & np.isfinite(v) & (v > .5) & (v < 5.2); v = np.where(good, np.clip(np.nan_to_num(v), 1.1, 3.6), 0)
             num = nd.gaussian_filter(v, 9); den = nd.gaussian_filter(good.astype(float), 9); far = nd.gaussian_filter(v, 60) / np.maximum(nd.gaussian_filter(good.astype(float), 60), 1e-9); far = np.where(nd.gaussian_filter(good.astype(float), 60) > 1e-6, far, 1.7)
-            k = np.clip(den * 4, 0, 1); L = np.where(den > 1e-6, num / np.maximum(den, 1e-9), 0) * k + far * (1 - k); return np.clip(nd.gaussian_filter(L, 15), 1.25, 3.4).astype('f4')
+            k = np.clip(den * 4, 0, 1); L = np.where(den > 1e-6, num / np.maximum(den, 1e-9), 0) * k + far * (1 - k); L = np.clip(nd.gaussian_filter(L, 15), 1.25, 3.4); g = shapely.points(X.ravel(), Z.ravel()); k = np.flatnonzero(shapely.dwithin(LOT, g, 26)); t = np.clip((shapely.distance(LOT, g[k]) - 8) / 18, 0, 1); q = L.ravel(); q[k] = LOT_Y + (q[k] - LOT_Y) * t * t * (3 - 2 * t); return q.reshape(X.shape).astype('f4')          # (the lot of the house lies flat)
         s.a = cached('landheight', make)
     def __call__(s, x, z):
         from scipy.ndimage import map_coordinates
@@ -84,6 +95,11 @@ class Land:
 land_h = Land()
 
 # ---- lines
+def key_(z): return np.asarray(z) > 4300          # is this place in the Keys?
+def kerb(z): return .15 - .17 * np.clip((np.asarray(z, float) - 3950) / 400, 0, 1)          # how far a street lies below the ground beside it: 0.15 m in the city, 2 cm above it in the Keys (no kerbs there); changes out on the bridge
+def soft_shore():
+    """natural banks of the Keys (mangrove, sand, rubble): the open bay and the ocean, but no canals and basins"""
+    k = LAND.intersection(shapely.box(-4100, 4300, -900, 7424)); wide = polys(shapely.box(-4100, 4300, -900, 7700).difference(k).buffer(-26, quad_segs=3).buffer(27.5, quad_segs=3)); wide = unary_union([p for p in parts(wide) if p.area > 60000]); return k.boundary.intersection(wide)
 def cum(p): return np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
 def dedup(p, e=1e-6): k = np.r_[True, np.hypot(*np.diff(p[:, :2], axis=0).T) > e]; return p[k]
 def at(p, s, c=None):

@@ -1,0 +1,21 @@
+"""Step 2c: garments made of others. Open_Male_01 = the short-sleeved shirt worn open over a tank top.   python open.py   (after build.py)"""
+from build import *
+sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+def piece(n): a, m = bx.read(f'{PC}/{n}_top.binz'); return {k: v.reshape(len(a['cut']), -1) if k != 'idx' else v.reshape(-1, 3) for k, v in a.items()}, m
+COL = ('pos', 'nrm', 'tan', 'uv', 'si', 'sw', 'cut', 'ao', 'tex')
+def cols(a): W = np.zeros((len(a['pos']), 55)); np.add.at(W, (np.arange(len(W))[:, None], a['si']), a['sw']); return np.c_[a['pos'], a['nrm'], a['tan'], a['uv'], W, a['cut'], a['ao'], a['tex']].astype(float)
+def shirt():
+    a, m = piece('Male_Adult_11'); V = cols(a); T = a['idx']; body = a['tex'][T[:, 0], 0] == 0; P = V[:, :3]; front = (P[T].mean(1)[:, 2] > -.01) & (abs(P[T].mean(1)[:, 0]) < .2) & (P[T].mean(1)[:, 1] < 1.52) & body
+    wide = lambda y: .020 + .062 * sm(1.50, 1.20, y) + .020 * sm(1.10, .90, y); F = T[front]; s = np.where((P[:, 2] > -.02), abs(P[:, 0]) - wide(P[:, 1]), 1.); V2, F2, s2 = cut(V, [tuple(t) for t in F], s, [0.]); F2 = F2[s2[F2].mean(1) > 0]
+    keep = T[body & ~front]; A = np.r_[keep, F2]; p = V2[:, :3]; e = np.clip(1 - np.maximum(s2, 0) / .10, 0, 1) ** 1.5 * (p[:, 2] > -.02) * sm(1.50, 1.38, p[:, 1]) * (abs(p[:, 0]) < .2); x = np.sign(p[:, 0]); fold = np.sin(p[:, 1] * 38 + x * 1.3) * .5 + np.sin(p[:, 1] * 71 + 2) * .3; V2[:, 0] += x * e * (.010 + .006 * fold); V2[:, 2] += e * (.017 + .008 * fold); h = sm(1.12, .90, p[:, 1]) * (abs(p[:, 0]) < .24); V2[:, 0] *= 1 + .06 * h; V2[:, 2] += (np.sign(V2[:, 2] + .03) * .012) * h
+    # (round the collar the garment has an inside already; turned round once more it lay over the shirt as a darker yoke with teeth)
+    kq = V2[:, :3].round(4); key = [tuple(sorted(map(tuple, kq[t]))) for t in A]; seen = {}; [seen.__setitem__(k, seen.get(k, 0) + 1) for k in key]; lone = np.array([seen[k] == 1 for k in key]); print('lone', lone.sum(), 'of', len(A))
+    inn = A[(V2[A].mean(1)[:, 2] > -.06) & (abs(V2[A].mean(1)[:, 0]) < .2) & lone]; I = V2.copy(); I[:, 3:6] *= -1; I[:, :3] -= V2[:, 3:6] * .0015; I[:, -2] *= .5; return np.r_[V2, I], np.r_[A, inn[:, ::-1] + len(V2)]
+def under():
+    a, m = piece('Sports_Male_04'); V = cols(a); T = a['idx']; arm = V[:, 12:67][:, ARM].sum(1); c = V[T].mean(1); t0 = a['tex'][T[:, 0], 0]; open_ = .020 + .062 * sm(1.50, 1.20, c[:, 1]) + .020 * sm(1.10, .90, c[:, 1]) + .016  # how far the shirt stands open there (as in shirt())
+    ok = (arm[T].mean(1) < .45) & (abs(c[:, 0]) < np.where(c[:, 1] > 1.46, .10, open_ + .018)) & ((c[:, 2] > .0) | (c[:, 1] > 1.44));  # (only what the open front shows: the rest came through the shirt when he moved)
+    sk = np.asarray(Image.open(f'{OUT}/Sports_Male_04_bm.webp').convert('L'), np.float32) / 255; z = sk.shape[0]; sk = sk[:, z:2 * z]; s = nd.map_coordinates(sk, [V[:, 11] * z, V[:, 10] * z], order=1, mode='nearest'); bare = s[T].mean(1) > .5; neck_ = t0 == 1; R = V.copy(); R[:, :3] -= R[:, 3:6] * .010 * sm(1.56, 1.45, R[:, 1:2]); X = R.copy(); X[:, -1] = 6; Y = R.copy(); Y[:, -1] = 7; O = len(V); return np.r_[V, X, Y], np.r_[T[neck_], T[ok & ~neck_ & bare] + O, T[ok & ~neck_ & ~bare] + 2 * O]
+if __name__ == '__main__':
+    V1, T1 = shirt(); V2, T2 = under(); V = np.r_[V1, V2]; T = np.r_[T1, T2 + len(V1)]; u, inv = np.unique(T.ravel(), return_inverse=True); V = V[u]; T = inv.reshape(-1, 3); W = V[:, 12:67]; o = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, o, 1); w /= w.sum(1)[:, None]; N = V[:, 3:6] / np.maximum(np.linalg.norm(V[:, 3:6], axis=1), 1e-6)[:, None]
+    bx.write(f'{PC}/Open_Male_01_top.binz', dict(pos=V[:, :3].astype(np.float32), nrm=N.astype(np.float32), tan=V[:, 6:10].astype(np.float32), uv=V[:, 10:12].astype(np.float32), si=np.where(w > 0, o, 0).astype(np.uint8), sw=w.astype(np.float32), idx=T.astype(np.uint32).ravel(), cut=V[:, 67].astype(np.uint8), ao=np.clip(V[:, 68], 0, 255).astype(np.uint8), tex=V[:, 69].round().astype(np.uint8)), {}, 5)
+    i = json.load(open(f'{PC}/Male_Adult_11.json')); json.dump({'name': 'Open_Male_01', 'sex': 'm', 'layer': 'Male_Adult_11', 'top': i['top'], 'legs': None, 'feet': None, 'pieces': {'top': {'v': len(V), 't': len(T)}}}, open(f'{PC}/Open_Male_01.json', 'w')); print('open shirt', len(V), len(T))

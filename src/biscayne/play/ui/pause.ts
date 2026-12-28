@@ -31,7 +31,7 @@ export class Pause extends Side {
   }
   /** where one is, and what can be done about it */
   begin(fresh: boolean) {
-    const p = this.p, r = p.rides?.ride, run = p.fun.run, R = this.right, z = p.zone?.name ?? 'Miami', road = p.street || z; R.innerHTML = '<div class="a"></div><div class="b g-h"></div><div class="g-line"></div>'; R.children[0].textContent = run ? 'Street sprint' : r ? 'A lift' : road === z ? 'Miami' : z; R.children[1].textContent = run ? run.s.name : r ? `${r.who} to ${r.to.name}` : road; this.cols[1] = []; for (const [t, go] of this.extra()) this.add(1, R, 'g-bar flip', `<span>${t}</span>`, go); if (fresh || !this.shot) { this.at = [0, 0]; this.still(); } this.pick(0, this.at[0]);
+    const p = this.p, r = p.rides?.ride, run = p.fun.run, R = this.right, z = p.zone?.name ?? 'Miami', road = p.street || z; R.innerHTML = '<div class="a"></div><div class="b g-h"></div><div class="g-line"></div>'; R.children[0].textContent = run ? 'Street sprint' : r ? 'A lift' : road === z ? p.here?.z > 4300 ? 'Florida' : 'Miami' : z; R.children[1].textContent = run ? run.s.name : r ? `${r.who} to ${r.to.name}` : road; this.cols[1] = []; for (const [t, go] of this.extra()) this.add(1, R, 'g-bar flip', `<span>${t}</span>`, go); if (fresh || !this.shot) { this.at = [0, 0]; this.still(); } this.pick(0, this.at[0]);
   }
   nav(k: Nav) { if (k === 'back') this.back(); else if (k === 'x') this.studio(); else super.nav(k); }
   /** the last picture of the drive, small and soft, its red pulled away from its green and blue. The canvas of the game can only be read in the frame it was drawn in */
@@ -47,6 +47,6 @@ export class TitlePage extends Side {
     super(); sheet('pause', CSS); this.root = screen('g-title', into); el('div', 'veil', '', this.root); const w = el('div', 'g-in', '', this.root), P = el('div', 'p-panel', MARK, w), m = el('nav', 'p-menu', '', P); for (const e of entries) this.add(0, m, 'g-bar', `${e.icon}<span>${e.name}</span>`, e.go);
     el('div', 'p-foot', 'Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><br><a href="biscayne-credits.html" target="_blank" rel="noopener">Credits</a>', P); this.now = el('div', 'now', '', w); el('h1', '', 'Biscayne', w); new Prompts(w, (k) => this.nav(k)).set([['Select', 'ok']]); this.pick(0, 0);
   }
-  update() { const t = `Miami, ${clock(this.c.env.hour)}, ${this.p.c.sys.weather?.word ?? 'clear'}`; if (this.now.textContent !== t) this.now.textContent = t; }
+  update() { const t = `${this.p.home?.begins ? 'Key Largo' : 'Miami'}, ${clock(this.c.env.hour)}, ${this.p.c.sys.weather?.word ?? 'clear'}`; if (this.now.textContent !== t) this.now.textContent = t; }
 }
 export { ICON, chip };

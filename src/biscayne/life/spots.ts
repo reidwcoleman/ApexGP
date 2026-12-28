@@ -4,10 +4,11 @@ import type { ClipName, Held, Place } from '../people/api';
 import { rnd } from '../props/place';
 import type { Life } from './data';
 import { clamp, dice } from './net';
+import type { Act, Stage } from './stage';
 /** Places where people stay for a while: chairs, benches, loungers, towels, the shallows, a corner to chat on, the line outside a club. Every place has a number of its own that decides who is
  *  there and when, so the same corner looks the same when the player comes back. */
-export type SpotKind = 'cafe' | 'bench' | 'stop' | 'stopwait' | 'lounger' | 'towel' | 'sand' | 'water' | 'talk' | 'phone' | 'photo' | 'party' | 'queue' | 'lean' | 'guard' | 'waiter' | 'valet';
-export interface Spot { kind: SpotKind; x: number; y: number; z: number; yaw: number; seed: number; /** the same number = the same company */ company: number; /** middle of the company: where they look */ cx: number; cz: number; n: number; j: number; zone: string; /** waiters: where to stand (x, z) and the table there (x, z) */ tables?: number[][] }
+export type SpotKind = 'cafe' | 'bench' | 'stop' | 'stopwait' | 'lounger' | 'towel' | 'sand' | 'water' | 'talk' | 'phone' | 'photo' | 'party' | 'queue' | 'lean' | 'guard' | 'waiter' | 'valet' | /** a part in one of the scenes of life/stage.ts or life/keys.ts: it says itself when, who and what */ 'scene';
+export interface Spot { when?: (h: number, rain: number) => boolean; wear?: Place; sex?: 'f' | 'm'; does?: (r: () => number) => Act; /** under the open sky (rain drives him away) */ open?: boolean; /** he sits */ seat?: boolean; /** does something else now and then */ vary?: boolean; kind: SpotKind; x: number; y: number; z: number; yaw: number; seed: number; /** the same number = the same company */ company: number; /** middle of the company: where they look */ cx: number; cz: number; n: number; j: number; zone: string; /** waiters: where to stand (x, z) and the table there (x, z) */ tables?: number[][] }
 const CELL = 64, key = (i: number, j: number) => (i + 1024) * 2048 + j + 1024;
 /** how much is going on, by the hour: 0..1 */
 const curve = (v: number[]) => (h: number) => { const i = Math.floor(h) % 24, k = h % 1; return v[i] * (1 - k) + v[(i + 1) % 24] * k; };
@@ -22,7 +23,7 @@ export function taken(s: SpotKind, zone: string, h: number, rain: number): numbe
     case 'lounger': return .62 * SUN(h) * sunny; case 'towel': return .8 * SUN(h) * sunny; case 'sand': return .7 * SUN(h) * sunny; case 'water': return .8 * SUN(h) * sunny; case 'guard': return SUN(h) > .3 ? dry : 0;
     case 'talk': return .75 * life * dry; case 'phone': return .6 * life * dry; case 'photo': return .7 * Math.max(SUN(h), EVENING(h) * .7) * dry; case 'lean': return .5 * life * dry;
     case 'waiter': return life > .3 ? .95 : .4; case 'valet': return (h > 11 || h < 2) ? .9 : .3;
-    case 'party': return h > 19.5 || h < 3 ? .95 * dry : 0; case 'queue': return h > 20.5 || h < 2.5 ? 1 - rain * .4 : 0;
+    case 'party': return h > 19.5 || h < 3 ? .95 * dry : 0; case 'queue': return h > 20.5 || h < 2.5 ? 1 - rain * .4 : 0; case 'scene': return 0;
   }
 }
 /** what somebody wears there */
@@ -32,7 +33,7 @@ export function dress(s: SpotKind, zone: string, h: number, r: number): Place {
   if (isOffice(zone)) return h > 6.2 && h < 19.5 && r < .6 ? 'business' : night && r < .4 ? 'party' : 'street'; if (zone === 'ocean_drive') return day && r < .3 ? 'beach' : night && r < .5 ? 'party' : 'street'; return night && r < .25 ? 'party' : day && r < .1 && /south/.test(zone) ? 'beach' : 'street';
 }
 /** what they do there: a clip for the body, sometimes one for the arms, something in the hand */
-export function doing(s: Spot, r: () => number): { clip: ClipName; upper?: ClipName; held?: Held } {
+export function doing(s: Spot, r: () => number): Act {
   const pick = (...l: ClipName[]) => l[Math.floor(r() * l.length)];
   switch (s.kind) {
     case 'cafe': { const v = r(); return { clip: s.n > 1 ? (v < .4 ? 'sit_talk' : v < .75 ? 'sit_table' : pick('sit', 'sit2')) : v < .5 ? 'sit_table' : 'sit', upper: s.n < 2 && r() < .55 ? 'phone_text' : undefined, held: s.n < 2 ? 'phone' : undefined }; }
@@ -44,11 +45,11 @@ export function doing(s: Spot, r: () => number): { clip: ClipName; upper?: ClipN
     case 'phone': return r() < .7 ? { clip: 'idle2', upper: 'phone_text', held: 'phone' } : { clip: 'idle', upper: 'phone_call', held: 'phone' };
     case 'photo': return s.j === 0 ? { clip: 'idle', upper: 'film', held: 'phone' } : { clip: pick('wave', 'idle', 'laugh', 'cheer2') }; case 'lean': return r() < .5 ? { clip: 'lean' } : { clip: 'lean', upper: 'phone_text', held: 'phone' };
     case 'waiter': return { clip: 'idle' }; case 'valet': return { clip: s.j ? pick('wait', 'idle2', 'listen') : pick('talk', 'arms_crossed', 'wait', 'point') };
-    case 'party': return { clip: pick('dance', 'dance2', 'dance3', 'dance', 'cheer2', 'clap', 'talk_excited'), held: r() < .3 ? 'cup' : undefined }; case 'queue': if (s.j === 0) return { clip: 'arms_crossed' }; return r() < .3 ? { clip: 'idle2', upper: 'phone_text', held: 'phone' } : { clip: pick('talk', 'listen', 'wait', 'idle3', 'laugh', 'arms_crossed', 'talk2') };
+    case 'scene': return s.does!(r); case 'party': return { clip: pick('dance', 'dance2', 'dance3', 'dance', 'cheer2', 'clap', 'talk_excited'), held: r() < .3 ? 'cup' : undefined }; case 'queue': if (s.j === 0) return { clip: 'arms_crossed' }; return r() < .3 ? { clip: 'idle2', upper: 'phone_text', held: 'phone' } : { clip: pick('talk', 'listen', 'wait', 'idle3', 'laugh', 'arms_crossed', 'talk2') };
   }
 }
 export class Spots {
-  private cells = new Map<number, Spot[]>(); private made = new Set<number>(); private shore: Float32Array; private umb = new Map<number, number[]>();
+  private cells = new Map<number, Spot[]>(); private made = new Set<number>(); private shore: Float32Array; private umb = new Map<number, number[]>(); /** asked first, so that the scenes have room */ stage: Stage | null = null;
   constructor(private c: Ctx, private life: Life, shore: [number, number][]) {
     const T = life.things, Z = life.zones, uniq = (x: number, z: number, i: number) => Math.abs(Math.round(x * 7.3) * 31 + Math.round(z * 5.1) * 17 + i) % 99991; { const o: number[] = []; for (let i = 0; i + 1 < shore.length; i++) { const [a, b] = [shore[i], shore[i + 1]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6)); for (let k = 0; k < n; k++) o.push(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n); } this.shore = new Float32Array(o); }
     // four chairs at every table (turned as props/place.ts turns it)
@@ -60,10 +61,11 @@ export class Spots {
     const lo = T.lounger; for (let i = 0; i < lo.length / 6; i++) { const [x, y, z, a] = lo.subarray(i * 6, i * 6 + 4); this.add({ kind: 'lounger', x, y, z, yaw: a, seed: 970000 + i, company: 220000 + (i >> 1), cx: x, cz: z, n: 2, j: i & 1, zone: 'ocean_drive' }); }
     const set = new Set<string>(); for (let i = 0; i < cafe.length; i += 6) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) set.add(`${Math.round(cafe[i]) + a},${Math.round(cafe[i + 2]) + b}`); const u = T.umbrella; for (let i = 0; i < u.length / 6; i++) { const x = u[i * 6], z = u[i * 6 + 2]; if (set.has(`${Math.round(x)},${Math.round(z)}`)) continue; const k = key(Math.floor(x / CELL), Math.floor(z / CELL)), l = this.umb.get(k); l ? l.push(i) : this.umb.set(k, [i]); }
   }
+  put(s: Spot) { this.add(s); } /** places taken within r metres */ around(x: number, z: number, r: number): Spot[] { const o: Spot[] = []; for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) for (const s of this.cells.get(key(i, j)) ?? []) if ((s.x - x) ** 2 + (s.z - z) ** 2 < r * r) o.push(s); return o; }
   private add(s: Spot) { const k = key(Math.floor(s.x / CELL), Math.floor(s.z / CELL)), l = this.cells.get(k); l ? l.push(s) : this.cells.set(k, [s]); }
   /** towels, bathers and people on the pavement are thought up when their piece of ground is there for the first time */
   private invent(i: number, j: number) {
-    const k = key(i, j); if (this.made.has(k)) return; const x0 = i * CELL, z0 = j * CELL, G = this.c.ground; if (!G.loaded(x0 + 32, z0 + 32)) return; this.made.add(k); const r = dice(k * 7 + 1), Z = this.life.zones;
+    const k = key(i, j); if (this.made.has(k)) return; const x0 = i * CELL, z0 = j * CELL, G = this.c.ground; if (!G.loaded(x0 + 32, z0 + 32)) return; this.stage?.invent(i, j); this.made.add(k); const r = dice(k * 7 + 1), Z = this.life.zones;
     // under the umbrellas on the sand
     for (const q of this.umb.get(k) ?? []) { const [x, , z] = this.life.things.umbrella.subarray(q * 6, q * 6 + 3), g = G.at(x, z); if (!g || g.kind !== KIND.sand && g.kind !== KIND.wetsand) continue; let club = false; for (let g = -1; g <= 1; g++) for (let v = -1; v <= 1; v++) for (const s of this.cells.get(key(i + g, j + v)) ?? []) if (s.kind === 'lounger' && Math.hypot(s.x - x, s.z - z) < 2.4) club = true; if (club) continue; const n = 1 + Math.floor(r() * 3), a0 = -Math.PI / 2 + (r() - .5) * .8; for (let m = 0; m < n; m++) { const o = (m - (n - 1) / 2) * 1.15, X = x + Math.cos(a0) * o + Math.sin(a0) * .8, W = z - Math.sin(a0) * o + Math.cos(a0) * .8, h = G.at(X, W); if (h) this.add({ kind: 'towel', x: X, y: h.y, z: W, yaw: a0 + (r() - .5) * .3, seed: 3000000 + q * 5 + m, company: 300000 + q, cx: x, cz: z, n, j: m, zone: 'ocean_drive' }); } }
     // the open sand and the shallows, along the waterline

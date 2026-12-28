@@ -6,6 +6,8 @@ const ENGINES = {
   v12: { uneven: .8, bank: 'LRLRLRLRLRLR', pipe: [.0058, .0061], back: .50, tail: .00135, form: [[330, 1.1, .5], [860, 1.4, .95], [1750, 1.5, 1.35], [3300, 1.6, 1.15]], rasp: .13, body: .5, intake: [620, 1.0], whine: .020, turbo: 0, open: 1.15, idle: .035, crack: 1, lift: 1.3 },
   v8tt: { uneven: .75, bank: 'LRLRLRLR', pipe: [.0074, .0079], back: .46, tail: .0019, form: [[190, 1.0, .75], [520, 1.3, .9], [1180, 1.5, .85], [2500, 1.6, .6]], rasp: .22, body: .8, intake: [420, .6], whine: .016, turbo: 1, open: .82, idle: .05, crack: 1.25, lift: .5 },
   v8: { bank: 'LRRLRLLR', pipe: [.0102, .0110], back: .52, tail: .0026, form: [[95, .9, 1.0], [240, 1.1, 1.0], [560, 1.3, .75], [1500, 1.5, .45]], rasp: .24, body: 1.3, intake: [310, .5], whine: .006, turbo: .15, open: .72, idle: .10, crack: .9, lift: 0 },
+  // the old pickup: long iron pipes, a hole before the silencer that spits at every stroke of one side, eight cylinders that agree on little when they are slow
+  mule: { uneven: .50, bank: 'LRRLRLLR', pipe: [.0126, .0135], back: .55, tail: .0036, form: [[72, .9, 1.15], [165, 1.1, 1.05], [390, 1.3, .62], [980, 1.5, .30]], rasp: .38, body: 1.45, intake: [240, .8], whine: .010, turbo: 0, open: .62, idle: .26, crack: 1.3, lift: .1, leak: .22 },
   // everybody else's
   i4: { bank: 'LLLL', pipe: [.0090, .0090], back: .45, tail: .0024, form: [[130, 1, .9], [310, 1.2, .8], [760, 1.4, .35], [1700, 1.5, .12]], rasp: .5, body: .7, intake: [260, .4], whine: .004, turbo: 0, open: .35, idle: .06, crack: 0, lift: .2 },
   v6: { bank: 'LRLRLR', pipe: [.0092, .0098], back: .45, tail: .0024, form: [[120, 1, 1], [280, 1.2, .8], [640, 1.4, .3], [1500, 1.5, .1]], rasp: .4, body: .9, intake: [260, .4], whine: .003, turbo: 0, open: .35, idle: .05, crack: 0, lift: .2 },
@@ -35,6 +37,7 @@ class EngineVoice {
       const mid = (l + r) * .5, sd = (l - r) * .5; let e = mid; const bass = this.hum.run(puffs) * .5 * c.body, br = this.inF.run(puffs * (.35 + .65 * nz * nz)) + this.inF2.run(puffs) * .6, intake = br * this.thr * c.intake[1] * (.35 + rev / 8500);
       // inside the car: less pipe, more engine, gears
       const ins = this.inside; e = e * (1 - .42 * ins) + bass * (.5 + .6 * ins) + intake * (.30 + .95 * ins); this.w += this.gear * 6.2832 / sr; if (this.w > 6.2832) this.w -= 6.2832; const g = Math.min(1, this.gear / 900); e += (Math.sin(this.w) + .4 * Math.sin(this.w * 2.01 + 1)) * c.whine * g * (.35 + ins) * (.5 + this.load * .5);
+      if (c.leak) { const b = this.banks[0].pu, p = b.length ? b[b.length - 1] : null; if (p) e += c.leak * p.a * Math.exp(-p.x * .9) * (nz * .8 + .35) * (1 - ins * .45); }
       if (c.turbo) { this.tw += (1900 + this.boost * 6100 + rev * .12) * 6.2832 / sr; if (this.tw > 6.2832) this.tw -= 6.2832; e += c.turbo * this.boost * this.boost * (Math.sin(this.tw) * .011 + this.tn.run(nz) * .05) * (.6 + ins * .6); }
       const vol = this.on * (.62 + .38 * Math.min(1, rev / 6500)) * (.62 + slow * c.lift); e = Math.tanh(e * 1.15) * vol; const st = sd * vol * .55 * (1 - ins * .4); /* some metres of air and a body between the pipe and the ear: nothing real fizzes up there */ const kA = this.kA, a = this.o1, q2 = this.o2; a[0] += (e + st - a[0]) * kA; a[1] += (e - st - a[1]) * kA; q2[0] += (a[0] - q2[0]) * kA; q2[1] += (a[1] - q2[1]) * kA; L[i] = q2[0] * 1.12; R[i] = q2[1] * 1.12;
     }

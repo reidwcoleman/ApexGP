@@ -17,6 +17,7 @@ def along(l, dl, dh):
         q = np.array([R[k][e] for k in range(m)]); f = np.array([(0, k, k + 1) for k in range(1, m - 1)]); u = p[1] - p[0] if e == 0 else p[-2] - p[-1]; w = -np.array([u[0], 0, u[1]]); g = np.cross(q[f[0, 1]] - q[0], q[f[0, 2]] - q[0]); f = f if g @ w > 0 else f[:, ::-1]; P.append(q); I.append(f + b0); N_.append(np.tile(w / np.linalg.norm(w), (m, 1))); b0 += m
     mid = side(p, sum(a for a, _ in dl) / m); return dict(pos=np.concatenate(P), nrm=np.concatenate(N_), idx=np.concatenate(I)), np.c_[mid[:-1], mid[1:], y[:-1] - .1, y[:-1] + max(b for _, b in dl)]
 COPING = [(.02, -.3), (.02, .38), (.05, .42), (.39, .42), (.42, .38), (.42, -.05)]
+CAPSTONE = [(.02, -.3), (.02, .13), (.05, .16), (.42, .16), (.45, .13), (.45, -.05)]          # low sea walls along the canals of the Keys
 BARRIER = [(.75, -.1), (.86, .30), (.92, .84), (1.10, .84), (1.16, .30), (1.27, -.1)]
 def main():
     RG = load('regions'); tiles = load('mesh'); a, meta = bx.read(OUT + 'walls.binz'); shore = load('shore'); pc = RG['pc']; decks = polys(unary_union([p['poly'] for p in pc])).buffer(.5); docks = load('docks').buffer(.9); road = RG['road']; box = BOX.buffer(-2)
@@ -24,7 +25,7 @@ def main():
     from shapely.geometry.polygon import orient
     nw, nt, tot, wide = [], 0, [0., 0.], polys(LAND.simplify(.12))
     near = polys(road.buffer(9, quad_segs=3)); tight = polys(road.buffer(1.35, quad_segs=2)); lanes = shapely.multilinestrings([LineString(q[:, :2]) for q, c, *_ in load('lines')]).buffer(2.4, quad_segs=2)
-    pondside = inner.buffer(1.)
+    pondside = inner.buffer(1.); banks = load('soft').buffer(1.2)          # (natural banks of the Keys carry nothing)
     for poly in parts(wide):
         for ring in [poly.exterior, *poly.interiors]:
             r = LineString(shapely.get_coordinates(orient(poly, -1.).exterior) if ring is poly.exterior else shapely.get_coordinates(ring)[::1])          # turned below so that land is on the right
@@ -33,9 +34,10 @@ def main():
             l = int(np.hypot(*np.diff(q, axis=0).T).argmax()); m = (q[l] + q[l + 1]) / 2; d = q[l + 1] - q[l]; d = d / np.hypot(*d); right = m + np.array([-d[1], d[0]]) * .05
             if not poly.contains(Point(right)): r = LineString(q[::-1])
             pond = pondside.contains(r) or r.length < 400 and ring is not poly.exterior
-            g = r.intersection(box).difference(no).difference(bld)
+            keys = r.centroid.y > 4300; g = r.intersection(box).difference(no).difference(bld)
+            if keys: g = g.difference(banks)
             street = g.intersection(near).difference(tight); quiet = g.difference(near.buffer(-.2))
-            for kind, geom, prof in ((1, street, BARRIER), (0, quiet, COPING)):
+            for kind, geom, prof in ((1, street, BARRIER), (0, quiet, COPING)) if not keys else ((0, g.difference(tight), CAPSTONE),):
                 if pond and kind == 0: continue
                 geom = geom.difference(lanes) if kind else geom
                 for piece in shapely.get_parts(shapely.line_merge(geom) if geom.geom_type == 'MultiLineString' else geom):

@@ -1,10 +1,10 @@
 """The soft parts of the big map (play/ui/mapgl.ts) as one small picture: how far every place is from the shore, from sand and from grass.
-  assets-src/biscayne/venv/bin/python tools/biscayne/ui/chart.py   -> public/biscayne/ui/chart.webp
+  assets-src/biscayne/venv/bin/python tools/biscayne/ui/chart.py   -> public/biscayne/ui/chart.webp   (GEO_OUT, UI_OUT: a copy)
 8 m a dot over the bounds of map.json. R = metres of water to the nearest shore (x 1.2), G = sand, B = green: signed distance, 128 = the edge, 2 steps a metre. The shore line itself is drawn from water.json, sharp at every size."""
 import json, os, sys, numpy as np, cv2
 from PIL import Image
 from scipy.ndimage import distance_transform_edt as edt
-R = os.path.join(os.path.dirname(__file__), '../../..'); G = R + '/public/biscayne/geo/'; sys.path.insert(0, R + '/tools/biscayne'); import bx
+R = os.path.join(os.path.dirname(__file__), '../../..'); G = os.environ.get('GEO_OUT', R + '/public/biscayne/geo/'); UI = os.environ.get('UI_OUT', R + '/public/biscayne/ui/'); sys.path.insert(0, R + '/tools/biscayne'); import bx
 m = json.load(open(G + 'map.json')); w = json.load(open(G + 'water.json')); x0, z0, x1, z1 = m['bounds']; S = 4; W, H = int((x1 - x0) / S), int((z1 - z0) / S)
 P = lambda p: ((np.asarray(p, float)[:, :2] - (x0, z0)) / S * 16).round().astype(np.int32)
 wat = np.zeros((H, W), np.uint8)
@@ -27,5 +27,5 @@ green = cv2.morphologyEx(cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((5, 5)
 sand |= ((edt(1 - sand) * S < 40) & (wat > 0)).astype(np.uint8)  # (runs out under the water: the shore line cuts it)
 sd = lambda k: np.clip((edt(k) - edt(1 - k)) * S * 2 + 128, 0, 255)
 o = np.dstack([np.clip(edt(wat) * S * 1.2, 0, 255), sd(sand), sd(green)]).astype(np.float32); o = cv2.resize(cv2.GaussianBlur(o, (0, 0), .8), (W // 2, H // 2), interpolation=cv2.INTER_AREA)
-Image.fromarray(o.astype(np.uint8)).save(R + '/public/biscayne/ui/chart.webp', quality=88, method=6); print(o.shape, os.path.getsize(R + '/public/biscayne/ui/chart.webp'), wat.mean(), sand.mean(), green.mean())
+Image.fromarray(o.astype(np.uint8)).save(UI + 'chart.webp', quality=88, method=6); print(o.shape, os.path.getsize(UI + 'chart.webp'), wat.mean(), sand.mean(), green.mean())
 if len(sys.argv) > 1: Image.fromarray(np.dstack([wat * 255, sand * 255, green * 255])).save(sys.argv[1])

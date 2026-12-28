@@ -10,7 +10,7 @@ class Mine(dict):   # everything put down so far, by squares of 4 m
     def append(s, p): s.setdefault((int(p[0] // 4), int(p[1] // 4)), []).append(p)
     def near(s, x, z, r): i, j, n = int(x // 4), int(z // 4), int(r // 4) + 1; return any((x - a) ** 2 + (z - b) ** 2 < r * r for u in range(i - n, i + n + 1) for v in range(j - n, j + n + 1) for a, b in s.get((u, v), ()))
 mine = Mine()
-from sample import World; W = World(); WALK = (1, 2, 4, 7, 13)   # the ground's own triangles and what they are
+from sample import World; W = World(); WALK = (1, 2, 4, 7, 13, 9)   # (9: the coral shoulders of the Keys, and soil)   # the ground's own triangles and what they are
 def free(x, z, r=.8, road=.5, house=.5, near=None):
     d, i = LT.query([x, z], k=8)
     if (d < lw[i] / 2 + road).any(): return False
@@ -40,9 +40,11 @@ for i, p in enumerate(lanes):
 # wooden poles and wires down one side of the older streets
 done = set(); wires = []
 for i, p in enumerate(lanes):
-    if N['kind'][i] or N['cls'][i] not in (3, 4) or N['right'][i] >= 0 or len(p) < 6: continue
-    m = p[len(p) // 2]; z = zone(m[0], m[2]); d0 = p[-1][[0, 2]] - p[0][[0, 2]]
-    if z not in ('overtown', 'little_havana', 'wynwood', 'edgewater') or not (d0[1] > abs(d0[0]) or d0[0] > abs(d0[1])): continue   # only the lanes going south or east: one side of each street
+    m = p[len(p) // 2]; keys = m[2] > 4300          # (in the Keys along the highway too: a line of poles on one side of it all the way)
+    if N['kind'][i] or N['cls'][i] not in ((0, 1, 2, 3, 4) if keys else (3, 4)) or N['right'][i] >= 0 or len(p) < 6: continue
+    z = zone(m[0], m[2]); d0 = p[-1][[0, 2]] - p[0][[0, 2]]
+    if keys and d0[0] + .3 * d0[1] <= 0: continue
+    if not keys and (z not in ('overtown', 'little_havana', 'wynwood', 'edgewater') or not (d0[1] > abs(d0[0]) or d0[0] > abs(d0[1]))): continue   # only the lanes going south or east: one side of each street
     last = None
     for q, d in walk(p, 38, 7):
         o = verge(q, d, N['width'][i], back=.3, r=1., house=.6) if q[1] < 5 else None
@@ -51,6 +53,12 @@ for i, p in enumerate(lanes):
         if last and np.hypot(*(hit - last[0])) < 60:
             for x, h, zz in ((-1.1, 10.6, .14), (-.45, 10.6, .14), (.45, 10.6, .14), (1.1, 10.6, .14), (-.4, 8.45, .13), (.4, 8.4, .13), (.0, 7.6, .16)): e = []; [e.extend((c[0] + x * np.cos(y) + zz * np.sin(y), b + h, c[1] - x * np.sin(y) + zz * np.cos(y))) for c, b, y in (last, cur)]; wires.append(e)
         last = cur
+# the end of the road in the Keys: the old bridge is closed for works (docs/biscayne/KEYS.md: from the turning place at `stub`, the way it goes)
+stub, su = np.array([-3472., 6492.1]), np.array([-.7099, .7043])
+if M['bounds'][3] > 6600:
+    sr = np.array([-su[1], su[0]]); sy = level(*(stub + su * 12), 3.)
+    for k_, s_, e_, turn in [('barrier', 9, e, .06 * i) for i, e in enumerate((-4.6, -1.7, 1.2, 4.1))] + [('drum', 6.6, e, 0) for e in (-5.8, -3.1, -.4, 2.3, 5.)] + [('cone_tall', 4.6, e, 0) for e in (-5.2, -2.6, 0, 2.6)] + [('sideclosed', 7.6, 5.9, 0), ('pallet', 15, -3.6, .4), ('pallet', 16.6, -3.2, 1.2), ('drum', 14, 3.8, 0), ('barrier', 24, -2, .1), ('barrier', 24.2, 1.6, -.08)]:
+        q_ = stub + su * s_ + sr * e_; put(k_, q_[0], level(*q_, sy), q_[1], yaw_of(-su) + turn, 1, .37)
 # little signs on posts beside ordinary streets
 for i, p in enumerate(lanes):
     if N['kind'][i] or N['cls'][i] not in (2, 3, 4) or N['right'][i] >= 0: continue
@@ -285,4 +293,5 @@ for i in np.argsort(q_[:, 0]):
         a, b = at_(k * step), at_((k + 1) * step); m_ = (a + b) / 2; h = np.hypot(*(b - a)[:2]); put('balustrade', m_[0], m_[2] - .92, m_[1], np.arctan2(-(b - a)[1], (b - a)[0]), h / 3.0, (b - a)[2] / h)
         if k % 4 == 1: put('lamp_venetian', a[0], a[2] + .16, a[1], np.arctan2(*nq[chain[0]]))
 json.dump(rails, open(os.environ.get('GROUND_OUT', ROOT + '/public/biscayne/ground/') + 'rails.json', 'w'), separators=(',', ':')); print('balustrades', len(rails), 'runs')
-out = {k: np.array(v, 'f4') for k, v in out.items()}; out['wire'] = np.array(wires, 'f4').reshape(-1, 6); bx.write(os.environ.get('PROPS_OUT', ROOT + '/public/biscayne/props/') + 'extra.binz', out, {}); print({k: len(v) for k, v in out.items()}, os.path.getsize(os.environ.get('PROPS_OUT', ROOT + '/public/biscayne/props/') + 'extra.binz') // 1024, 'KB')
+out = {k: np.array(v, 'f4') for k, v in out.items()}; out['wire'] = np.array(wires, 'f4').reshape(-1, 6); fine_ = lambda k, v: v if k == 'balustrade' or not len(v) else (np.round(v.astype(float) * (g_ := np.full(6, 32.) if k == 'wire' else np.array([64, 128, 64, 128, 64, 64.]))) / g_).astype('f4'); out = {k: fine_(k, v) for k, v in out.items()}   # (whole binary steps: a third smaller)
+bx.write(os.environ.get('PROPS_OUT', ROOT + '/public/biscayne/props/') + 'extra.binz', out, {}); print({k: len(v) for k, v in out.items()}, os.path.getsize(os.environ.get('PROPS_OUT', ROOT + '/public/biscayne/props/') + 'extra.binz') // 1024, 'KB')

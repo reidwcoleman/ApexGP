@@ -7,6 +7,7 @@ let job: Promise<Life> | null = null;
 export function loadLife(c: Ctx): Promise<Life> {
   return job ??= (async () => {
     const [n, t, b, map] = await Promise.all([loadBx('geo/net.binz'), loadBx('geo/things.binz'), loadBx('geo/buildings.binz'), fetch(ROOT + 'geo/map.json').then((r) => r.json())]) as [Bx, Bx, Bx, any], B = map.bounds, blinds = new Blinds(b, B[0], B[1], B[2], B[3]), cam = c.camera;
+    { /* the yards and shops of the Keys have cars of their own (blender/props/keys.py) */ const k = (await loadBx('props/keys.binz').catch(() => null))?.a.parked as Float32Array | undefined; if (k) { const o = t.a.parked as Float32Array, j = new Float32Array(o.length + k.length); j.set(o); j.set(k, o.length); (t.a as any).parked = j; } }
     return { net: new Net(n), zones: new Zones(map.zones), things: t.a as any, blinds, map, hidden(x, y, z, far = 430) {
       const e = cam.matrixWorld.elements, ex = e[12], ey = e[13], ez = e[14], dx = x - ex, dy = y + 1 - ey, dz = z - ez, d = Math.hypot(dx, dy, dz); if (d > far) return true; if (d < 28) return false;
       // outside the picture (with a wide margin, the player looks about quickly)

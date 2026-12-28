@@ -84,3 +84,13 @@
 * Order for a new model of this lot: street3.py (Blender), pack.py geo, place2.py, onroad.py.
 * **Cost**, all hedges, shrubs, beds and tufts switched off and on in turn, world still, inner size .58: Star Island .71 -> .44 ms, Meridian .14 -> .31 ms, their shadows and the lawn unchanged (the machine was busy: a tenth or two is noise).
 * `look.py`-style check without the game: `shoot.shoot()` takes the arrays of any build/*.npz and photographs it in Blender in seconds; bald crowns and square card feet are seen there at once.
+
+## The Keys (Dec 27)
+* **Models** `blender/props/keys1.py` (`k_...`, `kg_...` = green signs), **small print** `signs_keys.py` (into the empty rest of signs.png, after signs2.py; there is hardly any room left), **places** `keys.py` -> `props/keys.binz`, **colours and lamps** `props/place_keys.ts`.
+* Order: signs_keys.py, keys1.py (Blender, 15 s), pack.py geo, keys.py (20 s, **last of all**, after place.py, plants.py, place2.py; again after each new map). It finds the map's work folder by itself (`GEO_WORK`).
+* `keys.binz` also holds rows for sorts that exist (`tuft`, `mangrove`, `palm_sabal` at .4 = thatch palm, `fence_*`, `billboard`) and **`parked`**: 1,350 cars in yards and before shops, joined to the map's own in `life/data.ts`.
+* `view()` in keys.py counts the trunks between a sign and who drives towards it; signs go where there are none.
+* New glow numbers in `mats.ts`: `lit` 19 (a sign with light behind it), `beak` 20 (neck and head of a standing bird: it looks about and dips). `kit.py`: the grain of wood runs along posts now (models made before keep theirs until they are built again).
+* `m.push(...)` gives the mesh back: in a chain of `or` use `pu(m, ...)`, or nothing after it is drawn.
+* **Ground** (`ground/mats.ts`, the Keys' block): verges greener, grey marl under the mangroves below .8 m, coral and lawn with the same shine (it was the glint, not the colour, that drew the map's borders on the grass).
+* **Chain link** (layer 15 in mats.ts): from a few metres on by its share of the dot, dithered; with the fixed threshold fences were bare posts. **Wires** are at least one and a half *drawn* dots wide (`dotWide`), or they are dashes.

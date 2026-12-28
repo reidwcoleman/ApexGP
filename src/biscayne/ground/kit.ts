@@ -7,7 +7,7 @@ import { loadShore } from './sea';
 import { MAP } from './types';
 import { clouds } from './pool';
 /** Pictures and small shader tools that all kinds of ground share */
-type N = any; const { cos, dFdx, dFdy, float, floor, fract, fwidth, length, mix, positionWorld, sin, smoothstep, texture, textureLoad, uniform, vec2, vec3, dot, min, max, cameraPosition, ivec2 } = TSL as any;
+type N = any; const { cos, dFdx, dFdy, float, floor, fract, fwidth, length, mix, positionWorld, sin, smoothstep, texture, textureLoad, uniform, vec2, vec3, dot, min, max, cameraPosition, ivec2, select } = TSL as any;
 /** layers of the surface pictures (tools/biscayne/ground/textures.py) with the metres one tile covers */
 export const SURF = { asphalt: 0, tar: 1, concrete: 2, stained: 3, trodden: 4, ripples: 5, damp: 6, grass: 7, withered: 8, brick: 9, pavers: 10, planks: 11 } as const, SIZE = [1.55, 2.1, 1.9, 3.1, 2.6, 2.2, 2.0, 1.7, 2.1, 1.8, 1.8, 1.6];
 export const TEX_MID = .22;
@@ -31,7 +31,8 @@ export async function loadKit(tick: () => void) {
   const S = MAP * WRAP, mapA = new THREE.DataTexture(new Uint16Array(S * S * 2).fill(0), S, S, THREE.RGFormat, THREE.HalfFloatType), mapB = new THREE.DataTexture(new Uint8Array(S * S * 4), S, S); for (const t of [mapA, mapB]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.userData.once = true; t.needsUpdate = true; }
   /** the rectangle (x0, z0, x1, z1) in which the maps are loaded */ const mapAt = uniform(new THREE.Vector4(0, 0, 0, 0));
   const noise = noiseTex(); clouds.d = (noise.image.data as Uint8Array).slice(); /* (for poolAt: the picture itself may be let go) */
-  return { sC, sN, dC, dN, aerial, noise, mapA, mapB, mapAt, bounds: map.bounds as number[], tiles: map.tiles as [number, number][] };
+  const b = map.bounds as number[], ph = (map.photo ?? { size: [4096, Math.round((b[3] - b[1]) / (b[2] - b[0]) * 4096)], x0: b[0], z0: b[1], s: 4096 / (b[2] - b[0]) }) as { size: number[]; x0: number; z0: number; s: number; key?: { x0: number; z0: number; px: number; py: number; s: number } };
+  return { sC, sN, dC, dN, aerial, photoAt: ph, noise, mapA, mapB, mapAt, bounds: b, tiles: map.tiles as [number, number][] };
 }
 /** the real pictures over the small copies the game began with, what is underfoot most first */ export function sharpen(k: { sC: THREE.DataArrayTexture; sN: THREE.DataArrayTexture; dC: THREE.DataArrayTexture; dN: THREE.DataArrayTexture }, r: THREE.WebGPURenderer) { finer(r, [2, 1, 10, 9, 7, 3, 4, 8, 6, 5, 11].flatMap((i) => [{ tex: k.sC, layer: i, file: `ground/s_${i}.webp`, raw: true }, { tex: k.sN, layer: i, file: `ground/n_${i}.webp`, planes: true, raw: true }])); finer(r, [...Array(16).keys()].flatMap((i) => [{ tex: k.dC, layer: i, file: `ground/d_${i}.webp`, raw: true }, { tex: k.dN, layer: i, file: `ground/dn_${i}.webp`, planes: true, raw: true }])); }
 export type Kit = Awaited<ReturnType<typeof loadKit>>;
@@ -45,9 +46,9 @@ export function tools(k: Kit) {
     const l = vary.mul(7), i = floor(l), f = smoothstep(.25, .75, fract(l)).toVar(), o = (q: N) => sin(vec2(q.mul(3.1).add(li), q.mul(7.3).add(1))).mul(.5), a1 = a.add(o(i)), a2 = a.add(o(i.add(1))), c = mix(tC.sample(a1).depth(li).grad(x, y).rgb, tC.sample(a2).depth(li).grad(x, y).rgb, f).div(TEX_MID), p = mix(tP.sample(a1).depth(li).grad(x, y), tP.sample(a2).depth(li).grad(x, y), f).toVar(); return { c: c.toVar(), n: p.xy.mul(2).sub(1).toVar(), r: p.z, h: p.w }; };
   const S = 256 * WRAP, uvm = P.div(S); /** 1 = the maps are loaded here */ const lo = P.sub(k.mapAt.xy), hi = k.mapAt.zw.sub(P), here = smoothstep(1, 24, min(min(lo.x, lo.y), min(hi.x, hi.y))).toVar() as N;
   const mapA = (off?: N): N => (texture(k.mapA) as N).sample(off ? P.add(off).div(S) : uvm).level(0).toVar(), mapB = (): N => (texture(k.mapB) as N).sample(uvm).level(0).toVar(), turn = (): N => textureLoad(k.mapB, ivec2(fract(uvm).mul(MAP * WRAP))).b.mul(255 / 254 * Math.PI / 2);
-  /** the aerial photograph (0..1, linear) */ const [x0, z0, x1, z1] = k.bounds, photo = (bias = 0): N => { const w = vec2(x1 - x0, z1 - z0), g = 2 ** bias; return (texture(k.aerial) as N).sample(P.sub(vec2(x0, z0)).div(w)).grad(gx.mul(g).div(w), gy.mul(g).div(w)).rgb; };
+  /** the aerial photograph (0..1, linear). The Keys lie on the same picture in a place of their own, in the empty bay beside the mainland (geo/extra.py aerial) */ const q = k.photoAt, K2 = q.key, W2 = vec2(q.size[0], q.size[1]) as N, inK = P.y.greaterThan(4000) as N, org = (K2 ? select(inK, vec2(K2.x0 - K2.px / K2.s, K2.z0 - K2.py / K2.s), vec2(q.x0, q.z0)) : vec2(q.x0, q.z0)) as N, dots = (K2 ? select(inK, K2.s, q.s) : float(q.s)) as N, photo = (bias = 0): N => { const g = dots.mul(2 ** bias).div(W2) as N; return (texture(k.aerial) as N).sample(P.sub(org).mul(dots).div(W2)).grad(gx.mul(g), gy.mul(g)).rgb.mul(K2 ? select(inK, vec3(1.35, 1.18, 1.12), vec3(1)) : 1) /* (that flight was darker and bluer) */; };
   /** a line `w` wide around 0 of v, softened to a dot's width, fading out where it is finer than a dot */ const line = (v: N, w: number): N => { const f = fwidth(v).max(1e-4), a = v.abs(); return smoothstep(f.mul(.75).add(w / 2), float(w / 2).sub(f.mul(.75)).max(0), a).mul(min(1, float(w).div(f).mul(1.4))); };
   const rot = (v: N, a: N): N => { const c = cos(a), s = sin(a); return vec2(v.x.mul(c).add(v.y.mul(s)), v.y.mul(c).sub(v.x.mul(s))); }, unrot = (v: N, a: N): N => { const c = cos(a), s = sin(a); return vec2(v.x.mul(c).sub(v.y.mul(s)), v.x.mul(s).add(v.y.mul(c))); };
-  /** random number of a square */ const h2 = (v: N): N => fract(sin(dot(v, vec2(127.1, 311.7))).mul(43758.5453)); void vec3;
+  /** random number of a square */ const h2 = (v0: N): N => { /* (numbers of small squares grow to forty thousand in the Keys, and the sine of ten million is nothing on this chip: every square had the same leaf in the same place, a grid of dots) */ const v = vec2(v0).sub(floor(vec2(v0).div(512)).mul(512)) as N; return fract(sin(dot(v, vec2(127.1, 311.7))).mul(43758.5453)); }; void vec3;
   return { k, W, P, gx, gy, eye, noise, surf, here, mapA, mapB, turn, photo, line, rot, unrot, h2 };
 }

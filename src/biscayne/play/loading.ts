@@ -1,6 +1,7 @@
 import { ROOT } from '../bx';
 import type { Ctx } from '../ctx';
 import { meter } from '../packs';
+import { inKeys } from './save';
 import { sheet } from './ui/skin';
 import { kit, MARK } from './ui/kit';
 import { style } from './ui/style';
@@ -18,14 +19,16 @@ const CSS = `
 .bb-load .in{position:absolute;right:calc(38 * var(--u));bottom:calc(25 * var(--u));display:flex;align-items:center;gap:calc(20 * var(--u))} .bb-load p{margin:0;color:rgba(255,255,255,.8)} .bb-load-bar{width:calc(190 * var(--u));height:max(2px,calc(3 * var(--u)));background:rgba(255,255,255,.2)} .bb-load-bar i{display:block;height:100%;background:#ff94c4;transform-origin:0 50%;transform:scaleX(0);transition:transform .35s ease-out}
 @media (max-aspect-ratio:1/1){.bb-load .who{height:92%;top:20%}} @media (prefers-reduced-motion:reduce){.bb-load img,.bb-load .glow{animation:none!important}}
 `;
+const KEYS: [string, string][] = [['ground', 'Letting the tide in'], ['buildings', 'Straightening the porches'], ['props', 'Planting the mangroves'], ['cars', 'Talking to the truck'], ['people', 'Waking the neighbors'], ['hud', 'Looking for the key']];
 export function start(c: Ctx) {
-  style(); const ui = document.getElementById('ui')!; kit(ui); sheet('loading', CSS); const el = document.createElement('div'); el.className = 'bb-load'; el.setAttribute('role', 'status'); el.innerHTML = `<div class="mk"><div class="glow">${MARK}</div>${MARK}</div><div class="in"><p>Opening Miami</p><div class="bb-load-bar"><i></i></div></div>`; ui.append(el);
+  const keys = inKeys(c.q), SAID = keys ? KEYS : SAY;
+  style(); const ui = document.getElementById('ui')!; kit(ui); sheet('loading', CSS); const el = document.createElement('div'); el.className = 'bb-load'; el.setAttribute('role', 'status'); el.innerHTML = `<div class="mk"><div class="glow">${MARK}</div>${MARK}</div><div class="in"><p>${keys ? 'Key Largo, Florida' : 'Opening Miami'}</p><div class="bb-load-bar"><i></i></div></div>`; ui.append(el);
   const bar = el.querySelector<HTMLElement>('.bb-load-bar i')!, p = el.querySelector('p')!; let most = 0, parts = 0; const all = Object.values(WEIGHT).reduce((a, b) => a + b, 0), show = (k: number) => { if (k <= most) return; most = k; bar.style.transform = `scaleX(${most.toFixed(3)})`; };
   // one print after the other, the next only fetched when it is its turn; a short wait sees none but the mark
   const gone = () => !el.isConnected || el.classList.contains('off'), t0 = performance.now(), print = async (i: number): Promise<void> => {
     const [k, x, lean] = PRINTS[i % PRINTS.length], f = document.createElement('figure'); f.className = lean > 0 ? 'a' : 'b'; f.innerHTML = `<div class="band"><img alt="" src="${ROOT}ui/${k}.webp"></div><img class="who" alt="" src="${ROOT}ui/${k}_p.webp" style="left:${x * 100}%">`; const ims = [...f.querySelectorAll('img')]; const ok = await Promise.all(ims.map((m) => m.decode())).then(() => true, () => false); if (!ok || gone()) return; if (!i) await new Promise((r) => setTimeout(r, Math.max(0, 1900 - (performance.now() - t0)))); if (gone() || most > .97) return;
     const old = el.querySelector('figure.on'); if (old) { old.classList.remove('on'); setTimeout(() => old.remove(), 700); await new Promise((r) => setTimeout(r, 480)); } el.insertBefore(f, el.querySelector('.in')); el.classList.add('pics'); f.getBoundingClientRect(); f.classList.add('on'); setTimeout(() => { if (!gone()) void print(i + 1); }, EACH); }; void print(0);
-  c.on('progress', (g: Record<string, number>) => { let sum = 0; for (const [k, w] of Object.entries(WEIGHT)) sum += w * (g['part:' + k] ? 1 : Math.min(.95, g[k] ?? 0)); parts = sum; const now = SAY.find(([k]) => !g['part:' + k]); if (now && p.textContent !== now[1]) p.textContent = now[1]; mix(); });
+  c.on('progress', (g: Record<string, number>) => { let sum = 0; for (const [k, w] of Object.entries(WEIGHT)) sum += w * (g['part:' + k] ? 1 : Math.min(.95, g[k] ?? 0)); parts = sum; const now = SAID.find(([k]) => !g['part:' + k]); if (now && p.textContent !== now[1]) p.textContent = now[1]; mix(); });
   /** what has come over the line, byte for byte; what has been made of it; the programs that are there */ const mix = () => { const s = c.sys.engine?.soon, made = s ? Math.min(1, (s.asked - s.pending - s.waiting) / PROGRAMS) : 1; show(.99 * (.28 * Math.min(1, meter.got / meter.want) + .34 * parts / all + .38 * made)); };
   const watch = setInterval(() => { mix(); if (!el.isConnected || document.body.dataset.ready) { show(1); clearInterval(watch); return; } if (parts > all - .01) p.textContent = 'Switching on the light'; }, 60);
   (c.sys as any).loading = el;

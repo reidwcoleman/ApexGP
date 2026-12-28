@@ -60,14 +60,14 @@ export class Gps {
   /** the way there, at once (a few milliseconds); null = no more way. False: no road leads there */
   to(q: Goal | null): boolean {
     const p = this.p; if (!q) { p.route = null; this.goal = null; return true; } if (p.fun?.run) return false; /* (a sprint keeps its own line) */
-    const s = p.sim, w = this.router.route(s.x, s.z, s.y, s.yaw, q); if (!w || w.p.length < 6) { p.route = null; p.say({ title: 'No road leads there', kind: 'bad' }); return false; } p.route = { ...w, name: q.name ?? '' }; this.goal = { ...q }; this.adopt(); return true;
+    const s = p.here ?? p.sim, w = this.router.route(s.x, s.z, s.y, s.yaw, q); if (!w || w.p.length < 6) { p.route = null; p.say({ title: 'No road leads there', kind: 'bad' }); return false; } p.route = { ...w, name: q.name ?? '' }; this.goal = { ...q }; this.adopt(); return true;
   }
   /** lines also come from elsewhere (lifts, sprints): whatever lies in p.route is told */
   private adopt() { const r = this.p.route, p = r.p, n = p.length / 3, S = this.S = new Float32Array(n); for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 2] - p[i * 3 - 1]); if (this.goal && Math.hypot(this.goal.x - p[n * 3 - 3], this.goal.z - p[n * 3 - 1]) > 80) this.goal = null; this.of = r; this.length = S[n - 1]; this.turns = this.p.fun?.run ? [] : this.router.turns(r, r.name ?? ''); this.k = this.i = this.s = 0; this.lost = this.against = 0; this.calm = 4; }
   /** metres still to drive; 0 without a way */ get left() { return this.of ? Math.max(0, this.length - this.s) : 0; }
   get end(): [number, number, number] | null { const q = this.of?.p; return q ? [q[q.length - 3], q[q.length - 2], q[q.length - 1]] : null; }
   update(dt: number) {
-    const P = this.p, r = P.route; if (r !== this.of) { if (!r) { this.of = null; this.turns = []; return; } this.adopt(); } if (!r) return; const s = P.sim, p = r.p as number[], n = p.length / 3;
+    const P = this.p, r = P.route; if (r !== this.of) { if (!r) { this.of = null; this.turns = []; return; } this.adopt(); } if (!r) return; const s = P.here ?? P.sim, p = r.p as number[], n = p.length / 3;
     // where on the line: only a little way on from last time, so that a street crossed twice is not mistaken
     let best = 1e9, at = this.i, k0 = 0; const S = this.S, from = Math.max(0, this.i - 3); for (let i = from; i < n - 1 && S[i] < S[this.i] + 90; i++) { const o = i * 3, ux = p[o + 3] - p[o], uz = p[o + 5] - p[o + 2], k = Math.max(0, Math.min(1, ((s.x - p[o]) * ux + (s.z - p[o + 2]) * uz) / (ux * ux + uz * uz || 1))), d = Math.hypot(p[o] + ux * k - s.x, p[o + 2] + uz * k - s.z) + Math.max(0, S[i] - S[this.i] - 25) * .02; if (d < best) { best = d; at = i; k0 = k; } }
     this.i = at; this.off = best; this.s = S[at] + (S[at + 1] - S[at]) * k0; while (this.k < this.turns.length - 1 && this.s > this.turns[this.k].e) { this.k++; this.calm = 4; } if (s.speed > 2) this.calm -= dt;
@@ -75,7 +75,7 @@ export class Gps {
     if ((this.lost > 1.1 || this.against > 1.4) && this.rest < 0 && s.air < .3) { this.rest = 1.6; this.again(); }
   }
   /** another street was taken: the way from here, without a word */
-  private again() { const P = this.p, s = P.sim, e = this.end!, q = this.goal ?? { x: e[0], y: e[1], z: e[2] }, w = this.router.route(s.x, s.z, s.y, s.yaw, q); this.lost = this.against = 0; if (!w || w.p.length < 6) return; const g = this.goal; P.route = { ...w, name: P.route.name }; this.goal = g; this.adopt(); this.calm = 0; }
+  private again() { const P = this.p, s = P.here ?? P.sim, e = this.end!, q = this.goal ?? { x: e[0], y: e[1], z: e[2] }, w = this.router.route(s.x, s.z, s.y, s.yaw, q); this.lost = this.against = 0; if (!w || w.p.length < 6) return; const g = this.goal; P.route = { ...w, name: P.route.name }; this.goal = g; this.adopt(); this.calm = 0; }
   /** what the card says now, or null */
   card(): { kind: TurnKind; text: string; d: number; name: string } | null {
     if (!this.of || !this.turns.length) return null; const t = this.turns[this.k], d = Math.max(0, t.s - this.s), v = this.p.sim.speed, soon = Math.max(95, Math.min(260, 60 + v * 6)); if (d < soon) return { kind: t.kind, text: t.text, d, name: t.name };

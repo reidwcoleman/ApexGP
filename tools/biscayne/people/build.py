@@ -5,7 +5,7 @@ import os, sys, json, time
 from isl import *; from roster import *
 from PIL import Image; from scipy import ndimage as nd
 OUT = ROOT + '/public/biscayne/people/t'; PC = SRC + '/piece'; os.makedirs(OUT, exist_ok=True); os.makedirs(PC, exist_ok=True)
-TEX = 1024; Q = dict(c=80, n=44, m=48, k=72)
+TEX = 1024; Q = dict(c=84, n=60, m=52, k=72)
 leg = [i for i, b in enumerate(BONES) if any(k in b for k in ('Thigh', 'Calf', 'Foot', 'Toe'))]; ARM = [i for i, b in enumerate(BONES) if any(k in b for k in ('UpperArm', 'Forearm', 'Hand', 'Finger'))]; HAND = [i for i, b in enumerate(BONES) if 'Hand' in b or 'Finger' in b]
 SK = {s: json.load(open(f'{SRC}/raw/skel_{s}.json'))['bind'] for s in 'fm'}
 sexof = lambda n: 'f' if 'Female' in n else 'm'
@@ -150,8 +150,22 @@ def neutral(lin, zone, dye, dark=False):
     l = np.maximum(lin @ np.array([.2126, .7152, .0722], np.float32), 1e-4); m = zone.astype(np.float32); base = np.exp(nd.gaussian_filter(np.log(l) * m, 26) / np.maximum(nd.gaussian_filter(m, 26), 1e-3))
     if dark: # two tones: each against its own
         med = np.median(l[zone]); lo = nd.gaussian_filter(l, 2) < med * .72 if (l[zone] < med * .6).mean() > .12 else nd.gaussian_filter(l, 2) < med * 1.45; a, b = np.median(l[zone & lo]), np.median(l[zone & ~lo]); e = nd.binary_dilation(lo, iterations=4) & ~nd.binary_erosion(lo, iterations=4); base = nd.gaussian_filter(np.where(lo, a, b).astype(np.float32), 1.2); l = np.where(e, base, l)
-    t = nd.gaussian_filter(np.clip(l / base, .15, 2.2), .6) ** .85; return t
+    b = np.log(np.clip(l / base, .15, 2.2)); mid = nd.gaussian_filter(b, 3); return np.exp(mid * .42 + (b - mid) * 1.15)  # (the big folds' printed shade goes: the relief makes its own; seams, threads and creases stay)
 SKINPARTS = json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/skinparts.json'))
+T0 = np.array([.420, .245, .165])  # (the same as in faces.py)
+def evenskin(c, sk, cov):
+    """arms, hands, legs, chest: the light and shade of the photograph out, their middle on the one tone all skin has; veins, knuckles, nails, red elbows stay"""
+    w = np.where(sk > .6, 1, 0).astype(np.float32)
+    if w.sum() < 400: return c
+    ll = np.log(np.maximum(srgb2lin(c), 2e-4)); f = lambda s: np.stack([nd.gaussian_filter(ll[..., i] * w, s) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(w, s), 1e-3)[..., None]; far, near = f(70), f(16); gl, nl = far.mean(-1, keepdims=True), near.mean(-1, keepdims=True); out = (ll - near) * 1.05 + (nl - gl) * .25 + ((near - nl) - (far - gl)) * .8; m = w > 0; out -= np.median(out[m], 0); lin = T0 * np.exp(np.clip(out, -2.5, .7)); e = np.where(lin <= .0031308, lin * 12.92, 1.055 * np.maximum(lin, 1e-6) ** (1 / 2.4) - .055); k = nd.gaussian_filter(np.clip(sk, 0, 1), .7)[..., None]; return np.clip(c * (1 - k) + e * k, 0, 1).astype(np.float32)
+def flatcloth(c, nr, zones, sk):
+    """cloth without the light of the photographer's lamps: broad shade out, printed folds halved, threads and seams sharper, and their relief added to the normals"""
+    lin = np.maximum(srgb2lin(c), 2e-4); ll = np.log(lin @ np.array([.2126, .7152, .0722], np.float32)); g = np.zeros_like(ll); hp = np.zeros_like(ll)
+    for z in zones:
+        w = (z & (sk < .3)).astype(np.float32)
+        if w.sum() < 400: continue
+        f = lambda s: nd.gaussian_filter(ll * w, s) / np.maximum(nd.gaussian_filter(w, s), 1e-3); a, b = f(30), f(2.5); med = np.median(ll[w > 0]); d = np.clip(-(a - med) * .45 - (b - a) * .38 + (ll - b) * .25, -.8, .8); g = np.where(w > 0, d, g); hp = np.where(w > 0, np.clip(ll - b, -.35, .35), hp)
+    lin = lin * np.exp(g)[..., None]; e = np.where(lin <= .0031308, lin * 12.92, 1.055 * np.maximum(lin, 1e-6) ** (1 / 2.4) - .055); hp = nd.gaussian_filter(hp, .6); n2 = nr.copy(); n2[..., 0] = np.clip(nr[..., 0] * 1.18 - .09 + (np.roll(hp, 1, 1) - np.roll(hp, -1, 1)) * .55, 0, 1); n2[..., 1] = np.clip(nr[..., 1] * 1.18 - .09 + (np.roll(hp, -1, 0) - np.roll(hp, 1, 0)) * .55, 0, 1); return np.clip(e, 0, 1).astype(np.float32), n2
 def build(n, C):
     t0 = time.time(); s = sexof(n); a, m = load(n); mats = m['mats']; pos, nrm, uv, si, sw = a['pos'].astype(float), a['nrm'].astype(float), a['uv'].astype(float).copy(), a['si'], a['sw']; uv[:, 1] = 1 - uv[:, 1]; uv = np.clip(uv, 0, 1); idx = a['idx'].reshape(-1, 3); tri = a['tri']; shapes = [k for k in a if k.startswith('m_')]; info = {'name': n, 'sex': s, 'pieces': {}}
     W = np.zeros((len(pos), 55)); np.add.at(W, (np.arange(len(pos))[:, None], si), sw); W[:, 0] *= (W.sum(1) < .5) | (W[:, 0] > .3)
@@ -188,7 +202,7 @@ def build(n, C):
             cc, up_ = neck(s); D_ = (hat_[..., :3] - cc) @ up_; lim = .012 if s == 'f' else -.012; sm0 = nd.gaussian_filter(hL[..., 0], 9); fine_ = (abs(hL[..., 0] - sm0) > 3.2) | (abs(hL[..., 1] - nd.gaussian_filter(hL[..., 1], 9)) > 3.5); bad = nd.binary_dilation(fc & (D_ < -.03) & fine_, iterations=3) & fc & (D_ < -.024) if s == 'f' else np.zeros_like(fc); bad |= nd.binary_dilation(fc & (D_ < lim - .004) & (hair > .12), iterations=4) & fc & (D_ < lim); keepc = fc & ~bad; 
             if bad.any():
                 sm_ = np.stack([nd.gaussian_filter(np.where(keepc, hc[..., i], 0), 14) / np.maximum(nd.gaussian_filter(keepc.astype(np.float32), 14), 1e-3) for i in range(3)], -1); far_ = fill(hc, keepc); w_ = nd.gaussian_filter(bad.astype(np.float32), 2)[..., None]; hc = hc * (1 - w_) + np.where(nd.gaussian_filter(keepc.astype(np.float32), 14)[..., None] > .02, sm_, far_) * w_; hn = hn * (1 - w_) + np.array([.5, .5, 1.]) * w_; skin = np.where(bad, 1, skin); hair = np.where(bad, 0, hair)
-        if n in HEADS or n in TOPS: save['hc'], save['hn'], save['hm'] = Image.fromarray((hc * 255 + .5).astype(np.uint8)), gray([hn[..., 0], hn[..., 1]], TEX), gray([hg, skin, hair], 512)
+        if n in HEADS: save['hc'], save['hn'], save['hm'] = Image.fromarray((hc * 255 + .5).astype(np.uint8)), gray([hn[..., 0], hn[..., 1]], TEX), gray([hg, skin, hair], 512)
     if n in TOPS:
         c, nr, g, at, cov = tex('body', 'body')
         if n in CLEAN: c, nr, g = clean(n, c, nr, g)
@@ -201,6 +215,7 @@ def build(n, C):
         if parts.get('foot'): ok |= (Lg > .5) & (y < .16)
         if parts.get('all'): ok |= True
         sk = np.where(at[..., 4] > .985, np.maximum(sk, .0 if parts.get('gloves') else (d < 6) * 1.), sk) * ok; sk = fill(nd.gaussian_filter(nd.median_filter(fill(sk.astype(np.float32), cov), 5), .9), cov); dye = np.zeros_like(sk); im2, _ = raster(uv, idx[np.isin(piece, ['legs'])], np.ones((len(pos), 1)), TEX); ft, _ = raster(uv, idx[piece == 'feet'], np.ones((len(pos), 1)), TEX)
+        c, nr = flatcloth(c, nr, [cov & (im2[..., 0] < .5) & (ft[..., 0] < .5), cov & (im2[..., 0] > .5), cov & (ft[..., 0] > .5)], sk); lin = srgb2lin(c); L = lab(lin)
         for nm, z in (('top', cov & (im2[..., 0] < .5) & (ft[..., 0] < .5)), ('legs', cov & (im2[..., 0] > .5)), ('feet', cov & (ft[..., 0] > .5))):
             q = z & (sk < .2)
             if q.sum() < 400: info[nm] = None; continue
@@ -208,9 +223,10 @@ def build(n, C):
                 t = neutral(lin, q, None, n == 'Sports_Male_04'); w = nd.gaussian_filter((z & (sk < .5)).astype(np.float32), .7)[..., None]; k = (.34 * t)[..., None]; enc = np.where(k <= .0031308, k * 12.92, 1.055 * np.maximum(k, 1e-6) ** (1 / 2.4) - .055); c = np.clip(c * (1 - w) + enc * w, 0, 1).astype(np.float32); dye = np.where(z, 1 - sk, dye); info[nm] = {'col': [.34 * float(t[q].mean())] * 3, 'share': 1, 'neutral': 1}; continue
             ab = L[q]; h, e = np.histogramdd(ab[:, 1:], bins=[np.arange(-60, 80, 5), np.arange(-70, 90, 5)]); h = nd.gaussian_filter(h, 1); i = np.unravel_index(h.argmax(), h.shape); cen = np.array([e[0][i[0]] + 2.5, e[1][i[1]] + 2.5]); near = np.linalg.norm(ab[:, 1:] - cen, axis=1) < 11; Lm = np.median(ab[near, 0]); tol = max(15, 1.5 * ab[near, 0].std() + 8); r = np.exp(-(np.maximum(np.linalg.norm(L[..., 1:] - cen, axis=-1) - 9, 0) / 7) ** 2) * np.exp(-(np.maximum(abs(L[..., 0] - Lm) - tol * 1.3, 0) / 10) ** 2); dye = np.where(z, r * (1 - sk), dye); w = q & (r > .5); info[nm] = {'col': lin[w].mean(0).round(4).tolist(), 'share': round(float(w.sum() / q.sum()), 2)}
         if n in NEUTRAL: c = fill(c, cov)
-        dye = fill(nd.gaussian_filter(fill(dye.astype(np.float32), cov), .8), cov); bare = cov & (sk > .7) & (at[..., 4] < .3); bare = bare if bare.sum() > 3000 else hand & (sk > .6); info['hand'] = np.median(lin[bare], 0).round(4).tolist() if bare.sum() > 100 else info['skin']
+        c = evenskin(c, sk * cov, cov); ce_ = nd.binary_erosion(cov, iterations=1); c, nr = fill(c, ce_), fill(nr, ce_)  # (the strip beyond every seam in the new tone too)
+        dye = fill(nd.gaussian_filter(fill(dye.astype(np.float32), cov), .8), cov); bare = cov & (sk > .7) & (at[..., 4] < .3); bare = bare if bare.sum() > 3000 else hand & (sk > .6); info['hand'] = T0.tolist()
         c_, u_ = neck(s); Dn = (at[..., :3] - c_) @ u_; bn = cov & (sk > .7) & (Dn > -.17) & (Dn < -.05) & (abs(at[..., 0]) < .15) & (at[..., 2] > c_[2] - .05)  # where the chest of the head's picture meets the body: one tone
-        if info.get('chest') and bn.sum() > 250: info['chest'] = (np.array(info['chest']) * np.array(info['hand']) / np.maximum(np.median(lin[bn], 0), .01)).round(4).tolist()
+        if False: info['chest'] = (np.array(info['chest']) * np.array(info['hand']) / np.maximum(np.median(lin[bn], 0), .01)).round(4).tolist()
         save['bc'], save['bn'], save['bm'] = Image.fromarray((c * 255 + .5).astype(np.uint8)), gray([nr[..., 0], nr[..., 1]], TEX), gray([g, fill(sk, cov), fill(dye, cov)], 512)
         dbg = c * .55 + .45 * np.stack([sk, dye, 0 * sk], -1); info['_dbg'] = 1; Image.fromarray((np.clip(dbg, 0, 1) * 255).astype(np.uint8)).resize((512, 512)).save(f'{PC}/{n}_dbgb.jpg')
     Image.fromarray((np.clip(hc * .55 + .45 * np.stack([skin, 0 * skin, hair], -1), 0, 1) * 255).astype(np.uint8)).resize((512, 512)).save(f'{PC}/{n}_dbgh.jpg')

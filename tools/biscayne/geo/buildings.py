@@ -4,12 +4,25 @@ from regions import num0
 from roads import num
 from zones import zone_of, IDS
 import photo
-TYPES = ['deco_hotel', 'med_revival', 'mimo', 'walkup', 'shopfront', 'house', 'villa', 'condo_tower', 'glass_tower', 'hotel_slab', 'garage', 'warehouse', 'civic', 'roof_canopy', 'kiosk', 'arena', 'construction', 'garden_wall']
+TYPES = ['deco_hotel', 'med_revival', 'mimo', 'walkup', 'shopfront', 'house', 'villa', 'condo_tower', 'glass_tower', 'hotel_slab', 'garage', 'warehouse', 'civic', 'roof_canopy', 'kiosk', 'arena', 'construction', 'garden_wall', 'stilt_house', 'trailer', 'marina_shed']
 KNOWN = {'Panorama Tower': 265, 'Four Seasons Hotel': 240, 'Southeast Financial Center': 233, 'Aston Martin Residences': 249, 'Miami Tower': 191, 'Brickell World Plaza': 148, 'Marquis': 207, 'Wells Fargo Center': 197, '900 Biscayne': 198, 'Brickell City Centre': 30, 'One Thousand Museum': 216, 'Freedom Tower': 78, 'Stephen P. Clark': 155, 'Waldord Astoria': 300, 'Kaseya Center': 42, 'Espirito Santo': 148, '701 Brickell': 137, 'Brickell Flatiron': 224, 'Paramount Miami Worldcenter': 213, 'Biscayne Tower': 150, 'Miami-Dade County Courthouse': 110, 'Continuum': 130, 'Portofino Tower': 148, 'Fontainebleau': 45, 'Frost Museum': 24, 'Loews': 58}
 # houses of the mainland without any height in OSM, judged from the aerial photograph (shadow and lean): x, z, metres, kind
 EYE = [(-2606, -1268, 12, 11), (-3660, 260, 14, 12), (-3037, -2185, 16, 10), (-2856, -1456, 24, 4), (-3121, -1445, 20, 10), (-2937, 1117, 165, 7), (-2904, 223, 30, 8), (-2747, -2385, 100, 7), (-3107, -507, 25, 10), (-3073, 1618, 45, 9), (-3152, -364, 180, 7), (-3035, 1364, 187, 7), (-3389, 1754, 40, 9), (-3150, -426, 110, 7), (-2982, 232, 22, 4), (-2892, -47, 300, 8), (-2944, 1538, 12, 10), (-3789, 1574, 28, 7), (-3113, -1349, 22, 12), (-2932, 1850, 160, 9), (-2977, -2698, 24, 3),
     (-3477, 1542, 35, 10), (-3178, 828, 130, 7), (-3159, 1919, 30, 10), (-2957, -2536, 13, 10), (-3300, 1427, 224, 7), (-3721, 1892, 42, 9), (-3373, 1524, 36, 10), (-2943, 1625, 14, 10), (-3703, -565, 11, 11), (-3115, 816, 140, 16), (-3006, 1285, 130, 8), (-3604, 1131, 75, 9), (-3266, 1563, 90, 8), (-3357, 2313, 60, 7), (-3685, 59, 18, 3), (-3496, 1253, 95, 9), (-3824, 1653, 32, 7), (-3455, 1441, 8, 4), (-3070, -2530, 22, 10), (-3425, 443, 75, 8), (-3188, 1031, 28, 10), (-3385, 365, 30, 8), (-2838, -2755, 60, 7), (-3766, 1958, 32, 7), (-2605, -2440, 48, 10), (-2946, 365, 24, 8), (-2451, -57, 9, 4),
     (-2398, 1181, 8, 10), (-3742, 653, 14, 10), (-3255, -495, 180, 7), (-2942, 318, 24, 4), (-3057, 877, 40, 9), (-3192, -513, 26, 16), (-3783, 1368, 20, 16), (-3593, 443, 8, 4), (-3555, 579, 10, 11), (-2501, 1083, 14, 3), (-3304, -244, 110, 7), (-3117, -196, 16, 4), (-3851, 1884, 24, 7), (-3087, -508, 45, 9), (-3062, -2706, 26, 3), (-3067, 349, 36, 8), (-2572, -2387, 110, 7), (-3019, 279, 28, 8), (-3200, 1898, 100, 8), (-2981, 274, 26, 8), (-3099, 1947, 120, 7), (-2866, -2317, 24, 3), (-3372, 1474, 40, 7)]
+def key_house(b, use, h, r):
+    """kind, height to the eaves and floors of a house in the Keys, from what FEMA says it is, its size and its height over all"""
+    g, a = b['g'], b['g'].area; e = np.array(shapely.oriented_envelope(g).exterior.coords)[:3] if g.geom_type == 'Polygon' else np.array(shapely.oriented_envelope(g.convex_hull).exterior.coords)[:3]; L, W = sorted(np.hypot(*np.diff(e, axis=0).T))[::-1]; c = g.centroid; bt = b['t'].get('building', 'yes'); yard = min(np.hypot(c.x + 2530, c.y - 6290), np.hypot(c.x + 1560, c.y - 5310)); h = h or 0; occ, u = use
+    if bt == 'roof': return 13, 3.2, 1
+    if a < 26: return 14, 2.8, 1
+    if occ in ('Assembly', 'Education') or u == 'Emergency Response' or b['t'].get('amenity') in ('place_of_worship', 'school', 'fire_station') or bt in ('church', 'school'): return 12, float(np.clip(h, 4.5, 9)), 1
+    if yard < 190 and a > 330 and occ != 'Residential': return 20, float(np.clip(h, 8.5, 12)), 1
+    if u == 'Manufactured Home' or a < 92 and L / max(W, 1) > 2.35 and h < 5: return 19, 2.9, 1
+    if occ == 'Commercial' or bt in ('commercial', 'retail', 'office'): return (4, float(np.clip(h, 4.2, 7.2)), 1 if h < 6.4 else 2) if u != 'Parking' and u != 'Personal and Repair Services' or a < 160 else (11, float(np.clip(h, 4.6, 7.5)), 1)
+    if occ in ('Industrial', 'Utility and Misc') or u == 'General Services' and a > 220: return 11, float(np.clip(h, 4.6, 8)), 1
+    if a > 420 and (u in ('Multi - Family Dwelling', 'Temporary Lodging', 'Institutional Dormitory') or bt in ('hotel', 'apartments')) or a > 700: n = 3 if h > 10 else 2 if h > 6 else 1; return 3, n * 3.1 + .5, n
+    if (h > 6.1 or not h and r < .4) and a > 48: return 18, float(np.clip((h or 7.4) - 1.7, 5.3, 7.9)), 2
+    n = 2 if h > 7.6 else 1; return 5, float(np.clip((h or 4.8) - 1.4, 3., 3.9 if n == 1 else 6.4)), n
 def split_holes(p):
     """rings only: a footprint with a courtyard is cut in two through the courtyard"""
     if not p.interiors: return [p]
@@ -50,12 +63,20 @@ def main():
         else: out.append(r)
     out += [r for r in pt if 'used' in r]
     # the county's footprints where OSM has nothing
-    cb = json.load(open(SRC + 'county_buildings.json'))['features']; tr = STRtree([r['g'] for r in out]); near = polys(R['road'].buffer(1)); shapely.prepare(near); add = 0
+    cb = json.load(open(SRC + 'houses_all.json'))['features']; tr = STRtree([r['g'] for r in out]); near = polys(R['road'].buffer(1)); shapely.prepare(near); add = 0
+    kf = [f for f in cb if 'keys' in f['properties']]; kg = [polys(shapely.make_valid(shapely.transform(shapely.from_geojson(json.dumps(f['geometry'])), lambda c: np.c_[(c[:, 0] - LON0) * KX, -(c[:, 1] - LAT0) * KZ]))) for f in kf]; kt = STRtree(kg)
     for f in cb:
         g = polys(shapely.make_valid(shapely.transform(shapely.from_geojson(json.dumps(f['geometry'])), lambda c: np.c_[(c[:, 0] - LON0) * KX, -(c[:, 1] - LAT0) * KZ])))
-        if g.area < 60 or len(tr.query(g, predicate='intersects')) or near.intersects(g): continue
+        if g.area < (14 if 'keys' in f['properties'] else 60) or len(tr.query(g, predicate='intersects')) or near.intersects(g): continue
         add += 1; hh = f['properties'].get('HEIGHT') or 0; out.append(dict(g=g, t={'building': 'yes'}, h=hh * .3048 if hh > 6 else None, lv=None, base=0., part=False, name=''))
     print('county added', add)
+    rk = np.random.default_rng(77); nk = {}
+    for r in out:          # the Keys: what stands on the lot of the house, or is far too big for one, is gone; all others get their kind
+        c = r['g'].centroid
+        if c.y < 4300: continue
+        if r['g'].distance(KEY['lot']) < 6 or KEY['cut'].contains(c) is False: r['gone'] = 1; continue
+        j = kt.query(r['g'], predicate='intersects'); j = max(j, key=lambda k: kg[k].intersection(r['g']).area, default=None); pr = kf[j]['properties'] if j is not None else {}; r['kt'] = key_house(r, (pr.get('occ'), pr.get('use')), r['h'] or pr.get('h'), rk.random()); r['h'], r['lv'] = r['kt'][1], None; nk[TYPES[r['kt'][0]]] = nk.get(TYPES[r['kt'][0]], 0) + 1
+    out = [r for r in out if 'gone' not in r]; print('houses of the Keys', nk)
     # judged by eye; and towers whose outline is the whole block: a garage podium with a slimmer tower on it
     tr = STRtree([r['g'] for r in out]); eye = {}
     for x, z, h, k in EYE:
@@ -118,7 +139,8 @@ def main():
     for i, b in enumerate(B_):
         t, h, a, z, nm, r = b['t'], H[i] - b['base'], b['a'], IDS[zn[i]], b['name'].lower(), rnd.random(); bt = t.get('building', 'yes'); shop = len(shops.query(G[i].buffer(3), predicate='intersects')); x, zz = cx[i]; c = None; res = bt in ('apartments', 'residential') or 'condo' in nm
         beach = z in ('ocean_drive', 'south_beach', 'south_pointe')
-        if 'eye' in b: c = b['eye'] if h < 200 or b['eye'] != 10 else 7
+        if 'kt' in b: c = b['kt'][0]
+        elif 'eye' in b: c = b['eye'] if h < 200 or b['eye'] != 10 else 7
         elif bt == 'roof' or t.get('building:part') == 'roof': c = 13
         elif bt == 'construction' or 'construction' in t: c = 16
         elif bt in ('parking', 'garages') or t.get('amenity') == 'parking' or 'garage' in nm or 'parking' in nm: c = 10
@@ -158,7 +180,8 @@ def main():
         if k <= best.get(own[i], -9) + .3: front[i] = 3
     yb = np.array([min(land_h(*p.T)) for p in pts]) - .05; fl = np.clip(np.round((H - base) / np.where(np.isin(ty, (4, 8, 11, 12)), 4., np.where(H > 40, 3.3, 3.45))), 1, 90)
     for i, b in enumerate(B_):
-        if b['lv'] and not b['part']: fl[i] = np.clip(b['lv'], 1, 90)
+        if 'kt' in b: fl[i] = b['kt'][2]
+        elif b['lv'] and not b['part']: fl[i] = np.clip(b['lv'], 1, 90)
     roof_, front_, gap_, seeds = roof, front, gap, rnd.integers(0, 65535, len(B_)).astype('u2'); nb = len(B_)
     # garden walls of the villas (work/yards.pkl): one thin house for every straight piece, its street side first.  floors: 1 = a gate at its left end (seen from the street), 2 = at its right end, 4 = low wall with rails
     Y = load('yards'); gp = np.array([g[:2] for g in Y['gates']]).reshape(-1, 2); W = []
@@ -174,5 +197,5 @@ def main():
         Q_ = np.array([w[0] for w in W]); m = len(W); wz = zone_of(*Q_.mean(1).T); wy = land_h(*Q_.reshape(-1, 2).T).reshape(m, 4).min(1) - .02; P = np.concatenate([P, Q_.reshape(-1, 2)]); start = start + [start[-1] + 4 * (k + 1) for k in range(m)]; f8 = lambda a, b: np.concatenate([a, b]); yb, base, H, fl, ty, zn, roof_, front_, gap_, seeds, cx = f8(yb, wy), f8(base, np.zeros(m)), f8(H, np.full(m, 1.9)), f8(fl, [w[1] for w in W]), f8(ty, np.full(m, 17, 'u1')), f8(zn, wz), f8(roof_, np.full((m, 3), 225, 'u1')), f8(front_, np.tile([2, 1, 1, 1], m)), f8(gap_, np.full(4 * m, 20.)), f8(seeds, np.array([w[2] for w in W], 'u2')), f8(cx, Q_.mean(1)); G = list(G) + [Polygon(q) for q in Q_]; print('garden walls', m)
     names = {int(i): b['name'] for i, b in enumerate(B_) if b['name'] and (H[i] > 60 or ty[i] in (12, 15))}
     bx.write(OUT + 'buildings.binz', dict(pts=(np.round(P * 64) / 64).astype('f4'), start=np.array(start, 'u4'), base=(np.round((yb + base) * 128) / 128).astype('f4'), height=(np.round((H - base) * 32) / 32).astype('f4'), floors=fl.astype('u1'), type=ty, seed=seeds, zone=zn.astype('u1'), roof=roof_, tile=np.floor(cx / T).astype('i2'), front=front_.astype('u1'), gap=(np.round(gap_ * 8) / 8).astype('f4')), dict(types=TYPES, zones=IDS, names=names), small=dict(pts=1 / 64, start='delta', base=1 / 128, height=1 / 32, roof='delta', tile='delta', gap=1 / 8))
-    save('buildings', dict(G=G, H=H, base=yb + base, type=ty, zone=zn)); print('buildings', nb, 'walls', len(P), 'types', {TYPES[k]: int((ty == k).sum()) for k in range(18)}, 'fronts', np.bincount(front), 'tallest', sorted(zip(H[:nb].round(), [b['name'] for b in B_]))[-14:], os.path.getsize(OUT + 'buildings.binz') / 1e6, 'MB')
+    save('buildings', dict(G=G, H=H, base=yb + base, type=ty, zone=zn)); print('buildings', nb, 'walls', len(P), 'types', {TYPES[k]: int((ty == k).sum()) for k in range(len(TYPES))}, 'fronts', np.bincount(front), 'tallest', sorted(zip(H[:nb].round(), [b['name'] for b in B_]))[-14:], os.path.getsize(OUT + 'buildings.binz') / 1e6, 'MB')
 if __name__ == '__main__': main(); import runpy; runpy.run_path('tools/biscayne/geo/correct.py')  # (single houses put right, walls on shopping streets marked)

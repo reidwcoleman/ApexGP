@@ -1,7 +1,8 @@
 """The aerial photograph as arrays in game metres: rgb (0.5 m per dot, 20000 x 12000) and vegetation index (NDVI, -1..1 as 0..255)."""
-from base import *
+import os, numpy as np
+SRC = 'assets-src/biscayne/geo/'; WORK = os.environ.get('GEO_WORK', SRC + 'work/')          # (not from base.py: keys.py needs the photograph before the map is there)
 from PIL import Image
-X0, Z0, NX, NZ, PX = -4900, -2850, 20, 12, 1000
+X0, Z0, NX, NZ, PX = -4900, -2850, 20, 21, 1000          # (rows 12 to 14: the bay south of the city, 15 to 20: Key Largo, moved: fetch_keys.py)
 def build():
     A = np.lib.format.open_memmap(WORK + 'rgb.npy', 'w+', 'u1', (NZ * PX, NX * PX, 3)); V = np.lib.format.open_memmap(WORK + 'ndvi.npy', 'w+', 'u1', (NZ * PX, NX * PX)); N = np.lib.format.open_memmap(WORK + 'nir.npy', 'w+', 'u1', (NZ * PX, NX * PX))
     for j in range(NZ):

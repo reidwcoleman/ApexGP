@@ -200,7 +200,8 @@ def main():
         if b - a < 2: continue
         n = e['f'] + e['b'] + e['c']; off = np.array(e['off']); lw = e['lw']; nb = e['b']; mw = e['cls'] <= 1; loc = e['cls'] == 4 and e['one'] is False and n == 2
         J = joints(i, e, inc, C); to = [J[q_].get('mid') for q_ in (0, 1)]; ends_ = lambda k, d=0.: tuple(None if J[q_].get(k) is None else J[q_][k] + d for q_ in (0, 1))
-        for k in range(1, n):
+        plain = 'keys' in e['t'] and e['cls'] >= 4          # (the small streets of the Keys carry no lines)
+        for k in range(1, 1 if plain else n):
             x = (off[k - 1] + off[k]) / 2
             if k == nb and not e['c'] and not e['one']: [run(e, a, b, x + o_, .1, YELLOW, to=tuple(None if t_ is None else t_ + o_ for t_ in to)) for o_ in (-.1, .1)]
             elif e['c'] and k in (nb, nb + e['c']): sg = 1 if k == nb else -1; run(e, a, b, x - .1 * sg, .1, YELLOW, to=ends_('c%d' % (k > nb), -.1 * sg)); run(e, a, b, x + .1 * sg, .1, YELLOW, (3, 9), to=ends_('c%d' % (k > nb), .1 * sg))

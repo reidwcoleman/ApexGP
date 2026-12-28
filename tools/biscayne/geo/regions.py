@@ -131,7 +131,7 @@ def main():
     for i, p in enumerate(pc):
         for n in (p['n0'], p['n1']):
             if n is not None: raised.setdefault(n, []).append(i)
-    ends = [Point(P[nd]).buffer(7.6 if E[l[0][0]]['cls'] >= 4 else 8.5, quad_segs=6) for nd, l in inc.items() if len(l) == 1 and not E[l[0][0]]['one'] and 3 <= E[l[0][0]]['cls'] <= 4 and BOX.buffer(-30).contains(Point(P[nd]))]
+    ends = [Point(P[nd]).buffer((3.4 if 'sandy' in E[l[0][0]]['t'] else 6.) if 'keys' in E[l[0][0]]['t'] else 7.6 if E[l[0][0]]['cls'] >= 4 else 8.5, quad_segs=6) for nd, l in inc.items() if len(l) == 1 and not E[l[0][0]]['one'] and 3 <= E[l[0][0]]['cls'] <= 4 and BOX.buffer(-30).contains(Point(P[nd]))]
     blds = unary_union([a for a in areas(lambda t: 'building' in t and t['building'] not in ('roof', 'no') and not t.get('min_height') and not t.get('building:min_level')) if not a.is_empty]); shapely.prepare(blds)
     ends = [d for d in ends if d.intersection(blds).area < 4]; gfil = []
     alley = []

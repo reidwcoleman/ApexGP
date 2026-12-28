@@ -8,6 +8,7 @@ export interface Lid { /** straight edges, seen from above: a·|x| + b·z < d is
 export const LIDS: Record<string, Lid> = {
   fulgor: { edges: [[1, -.135, .262], [0, -1, -1.512], [0, 1, 2.47]], y: .45, rear: 1.51, front: 2.47 },
   marea: { edges: [[1, .55, 1.61], [1, 0, .64], [.30, 1, 2.27], [0, -1, -1.22]], y: .50, rear: 1.42, front: 2.24 },
+  mule: { edges: [[1, 0, .668], [0, -1, -.992], [0, 1, 2.33]], y: 1.06, rear: .996, front: 2.31 },
   brisa: { edges: [[1, .90, 2.27], [1, 0, .55], [.30, 1, 2.17], [0, -1, -1.02]], y: .50, rear: 1.18, front: 2.14 },
 };
 /** a plane that divides faces: a·|x| + b·y + c·z = d, only where `at` says so */ export type Cut = [number, number, number, number, (x: number, y: number, z: number) => boolean];

@@ -7,6 +7,9 @@ import mapbox_earcut as earcut
 D = load('roads'); E = D['E']; RG = load('regions')
 MM = [(-1.6, .35), (-1.32, .35), (-1.32, 0), (1.32, 0), (1.32, .35), (1.6, .35), (1.6, -.25), (.95, -.5), (.8, -1.4), (-.8, -1.4), (-.95, -.5), (-1.6, -.25)]          # cross sections: metres right of the track, above its top
 MR = [(-2.1, .8), (-1.88, .8), (-1.8, 0), (1.8, 0), (1.88, .8), (2.1, .8), (2.1, -.3), (1.2, -.6), (1., -2.1), (-1., -2.1), (-1.2, -.6), (-2.1, -.3)]
+GIRDER = [(-2.7, -1.12), (2.7, -1.12), (1.8, -2.48), (-1.8, -2.48)]          # under each carriageway of the long bridge to the Keys
+BLOCK = [(-.30, 0), (-.27, .10), (-.12, .34), (-.09, .92), (.09, .92), (.12, .34), (.27, .10), (.30, 0)]          # a concrete barrier across a road
+CLOSED = [(-5.1, .85), (-4.82, .85), (-4.78, 0), (4.78, 0), (4.82, .85), (5.1, .85), (5.1, -1.15), (-5.1, -1.15)]          # the bridge that is closed for works, at the other end of the highway
 def tracks():
     o = []
     for w in ways:
@@ -75,6 +78,7 @@ def prism(g, y0, y1, kind):
     return dict(pos=np.concatenate(P), nrm=np.concatenate(N), idx=np.concatenate(I), kind=np.concatenate(K))
 def main():
     tiles = load('mesh0'); posts = [(x, z, r, y0, y1, 1.) for x, z, r, y0, y1 in load('piers')]; TR = tracks(); solve(TR); key = lambda q: tuple(np.floor(np.asarray(q) / T).astype(int).tolist()); nt = 0; clear = polys(unary_union([RG['road'].buffer(1.), RG['svc'].buffer(.3), RG['solids'].buffer(.6), RG['blds'].buffer(.5)])); shapely.prepare(clear); decks = STRtree([p['poly'] for p in RG['pc']]); pc = RG['pc']; lim = BOX.buffer(-2, join_style='mitre'); shapely.prepare(lim)
+    WL = []
     def add(k, m):
         nonlocal nt
         nt += len(m['idx']); merge(tiles, k, m)
@@ -94,6 +98,19 @@ def main():
             blocked = clear.contains(Point(p)) or any(pc[j]['e'].mean() < ee - 1 for j in decks.query(Point(p).buffer(1.), predicate='intersects'))
             if blocked: s += 3; continue
             on = LAND.contains(Point(p)); g = float(land_h(*p)); r = .58 if prof is MM else .85; add(key(p), column(p, r, g - .3 if on else -4., yy + low - .5)); add(key(p), box(p, np.array([-u[1], u[0]]), 1.35 if prof is MM else 2., .7 if prof is MM else .95, yy + low - .75, yy + low + .03)); posts.append((*p, r, g - .3, yy, 1.)); s += 23. if on else 30.
+    # the long bridge: a box girder from end to end
+    for p in pc:
+        if p['solid'] or p['p'][:, 1].mean() < 3300 or p['e'].max() < 1.6: continue
+        q, e = p['p'][:, :2], np.asarray(p['e']); y = land_h(*q.T) + e; k = rdp(np.c_[q, y * 4], .1)
+        for a, b in zip(k[:-1], k[1:]): add(key((q[a] + q[b]) / 2), sweep(np.array([q[a], q[b]]), np.array([y[a], y[b]]), GIRDER))
+    # the closed one: three spans that end over the water
+    a0 = KEY['stub'][-1]; d = KEY['stub'][-1] - KEY['stub'][0]; d = d / np.hypot(*d); y0 = float(land_h(*a0)); ps = np.array([a0 + d * s for s in (-3, 18, 42, 66)]); ys = y0 + np.array([0, .9, 1.9, 2.6]); n = np.array([-d[1], d[0]])
+    for a in range(3): add(key((ps[a] + ps[a + 1]) / 2), sweep(ps[a:a + 2], ys[a:a + 2], CLOSED)); w_ = [(ps[a] + n * o, ps[a + 1] + n * o) for o in (-4.95, 4.95)]; WL.extend([(*u, *v, ys[a] - .2, ys[a + 1] + .85) for u, v in w_])
+    for s_, y_ in ((1.2, y0 + .1), (64.5, ys[-1] - .03)): q = ps[0] + d * (s_ + 3); A_, B_ = q - n * 4.8, q + n * 4.8; add(key(q), sweep(np.array([A_, B_]), np.array([y_, y_]), BLOCK)); WL.append((*A_, *B_, y_ - .3, y_ + .95))          # (a row of concrete across its mouth and one at its open end: nobody drives off it)
+    for s, y in ((20, ys[1]), (43, ys[2]), (64.5, ys[3])):
+        c = a0 + d * s; add(key(c), box(c, n, 4.6, .6, y - 2.1, y - 1.1))
+        for o in (-3.2, 3.2): add(key(c), column(c + n * o, .55, -4., y - 2.)); posts.append((*(c + n * o), .55, -4., y, 1.))
+    add(key(ps[3]), box(ps[3], d, .12, 5.0, ys[3] - 1.1, ys[3] + .02))
     # docks: planks 0.95 m over the sea on piles
     sea = polys(BOX.difference(LAND.buffer(-.4))); W = [w for w in ways if w['t'].get('man_made') == 'pier' and w['t'].get('floating') != 'x']; g = polys(unary_union([area(w) if area(w) is not None and area(w).area > 3 else LineString(w['p']).buffer(.9 if cum(w['p'])[-1] < 40 else 1.3, cap_style='flat', join_style='mitre') for w in W] + load('yards')['docks'])); nd = 0
     decksolid = polys(unary_union([d['open'] for d in RG['S'].values()])); g = polys(g.intersection(sea).simplify(.08)); save('docks', g)
@@ -108,5 +125,5 @@ def main():
             ex = q.exterior; s = np.arange(1., ex.length, 5.5); pts = shapely.get_coordinates(ex.interpolate(s))
             for a in pts:
                 if not LAND.buffer(.3).contains(Point(a)): add(key(a), column(a, .16, -3.2, 1.25, 5, 12))
-    save('mesh', tiles); w = load('walls'); w = w[np.hypot(w[:, 2] - w[:, 0], w[:, 3] - w[:, 1]) > .05]; f = lambda a: (np.round(np.array(a) * 64) / 64).astype('f4').reshape(-1, 6); bx.write(OUT + 'walls.binz', dict(walls=f(w), posts=f(posts)), dict(walls='x0 z0 x1 z1 y0 y1: parapets and ramp walls', posts='x z radius y0 y1 strength: columns'), small=dict(walls=1 / 64, posts=1 / 64)); print('rail and dock triangles', nt, 'docks', nd, 'walls', len(w), 'posts', len(posts), 'MB %.2f' % (os.path.getsize(OUT + 'walls.binz') / 1e6))
+    save('mesh', tiles); w = np.concatenate([load('walls')] + ([np.array(WL)] if WL else [])); w = w[np.hypot(w[:, 2] - w[:, 0], w[:, 3] - w[:, 1]) > .05]; f = lambda a: (np.round(np.array(a) * 64) / 64).astype('f4').reshape(-1, 6); bx.write(OUT + 'walls.binz', dict(walls=f(w), posts=f(posts)), dict(walls='x0 z0 x1 z1 y0 y1: parapets and ramp walls', posts='x z radius y0 y1 strength: columns'), small=dict(walls=1 / 64, posts=1 / 64)); print('rail and dock triangles', nt, 'docks', nd, 'walls', len(w), 'posts', len(posts), 'MB %.2f' % (os.path.getsize(OUT + 'walls.binz') / 1e6))
 if __name__ == '__main__': main()

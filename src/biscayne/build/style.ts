@@ -5,12 +5,14 @@ import { Path, area, deepest, inset, type Solid } from './geom';
 import { landmark } from './landmarks';
 import { lowLook, type LowLook } from './low_style';
 import { roofTone, tower, type TowerLook } from './tower_style';
+import { keysLook, KEYZONE, SKIN, type KeysLook } from './keys_look';
 import SG from './signs.json';
 /** From a footprint and a seed to a building's character. Every detail level asks the same questions here, so the windows of the far shader sit where the near ones are built. */
 export interface Win { /** share of the bay, metres */ w: number; h: number; sill: number; kind: 'sash' | 'slider' | 'arch' | 'port' | 'band' | 'strip' | 'shutter' | 'none' }
 export interface Run { path: Path; front: number; gap: number; bays: number; /** plain wall kept at both ends */ m: number; bw: number; /** below this height a neighbour stands against it */ low: number; /** a wall painting instead of windows: 1 + its number */ art?: number; /** windows that go round the corner at the start / the end */ ca?: boolean; cb?: boolean }
 export type Ground = 'shop' | 'loggia' | 'arcade' | 'lobby' | 'house' | 'plain' | 'garage' | 'flats';
 export interface Style {
+  /** a house of the Keys: keys_home.ts draws all of it */ keys?: KeysLook;
   b: Building; r: () => number; poly: number[]; /** the upper body when it stands back from the outline (balconies) */ body: number[]; back: number; runs: Run[]; ground: boolean;
   wall: Paint; trim: Paint; accent: Paint; frame: Paint; roof: Paint; tint: RGB; mirror: number;
   gh: number; fh: number; nf: number; par: number; top: number; roofY: number; bay: number; win: Win; grd: Ground;
@@ -64,6 +66,7 @@ export function describe(b: Building): Style {
   if (t === T.villa && ISLE.has(b.zone) && !medVilla(b.seed) && r() < .7) s.pier = r() < .6 ? P(L.wood, pick(['#8a5f3c', '#6e4a2f', '#a57a50'])) : P(L.coral, '#d9cdb6'); // timber or coral stone between the panes
   // on a shopping street the ground floor is let to shops
   const live = b.front.includes(4), artsy = b.zone === 13 || (b.cx < -3450 && b.cz < -1950); if (live && ground && H > 5.5 && s.cap !== 'canopy' && ((s.grd === 'flats' && t !== T.civic && r() < .9) || (t === T.warehouse && r() < (artsy ? .55 : .4)) || (s.grd === 'lobby' && (t === T.deco_hotel || t === T.mimo) && r() < .5))) s.grd = 'shop'; if (live && s.grd === 'loggia' && b.front.reduce((l, f, i) => { const j = (i * 2 + 2) % b.p.length; return f === 4 ? l + Math.hypot(b.p[j] - b.p[i * 2], b.p[j + 1] - b.p[i * 2 + 1]) : l; }, 0) > 45) s.grd = 'shop'; if (t === T.warehouse && artsy) { s.face = 'blank'; if (r() < .7) s.wall.l = L.plaster; s.pier = s.wall; }
+  /* what is too large for a house of the Keys: pastel, no neon, roofs of tin */ if (b.zone >= KEYZONE) { s.neon = []; s.fins = 0; s.stripes = 0; s.wall = P(wl === L.brick ? L.stucco : wl, jitter(hex(pick(['#f3f0e6', '#f5e6bd', '#dcebe6', '#cfe2e8', '#f1d8c6', '#f6f3ea', '#b9dad3'])), r)); s.pier = s.wall; s.trim = P(L.stucco, '#f5f3ee'); s.accent = P(L.stucco, pick(['#1f6f78', '#27507a', '#58b7ad', '#e0a02c', '#d95d43'])); if (H < 10 && t !== T.warehouse && t !== T.shopfront && t !== T.roof_canopy) { s.cap = 'hip'; s.par = 0; } if (s.cap === 'hip') s.roof = P(L.plain | SKIN.metal, pick(['#dfe3e2', '#c3cac9', '#9fb8bd', '#8fa99a']), 0, 90); }
   tower(s); landmark(s); poly = s.poly; if (s.cap === 'hip') s.par = 0;
   // storeys: the ground floor is taller; the number of floors gives way when the height says otherwise
   let nf = Math.max(1, b.floors), gh = 0; const top = b.base + H, avail = Math.max(2.3, H - s.par); if (!ground) { nf = Math.max(1, Math.round(avail / 3.25)); s.gh = 0; s.fh = avail / nf; } else { const g = s.grd === 'lobby' ? (t === T.arena ? 10 : H > 40 || s.podium ? 6 : 4.6) : s.grd === 'shop' || s.grd === 'loggia' || s.grd === 'arcade' ? 4.1 : 3.3; if (avail < g + 2.5) { if (nf > 1 && avail >= 5.6) { nf = 2; gh = avail * .54; } else { nf = 1; gh = avail; } } else { gh = g; nf = 1 + Math.max(1, Math.round((avail - g) / (s.face === 'curtain' ? 3.9 : t === T.condo_tower ? 3.15 : 3.2))); } s.gh = gh; s.fh = nf > 1 ? (avail - gh) / (nf - 1) : avail; }
@@ -73,7 +76,7 @@ export function describe(b: Building): Style {
   s.runs = runsOf(s.body, info, s); if (ground && H < 24 && s.cap === 'flat' && s.bal !== 'full') s.runs.forEach((q, i) => { // blind side walls in the painters' quarter, now and then elsewhere
     const street = q.front >= 2, ok = t === T.warehouse ? true : (t === T.shopfront || t === T.walkup || t === T.garage || t === T.mimo || t === T.deco_hotel) && !street, h = rng(b.seed * 13 + i * 101 + 3); if (!ok || !q.path.straight || q.path.L < 7 || (q.front === 0 && q.gap < 4) || q.gap < 3 || (t === T.garage && !artsy) || (street && s.face !== 'blank')) return; if (h() < (artsy ? .85 : t === T.warehouse ? .3 : b.zone <= 3 ? .1 : .18)) q.art = 1 + Math.floor(h() * 10); }); s.feat = null; s.info = info;
   if (s.wants ? s.wants !== 'none' : (t === T.deco_hotel && r() < .85) || (t === T.mimo && r() < .5) || (t === T.shopfront && r() < .3)) { let best = -1, sc = 6; const need = s.wants ? 1 : 3, face = s.wants && !s.runs.some((q) => q.front >= 2 && q.bays >= 1) ? 1 : 2; s.runs.forEach((q, i) => { const k = q.front >= face && q.bays >= need ? q.path.L + q.front * 12 : 0; if (k > sc) { sc = k; best = i; } }); if (best >= 0) { const q = s.runs[best]; s.feat = { run: best, kind: s.wants === 'fins' || (!s.wants && t !== T.shopfront && r() < .5) ? (q.path.straight && q.bays >= 4 ? 'fins' : 'tower') : 'tower', bay: q.bays % 2 || r() < .7 ? Math.floor(q.bays / 2) : r() < .5 ? 0 : q.bays - 1 }; if (!q.path.straight) { const m = mainStretch(q.path, info); if (m) { const mid = (m[0] + m[1]) / 2; s.feat.bay = Math.max(0, Math.min(q.bays - 1, Math.floor((mid - q.m) / q.bw))); } } } }
-  lowLook(s, s.wants !== undefined);
+  if (b.zone >= KEYZONE) { s.keys = keysLook(s); if (s.keys) return s; } lowLook(s, s.wants !== undefined);
   return s;
 }
 const mixRoof = (c: RGB, r: () => number): RGB => roofTone(c, r());

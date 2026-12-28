@@ -1,6 +1,6 @@
 """The quarters of the map, as polygons in metres."""
 from base import *
-NAMES = [('ocean_drive', 'Ocean Drive'), ('south_beach', 'South Beach'), ('south_pointe', 'South Pointe'), ('sunset_isles', 'Sunset Islands'), ('venetian', 'Venetian Islands'), ('macarthur', 'MacArthur Causeway'), ('star_island', 'Star Island'), ('palm_island', 'Palm & Hibiscus Islands'), ('downtown', 'Downtown'), ('bayfront', 'Bayfront'), ('brickell', 'Brickell'), ('brickell_key', 'Brickell Key'), ('overtown', 'Overtown'), ('wynwood', 'Wynwood'), ('edgewater', 'Edgewater'), ('little_havana', 'Little Havana'), ('port', 'PortMiami')]
+NAMES = [('ocean_drive', 'Ocean Drive'), ('south_beach', 'South Beach'), ('south_pointe', 'South Pointe'), ('sunset_isles', 'Sunset Islands'), ('venetian', 'Venetian Islands'), ('macarthur', 'MacArthur Causeway'), ('star_island', 'Star Island'), ('palm_island', 'Palm & Hibiscus Islands'), ('downtown', 'Downtown'), ('bayfront', 'Bayfront'), ('brickell', 'Brickell'), ('brickell_key', 'Brickell Key'), ('overtown', 'Overtown'), ('wynwood', 'Wynwood'), ('edgewater', 'Edgewater'), ('little_havana', 'Little Havana'), ('port', 'PortMiami'), ('key_largo', 'Key Largo'), ('overseas', 'Overseas Highway')]
 IDS = [n for n, _ in NAMES]
 def poly(*p): return Polygon([xz(*q) for q in p])
 def _make():
@@ -16,12 +16,13 @@ def _make():
     Z['south_pointe'] = poly((25.7743, -80.1430), (25.7743, -80.1150), (25.7600, -80.1150), (25.7620, -80.1370)); Z['south_beach'] = poly((25.803, -80.1455), (25.803, -80.1150), (25.7743, -80.1150), (25.7743, -80.1430))
     river = [(25.7702, -80.1890), (25.7695, -80.1935), (25.7705, -80.1985), (25.7745, -80.2020), (25.7785, -80.2085)]
     Z['bayfront'] = poly((25.7838, -80.1893), (25.7838, -80.1838), (25.7705, -80.1838), (25.7702, -80.1882), (25.7780, -80.1882)); Z['downtown'] = poly((25.7838, -80.1985), (25.7838, -80.1838), (25.7702, -80.1838), *river[:3])
-    Z['brickell'] = poly((25.7702, -80.1860), *river[:3], (25.7640, -80.1980), (25.7510, -80.2010), (25.7510, -80.1860)); Z['little_havana'] = poly((25.7745, -80.2020), (25.7785, -80.2085), (25.7510, -80.2085), (25.7510, -80.2005), (25.7640, -80.1978), (25.7705, -80.1985))
+    Z['brickell'] = poly((25.7702, -80.1860), *river[:3], (25.7640, -80.1980), (25.7510, -80.2010), (25.7400, -80.2085), (25.7400, -80.1860)); Z['little_havana'] = poly((25.7745, -80.2020), (25.7785, -80.2085), (25.7450, -80.2085), (25.7510, -80.2005), (25.7640, -80.1978), (25.7705, -80.1985))
     Z['edgewater'] = poly((25.8030, -80.1912), (25.8030, -80.1835), (25.7838, -80.1835), (25.7838, -80.1912)); Z['wynwood'] = poly((25.8030, -80.2085), (25.8030, -80.1912), (25.7965, -80.1912), (25.7965, -80.2085)); Z['overtown'] = poly((25.7965, -80.2085), (25.7965, -80.1912), (25.7838, -80.1912), (25.7838, -80.1985), (25.7705, -80.1985), (25.7745, -80.2020), (25.7785, -80.2085))
+    road = unary_union([line('Overseas Highway')] + [LineString(KEY['centre'])]); Z['overseas'] = polys(road.buffer(26, quad_segs=3)); Z['key_largo'] = polys(KEY['cut'].buffer(60, quad_segs=3).simplify(2))
     out, done = {}, Polygon()
-    for n in ['ocean_drive', 'star_island', 'palm_island', 'venetian', 'sunset_isles', 'brickell_key', 'macarthur', 'port', 'south_pointe', 'south_beach', 'bayfront', 'downtown', 'brickell', 'little_havana', 'edgewater', 'overtown', 'wynwood']: out[n] = polys(shapely.make_valid(Z[n]).difference(done)); done = done.union(Z[n].buffer(0))
+    for n in ['ocean_drive', 'star_island', 'palm_island', 'venetian', 'sunset_isles', 'brickell_key', 'macarthur', 'port', 'south_pointe', 'south_beach', 'bayfront', 'downtown', 'brickell', 'little_havana', 'edgewater', 'overtown', 'wynwood', 'overseas', 'key_largo']: out[n] = polys(shapely.make_valid(Z[n]).difference(done)); done = done.union(Z[n].buffer(0))
     return out
 ZONES = cached('zones', _make)
 def zone_of(x, z):
     """index in IDS for every point (nearest zone if none holds it)"""
-    p = shapely.points(np.atleast_1d(x), np.atleast_1d(z)); d = np.stack([shapely.distance(ZONES[n], p) for n in IDS]); return d.argmin(0)
+    p = shapely.points(np.atleast_1d(x), np.atleast_1d(z)); d = np.stack([shapely.distance(ZONES[n], p) for n in IDS]); return np.nan_to_num(d, nan=1e9).argmin(0)

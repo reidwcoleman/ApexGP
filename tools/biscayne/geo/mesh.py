@@ -4,7 +4,7 @@ from base import *
 import triangle
 from regions import ribbon
 KIND = dict(asphalt=0, concrete=1, sidewalk=2, curb=3, grass=4, sand=5, parking=6, paver=7, bridge=8, dirt=9, water=10, wetsand=11, wood=12, path=13, median=14)
-KERB, CAP, SLAB, RAIL = .15, 3.2, 1.05, .82
+KERB, CAP, SLAB, RAIL = .15, 3.2, 1.05, .82          # (KERB: see also kerb() in base.py, which goes to nothing in the Keys)
 
 def segs_of(g):
     """all edges of polygons or lines as Nx2x2"""
@@ -101,6 +101,8 @@ def main():
     # the ocean side: beach profile and sea bed
     shore = shoreline(); save('shore', shore); print('shore km', shore.length / 1000)
     seabed = polys(shore.buffer(95, quad_segs=3).difference(R['land'])).intersection(shapely.box(2500, B[1], B[2], 1650)); dshore = Near(segs_of(shore)); contours = [shore.buffer(d, quad_segs=2).boundary for d in (9, 22, 45)]
+    # the natural banks of the Keys: up out of the water over 8 m, and a flat bed that falls slowly away outside
+    soft = soft_shore(); save('soft', soft); bed2 = polys(soft.buffer(24, quad_segs=2).difference(LAND)).simplify(.3); dsoft = Near(segs_of(soft)) if soft.length else (lambda p, far=60.: np.full(len(p), far)); contours += [soft.buffer(d, quad_segs=2).boundary.simplify(.25) for d in (2.2, 5.5, 9)]; wetland = KEY['mang'].union(polys(KEY['lag'].intersection(LAND))); shapely.prepare(wetland)
     ug = polys(unary_union([level, solids] + [allopen[s].intersection(S[s]['solid'].buffer(20)) for s in S if not S[s]['solid'].is_empty])); crown_g = Near(segs_of(ug)); inner = ug.buffer(-CAP, quad_segs=2, join_style='mitre').simplify(.1)
     rmp = ramps(road); drop = Drop(rmp); rl = []
     for x, z, tx, tz, nx, nz in rmp:
@@ -115,14 +117,14 @@ def main():
         rail[s] = polys(unary_union([p for p in parts(rail[s]) if p.area > 1.1]))          # (no stubs left standing between two lanes)
     # dunes behind the beach (the green between the promenade and the sand), and hollows in the sand: a net of lines gives them corners to stand on
     pl_ = dict(plan); wide = shore.buffer(215, quad_segs=4); shapely.prepare(wide); dunes = polys(unary_union([p for p in parts(pl_['grass']) if p.area > 60 and p.distance(shore) < 150 and p.bounds[0] > 2500 and p.bounds[3] < 1300 and wide.contains(p)])); sands = polys(polys(pl_['sand']).intersection(wide)).intersection(shapely.box(2500, -3000, 5000, 1300))
-    net_ = lambda g, d: shapely.multilinestrings([LineString([(a, g.bounds[1]), (a + (g.bounds[3] - g.bounds[1]) * .21, g.bounds[3])]) for a in np.arange(g.bounds[0] - (g.bounds[3] - g.bounds[1]) * .21, g.bounds[2], d)] + [LineString([(g.bounds[0], b), (g.bounds[2], b - (g.bounds[2] - g.bounds[0]) * .21)]) for b in np.arange(g.bounds[1], g.bounds[3] + (g.bounds[2] - g.bounds[0]) * .21, d)]).intersection(g.buffer(-.5))
+    net_ = lambda g, d: Polygon() if g.is_empty else shapely.multilinestrings([LineString([(a, g.bounds[1]), (a + (g.bounds[3] - g.bounds[1]) * .21, g.bounds[3])]) for a in np.arange(g.bounds[0] - (g.bounds[3] - g.bounds[1]) * .21, g.bounds[2], d)] + [LineString([(g.bounds[0], b), (g.bounds[2], b - (g.bounds[2] - g.bounds[0]) * .21)]) for b in np.arange(g.bounds[1], g.bounds[3] + (g.bounds[2] - g.bounds[0]) * .21, d)]).intersection(g.buffer(-.5))
     nd_, ns_ = Near(segs_of(dunes)), Near(segs_of(sands)); shapely.prepare(dunes); shapely.prepare(sands); wav = lambda p, *w: sum(a * np.sin(p[:, 0] * x + p[:, 1] * z + o) for a, x, z, o in w)
     def mounds(V):
         h = np.zeros(len(V)); i = np.flatnonzero(shapely.contains_xy(dunes, *V.T)); p = V[i]; k = np.clip((nd_(p, 12.) - .3) / 6.5, 0, 1); h[i] = k * k * (3 - 2 * k) * np.clip(.95 + wav(p, (.32, .11, .23, 0), (.24, -.31, .17, 2), (.16, .52, .43, 4)), .25, 1.7)
         i = np.flatnonzero(shapely.contains_xy(sands, *V.T)); p = V[i]; k = np.clip((ns_(p, 20.) - .5) / 9, 0, 1) * np.clip((dshore(p) - 9) / 14, 0, 1); h[i] = k * wav(p, (.07, .14, .09, 1), (.055, -.21, .27, 0), (.045, .38, -.16, 3), (.03, .5, .61, 5)); return h
     Y = load('yards'); isl, sep, drive = Y['isl'].simplify(.02), Y['sep'], Y['drive']; ring = lambda g: polys(g.difference(g.buffer(-.15, join_style='mitre')))          # kerbed islands in car parks, paved drives
-    beachy = polys(unary_union([g for n, g in plan if n in ('sand', 'grass', 'concrete', 'path', 'paver')] + [seabed])).intersection(shore.buffer(95))
-    geoms = [g for _, g in plan] + [isl, sep, ring(isl), ring(sep), polys(drive.intersection(svc)), road, svc, lots, mouth, flare, seabed, inner.boundary.intersection(level.union(solids))] + [shapely.unary_union(rl).difference(level).difference(flush)] + [c.intersection(beachy) for c in contours] + [net_(dunes, 3.4), net_(sands, 7.)]
+    beachy = polys(unary_union([g for n, g in plan if n in ('sand', 'grass', 'concrete', 'path', 'paver', 'dirt')] + [seabed, bed2])).intersection(unary_union([shore.buffer(95), soft.buffer(24)]))
+    geoms = [g for _, g in plan] + [isl, sep, ring(isl), ring(sep), polys(drive.intersection(svc)), road, svc, lots, mouth, flare, seabed, bed2, inner.boundary.intersection(level.union(solids))] + [shapely.unary_union(rl).difference(level).difference(flush)] + [c.intersection(beachy) for c in contours] + [net_(dunes, 3.4), net_(sands, 7.)]
     for s, d in S.items():
         if d['solid'].is_empty: continue
         geoms += [d['solid'], d['road'].boundary.intersection(d['solid']), rail[s].boundary.intersection(d['solid']), cross_lines(d['line'], .6).intersection(d['solid'])]
@@ -143,18 +145,19 @@ def main():
         label(rail[s_].intersection(d['solid']), 3, 12 + s_ * 3); label(d['road'].intersection(d['solid']), 0, 10 + s_ * 3); label(d['solid'], 2, 11 + s_ * 3)
     label(road, 0, 0); [(label(ring(g), 3, k), label(g, 14, k)) for g, k in ((sep, 3), (isl, 4)) if not g.is_empty]; label(drive.intersection(svc), 7, 1); label(svc, 0, 1); label(lots, 6, 1); PK = dict(kerb=3, median=14, pool=10, court=13, sidewalk=2, paver=7, path=13, sand=5, grass=4, concrete=1, ballast=9, dirt=9)
     for nm, g in plan: label(g, PK[nm], 2 if nm == 'pool' else 1)
-    label(seabed, 5, 1); say('unlabelled on land', shapely.contains_xy(R['land'], *c[todo].T).sum() if todo.any() else 0)
+    label(unary_union([seabed, bed2]), 5, 1); say('unlabelled on land', shapely.contains_xy(R['land'], *c[todo].T).sum() if todo.any() else 0)
     wet = (kind == 5) & (dshore(c) < 7) | (kind == 5) & ~shapely.contains_xy(R['land'], *c.T); kind[wet] = 11
     ok = ~todo; F, K, kind, cls = F[ok], K[ok], kind[ok], cls[ok]
     # heights
-    L = land_h(*V.T); dk = crown_g(V, 8.); crown = .02 * np.minimum(dk, CAP); ds = dshore(V, 200.); inland = shapely.contains_xy(R['land'], *V.T) | (ds < .02); prof = np.where(inland, .02 + np.minimum(.085 * ds, 1.53) + np.maximum(ds - 18, 0) * .035, -.055 * ds); base = np.where(ds < 199, np.minimum(L, prof), L) + mounds(V); dr = drop(V); i = np.flatnonzero(shapely.contains_xy(mb, *V.T)); dr[i] = np.maximum(dr[i], np.clip(1 - droad(V[i], 3.) / 2., 0, 1))
+    L = land_h(*V.T); dk = crown_g(V, 8.); crown = .02 * np.minimum(dk, CAP); ds = dshore(V, 200.); inland = shapely.contains_xy(R['land'], *V.T) | (ds < .02); prof = np.where(inland, .02 + np.minimum(.085 * ds, 1.53) + np.maximum(ds - 18, 0) * .035, -.055 * ds); base = np.where(ds < 199, np.minimum(L, prof), L); db = dsoft(V, 30.); on = shapely.contains_xy(R['land'], *V.T) | (db < .02); rr = np.where(shapely.contains_xy(road, *V.T), 0, droad(V, 6.)); k_ = np.clip((rr - .8) / 4, 0, 1); bank = np.minimum(base, np.where(on, .04 + .158 * db, -.07 * db)); base = np.where((db < 29) & key_(V[:, 1]), np.where(on, base + (bank - base) * k_, bank), base); w = shapely.contains_xy(wetland, *V.T); base[w] = np.minimum(base[w], .34 + .1 * np.sin(V[w, 0] * .21) * np.sin(V[w, 1] * .17))          # (mangroves stand in mud)
+    base = base + mounds(V); KB = kerb(V[:, 1]); dr = drop(V); i = np.flatnonzero(shapely.contains_xy(mb, *V.T)); dr[i] = np.maximum(dr[i], np.clip(1 - droad(V[i], 3.) / 2., 0, 1))
     def height(cl, vi):
         p = V[vi]
-        if cl == 0: return base[vi] - KERB + crown[vi]
-        if cl == 1: return base[vi] - (KERB - .012) * dr[vi]
+        if cl == 0: return base[vi] - KB[vi] + crown[vi]
+        if cl == 1: return base[vi] - np.maximum(KB[vi] - .012, 0) * dr[vi]
         if cl == 2: return base[vi] - .22
         if cl in (3, 4): return base[vi] + (.075 if cl == 3 else .13)
-        s_ = (cl - 10) // 3; w = (cl - 10) % 3; e = lift[s_](p); return L[vi] + e + (-KERB + crown[vi] if w == 0 else 0 if w == 1 else np.clip(e * 1.6, 0.012, RAIL))
+        s_ = (cl - 10) // 3; w = (cl - 10) % 3; e = lift[s_](p); return L[vi] + e + (-KB[vi] + crown[vi] if w == 0 else 0 if w == 1 else np.clip(e * 1.6, 0.012, RAIL))
     M = assemble(V, F, K, kind, cls, height, len(names), lambda a, b: -2.6); tiles = {names[i]: m for i, m in enumerate(M)}; say('ground done')
     save('ground', (tiles, full, rail))
     decks(S, full, rail, lift, level, solids, R, tiles, L, say); save('mesh0', tiles); save('walls', np.concatenate(WALLS))
@@ -204,7 +207,7 @@ def decks(S, full, rail, lift, level, solids, R, tiles, L_, say):
         s = node([op, d['road'].boundary.intersection(op), rail[s_].boundary.intersection(op), inner, cross_lines(d['line'], .6).intersection(op)], keep=True)          # (with the tile borders, so that every tile owns its triangles)
         V, F = cdt(s); c = V[F].mean(1); shapely.prepare(op); ok = shapely.contains_xy(op, *c.T); F, c = F[ok], c[ok]
         kind, cls = np.full(len(F), 2, 'u1'), np.full(len(F), 1); g = d['road']; shapely.prepare(g); m = shapely.contains_xy(g, *c.T); kind[m] = 8; cls[m] = 0; g = rail[s_]; shapely.prepare(g); m = shapely.contains_xy(g, *c.T); kind[m] = 3; cls[m] = 2
-        tk = np.floor(c / T).astype(int); names, K = np.unique(tk, axis=0, return_inverse=True); K = K.ravel(); L = land_h(*V.T); e = lift[s_](V); cr = .02 * np.minimum(near(V, 8.), CAP); H = lambda cl, v: L[v] + e[v] + (-KERB + cr[v] if cl == 0 else 0 if cl == 1 else np.clip(e[v] * 1.6, .012, RAIL)); bot = L + e - KERB - SLAB
+        tk = np.floor(c / T).astype(int); names, K = np.unique(tk, axis=0, return_inverse=True); K = K.ravel(); L = land_h(*V.T); e = lift[s_](V); cr = .02 * np.minimum(near(V, 8.), CAP); KB = kerb(V[:, 1]); H = lambda cl, v: L[v] + e[v] + (-KB[v] + cr[v] if cl == 0 else 0 if cl == 1 else np.clip(e[v] * 1.6, .012, RAIL)); bot = L + e - KERB - SLAB
         so = d['solid']; joined = unary_union([so, level]).buffer(.06) if not so.is_empty else level.buffer(.06); shapely.prepare(joined)
         def skip(mid, p, q): return shapely.contains_xy(joined, *mid.T) & ((e[p] < .1) | shapely.contains_xy(so.buffer(.06), *mid.T))
         for n, m in zip(names, assemble(V, F, K, kind, cls, H, len(names), lambda a, b: bot[a], lambda v: bot[v], skip)): merge(tiles, tuple(map(int, n)), m)
@@ -235,9 +238,10 @@ def piers(S, lift, level, solids, R, tiles, say):
                 g = land_h(*q); top = g + e - KERB - SLAB; w = p['hw'] * 2; k = max(1, int(round(w / 7))); off = [0] if k == 1 else list(np.linspace(-w / 2 + 1.7, w / 2 - 1.7, k)); cs = [q + v * o for o in off]; wet = not R['land'].contains(Point(q))
                 bad = any(clear.contains(Point(x)) for x in cs) or any(tall[j]['sheet'] != p['sheet'] and np.interp(0, [0], [tall[j]['e'].mean()]) < e - 1 for j in trees.query(Point(q).buffer(1.5), predicate='intersects'))
                 if bad: nxt += 4; continue
+                key = q[1] > 3300 and wet; top -= 1.25 if key else 0          # (our long bridge has a box girder under its deck: rail.py)
                 ms = [box(q, v, w / 2 - .3, .75, top - 1.1, top + .02)] + [box(x, u, .62 if not wet else .8, .62 if not wet else .8, (g - .3) if not wet else -4., top - 1.05) for x in cs]; n += len(cs)
                 for m in ms: merge(tiles, tuple(np.floor(q / T).astype(int).tolist()), m)
                 for x in cs: last.setdefault('posts', []).append((*x, .8, g - .3, top))
-                nxt += 26 if not wet else 22
+                nxt += 26 if not wet else 30 if key else 22
     save('piers', np.array(last.get('posts', []))); say('columns', n)
 if __name__ == '__main__': main()

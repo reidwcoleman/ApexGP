@@ -60,3 +60,10 @@ Photographs say: the difference between a house in South Beach and a box is what
 * **`foot()`** in `fronts.ts`: a hand's width of old mortar and dirt where wall and pavement meet, with a short drop below it, because some pavements lie up to 12 cm under a house's base (one in twenty).
 * **Round corners**: the sill bends with the wall (a straight one sank into it), and the piers between their windows keep the colour of the wall (a pale oblong beside one window looked like a mistake).
 
+## The Keys (Dec 27, `build/keys_*.ts`)
+* **Zones `key_largo` and `overseas`** (`KEYZONE` = 17): `describe()` ends with `keysLook()` (`keys_look.ts`): stilt houses, ranch houses, trailers, roadside shops, works and boat sheds get a `Style.keys` and are drawn by `keys_home.ts` alone: `keysFar` (far mesh), `keysMid` (relief), `keysNear`. One `draw()` for all three, `q.l` = 0, 1, 2. What is seen against sky or light (posts, deck, roof, stairs) belongs to the far mesh, or it jumps. Larger houses (flats, church, school, shopping centre) stay with the old code, in pastel, without neon, with tin roofs.
+* **The plan is the roof's outline**: a porch is cut out of it (`cutSide`), never added. A raised house keeps `LEGS` = 2.55 m free below; its walls in `ctx.solids` begin there (`sys/buildings.ts`), its posts are solid near by, it hides nothing (`horizon`).
+* **Lapped boards, grooves, shingles, tin, rusty tin, blocks, planks** are not pictures: the upper three bits of a paint's layer (`SKIN`) name a pattern that `keys_skin.ts` works out from the place on the wall. No memory, sharp at any distance; the city (pattern 0) pays one comparison. Usable everywhere: `P(L.plain | SKIN.lap, colour)`.
+* **Sign material**: mode 5 = wire against mosquitoes, mode 6 = lattice (uv = metres / 64).
+* **Name boards**: 42 invented names on `m12.webp`, `m13.webp` (`tools/biscayne/facade/keys_boards.py`, then `first.py`); which one goes by place; `blender/props/keys.py` works out the same number (`no`) to put bait signs before bait shops: change both.
+* How much a house is let go (`neg`): by quarters of 130 m, most round Sandspur Lane; the same formula in `keys.py`.

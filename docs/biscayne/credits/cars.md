@@ -34,6 +34,7 @@ All makers' names, badges and scripts are taken off; the cars carry invented nam
 | surfaces of the cabins and clothes (`trim.webp`) | Leather037, Leather030, Fingerprints003, SurfaceImperfections003 | ambientCG | CC0 | https://ambientcg.com | heights only, twelve grey pictures on one sheet |
 | same | scuba_suede, rough_linen, denim_fabric_04 | Poly Haven | CC0 | https://polyhaven.com/textures | same |
 | drivers and riders (`people.*`) | Microsoft Rocketbox avatars | Microsoft | MIT | https://github.com/microsoft/Microsoft-Rocketbox | posed at the wheel and on the bikes, simplified, eight pictures put in one |
+| old pickup `mule`: body, cabin, rust, sound | | made here | own work (photographs of worn trucks were looked at, nothing of them is in it) | | `tools/biscayne/blender/cars/mule` |
 | cabins (`cabin_<id>.binz`), signs on the buttons (`icons.webp`) | | made here | own work | | `tools/biscayne/blender/cars/cabins` |
 | tyres, brake discs, number plates, dials, liveries, firms' signs, light bar, lorry box | | made here | own work | | `tools/biscayne/blender/cars`, `src/biscayne/cars` |
 
