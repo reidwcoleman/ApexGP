@@ -8,7 +8,7 @@ const RULES = [
   ['map', true, /^(geo\/(map\.json|water\.json|net\.binz|things\.binz|buildings\.binz|skyvis\.webp|aerial_0\.webp)|life\/gear\.binz)$/],
   ['ground', true, /^ground\/(far\.binz|(s|n)_0\.webp|water\.webp|around\.webp|foam\.webp|.*\.json)$/],
   ['trees0', false, /^props\/plants0\.binz$/], ['props', true, /^props\/(?!leaf|bark|far\.webp)/], ['leaves', true, /^props\//], ['walls', true, /^facade\/(n\d+|rooms)\.webp$/], ['ground2', false, /^ground\/(s|n|d|dn)_/], ['walls2', false, /^facade\/[am]\d/],
-  ['truck', 'keys', /^cars\/((cabin_)?mule\w*\.binz|mule_wear\.webp)$/], ['house', 'keys', /^house\//], ['cars', true, new RegExp(`^cars/(people\\.binz|f_(${FIRST_KEYS.join('|')})\\.binz)$`)], ['cars1', 'city', new RegExp(`^cars/f_(${FIRST_CITY.join('|')})\\.binz$`)], ['cars2', false, /^cars\/f_/],
+  ['truck', 'keys', /^cars\/(cabin_)?mule\w*\.binz$/ /* (its rust, mule_wear.webp, is an <img>) */], ['house', 'keys', /^house\//], ['cars', true, new RegExp(`^cars/(people\\.binz|f_(${FIRST_KEYS.join('|')})\\.binz)$`)], ['cars1', 'city', new RegExp(`^cars/f_(${FIRST_CITY.join('|')})\\.binz$`)], ['cars2', false, /^cars\/f_/],
   ['people', true, /^people\/(people|clips)\.binz$/], ['clothes', false, /^people\/t\/.*_(b|x)c\.webp$/], ['faces', false, /^people\/t\/.*(_hc|_k|_ka)\.webp$/], ['weave', false, /^people\/t\/.*n\.webp$/], ['gloss', false, /^people\/t\//],
 ];
 /** made on the way and never read by the game */ const UNUSED = /^geo\/aer_.*\.webp$/;
