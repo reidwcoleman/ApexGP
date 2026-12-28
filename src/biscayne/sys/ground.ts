@@ -1,7 +1,9 @@
 import * as THREE from 'three/webgpu';
 import type { Ctx } from '../ctx';
 import { KIND } from '../ctx';
-import { loadBx, ROOT } from '../bx';
+import { ROOT } from '../bx';
+import { afterwards } from '../packs';
+import { trail } from '../trail';
 import { LAYER } from '../gfx/shadows';
 import { loadKit, sharpen, WRAP, type Kit } from '../ground/kit';
 import { farMat, softMat } from '../ground/mats';
@@ -10,12 +12,12 @@ import { Skids } from '../ground/skids';
 import { MAP, T, type MapsOut, type Piece, type TileOut } from '../ground/types';
 /** The ground of the city. Full tiles within some 560 m of the player come from a worker; everything beyond is one simple mesh whose corners step aside where a full tile stands.
  *  ctx.sys.ground: `skid(id, x, y, z, dirx, dirz, width, strength)` rubber on the road / furrows in sand (call it every frame a wheel slides, strength 0 lifts the wheel) · `settled()` promise: everything around the focus is there · `kit` the pictures, for others who lay things on the ground */
-const NEAR = 560, DROP = 760, PIECES = ['road', 'hard', 'soft', 'paint', 'decals', 'shade'] as const, REACHES: Record<string, number> = { paint: 520, decals: 170 };
+const NEAR = 560, /** so far round the player the full ground stands before the first picture (metres); up to NEAR it follows behind the title */ FIRST = 200, DROP = 760, PIECES = ['road', 'hard', 'soft', 'paint', 'decals', 'shade'] as const, REACHES: Record<string, number> = { paint: 520, decals: 170 };
 interface Tile { ix: number; iz: number; key: string; meshes: THREE.Mesh[]; queue: (() => void)[]; state: 'asked' | 'building' | 'up' }
 const s = {} as { c: Ctx; kit: Kit; group: THREE.Group; mats: Record<string, THREE.Material>; skids: Skids };
 const tiles = new Map<string, Tile>(), have = new Set<string>(), wait = new Map<number, (o: any) => void>(), workers: Worker[] = [], slow: number[] = [], build: number[] = []; let next = 0, busy = 0, state: THREE.DataTexture, base = [1e9, 1e9], mapsLeft = 0, win = 0;
 const mapJobs: { ix: number; iz: number; w: number }[] = [], mapsReady: { ix: number; iz: number; w: number; o: MapsOut }[] = [];
-const ask = <A>(job: string, ix = 0, iz = 0): Promise<A | null> => new Promise((done) => { const id = ++next; wait.set(id, done); workers[id % workers.length].postMessage({ id, job, ix, iz }); });
+const ask = <A>(job: string, ix = 0, iz = 0, buf?: ArrayBuffer): Promise<A | null> => new Promise((done) => { const id = ++next; wait.set(id, done); workers[id % workers.length].postMessage({ id, job, ix, iz, buf }, buf ? [buf] : []); });
 
 function piece(p: Piece, name: (typeof PIECES)[number], x: number, z: number): THREE.Mesh {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p.pos, 3)); if (p.nk) g.setAttribute('nk', new THREE.BufferAttribute(p.nk, 4, true)); if (p.road) g.setAttribute('road', new THREE.BufferAttribute(p.road, 2)); if (p.uv) g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2)); if (p.info) g.setAttribute('info', new THREE.BufferAttribute(p.info, 4, true)); g.setIndex(new THREE.BufferAttribute(p.idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.ball[0], p.ball[1], p.ball[2]), p.ball[3]);
@@ -51,24 +53,25 @@ function putMap(q: { ix: number; iz: number; o: MapsOut }) {
   else { const A = new THREE.DataTexture(q.o.a as any, MAP, MAP, THREE.RGFormat, THREE.HalfFloatType), B = new THREE.DataTexture(q.o.b as any, MAP, MAP); for (const [t, d] of [[A, s.kit.mapA], [B, s.kit.mapB]] as const) { t.needsUpdate = true; r.initTexture(t); r.copyTextureToTexture(t, d, null, new THREE.Vector2(x, y)); t.dispose(); } }
   if (--mapsLeft === 0) (s.kit.mapAt.value as THREE.Vector4).set(base[0] * T, base[1] * T, (base[0] + WRAP) * T, (base[1] + WRAP) * T);
 }
-async function far(kit: Kit) {
-  const b = await loadBx('ground/far.binz'), P = b.a.pos as Float32Array, K = b.a.kind, I = b.a.idx as Uint32Array, S = b.a.start, list = b.meta.tiles as [number, number][], blocks = new Map<string, { p: number[]; k: number[]; i: number[] }>(), mat = farMat(kit, state), mirror = farMat(kit, null);
-  for (let t = 0; t < list.length; t++) { const [ix, iz] = list[t], key = `${ix >> 2}_${iz >> 2}`; let o = blocks.get(key); if (!o) blocks.set(key, o = { p: [], k: [], i: [] }); const m = new Map<number, number>(); for (let q = S[t]; q < S[t + 1]; q++) { const v = I[q]; let j = m.get(v); if (j === undefined) { m.set(v, j = o.p.length / 3); o.p.push(P[v * 3] + ix * T, P[v * 3 + 1], P[v * 3 + 2] + iz * T); o.k.push(K[v], ix + 32, iz + 32, 0); } o.i.push(j); } }
-  for (const o of blocks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(o.p), 3)); g.setAttribute('info', new THREE.BufferAttribute(Uint8Array.from(o.k), 4, true)); g.setIndex(new THREE.BufferAttribute(Uint32Array.from(o.i), 1)); g.computeVertexNormals(); g.computeBoundingSphere();
-    for (const [mt, layer] of [[mat, LAYER.main], [mirror, LAYER.reflect]] as const) { const m = new THREE.Mesh(g, mt); m.name = layer === LAYER.main ? 'ground far' : 'ground mirror'; m.layers.set(layer); m.matrixAutoUpdate = false; m.receiveShadow = true; s.group.add(m); } }
+/** the ground beyond: that of the side where one begins at once (city, or the Keys), the other afterwards. The blocks are made in a worker */
+type Far = { blocks: { pos: Float32Array; nrm: Float32Array; info: Uint8Array; idx: Uint32Array; ball: number[] }[] }; const farther = async (south: boolean) => ask<Far>('far', 0, 0, await (await fetch(`${ROOT}ground/far${south ? '_keys' : ''}.binz`)).arrayBuffer()), farMats: THREE.Material[] = [];
+function far(kit: Kit, l: Far | null) { if (!farMats.length) farMats.push(farMat(kit, state), farMat(kit, null));
+  for (const o of l?.blocks ?? []) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(o.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(o.nrm, 3)); g.setAttribute('info', new THREE.BufferAttribute(o.info, 4, true)); g.setIndex(new THREE.BufferAttribute(o.idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(o.ball[0], o.ball[1], o.ball[2]), o.ball[3]);
+    farMats.forEach((mt, k) => { const m = new THREE.Mesh(g, mt); m.name = k ? 'ground mirror' : 'ground far'; m.layers.set(k ? LAYER.reflect : LAYER.main); m.matrixAutoUpdate = false; m.receiveShadow = true; s.group.add(m); }); }
 }
 let shown = 0;
 export default { name: 'ground',
   async init(c: Ctx) {
     s.c = c; c.camera.layers.enable(LAYER.main); /* (the plain engine does not do it) */ s.group = new THREE.Group(); s.group.name = 'ground'; c.scene.add(s.group); let n = 0; const tick = () => c.progress('ground', Math.min(.8, ++n / 32)); state = new THREE.DataTexture(new Uint8Array(64 * 64), 64, 64, THREE.RedFormat); state.minFilter = state.magFilter = THREE.NearestFilter; state.needsUpdate = true;
     for (let i = 0; i < 2; i++) { const w = new Worker(new URL('../ground/worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { const f = wait.get(e.data.id); wait.delete(e.data.id); if (e.data.error) console.error('[ground worker]', e.data.error); f?.(e.data.out ?? null); }; w.onerror = (e) => console.error('[ground worker]', e.message); w.postMessage({ base: document.baseURI }); workers.push(w); }
-    void fetch(ROOT + 'geo/map.json').then((r) => r.json()).then((m) => (m.places as { x: number; z: number }[]).map((p) => [p.x, p.z])).catch(() => []).then((starts) => workers.forEach((w) => w.postMessage({ starts })));
+    const map = fetch(ROOT + 'geo/map.json').then((r) => r.json()); void map.then((m) => (m.places as { x: number; z: number }[]).map((p) => [p.x, p.z])).catch(() => []).then((starts) => workers.forEach((w) => w.postMessage({ starts })));
     /* parapets that carry a cast balustrade (props/place.py) are lowered to its plinth */ void fetch(ROOT + 'ground/rails.json').then((r) => r.json()).catch(() => []).then((rails) => workers.forEach((w) => w.postMessage({ rails })));
+    /* side by side: the first streets are cut in the workers while the pictures are unpacked */ const south = c.focus.z > 4000, there = farther(south), hard = ask<{ walls: Float32Array; posts: Float32Array }>('walls'); void map.then((m) => { for (const [ix, iz] of m.tiles) have.add(`${ix}_${iz}`); const go = () => { if (s.mats) return; plan(); setTimeout(go, 20); }; go(); }).catch(() => {});
     const kit = s.kit = await loadKit(tick); sharpen(kit, c.renderer); for (const [ix, iz] of kit.tiles) have.add(`${ix}_${iz}`); s.mats = { road: roadMat(kit), hard: hardMat(kit), soft: softMat(kit), paint: paintMat(kit), decals: decalMat(kit), shade: new THREE.MeshStandardNodeMaterial() }; for (const t of [kit.mapA, kit.mapB]) (c.renderer as any).initTexture(t);
-    s.skids = new Skids(c, kit, s.group); await far(kit); const solid = await ask<{ walls: Float32Array; posts: Float32Array }>('walls'); if (solid) { c.solids.addWalls('geo', solid.walls); c.solids.addPosts('geo', solid.posts); }
+    s.skids = new Skids(c, kit, s.group); /* (houses, sea and plants may begin) */ c.sys.ground = this; c.sys.kitHere?.(); far(kit, await there); afterwards(async () => far(kit, await farther(!south)), 60); const solid = await hard; if (solid) { c.solids.addWalls('geo', solid.walls); c.solids.addPosts('geo', solid.posts); }
     // the first streets stand before the game begins
-    const t0 = performance.now(); while (performance.now() - t0 < 12000) { step(99); if (!missing(300) && mapsLeft === 0) break; await new Promise((r) => setTimeout(r, 15)); } try { await c.sys.engine?.warm?.([s.group]); } catch { /* (the plain engine has nothing to build ahead) */ } c.progress('ground', 1); },
-  update(dt: number) { const t0 = performance.now(); step(1); s.skids.update(dt); const e = s.c.camera.position; if ((shown = (shown + 1) % 12) === 0) for (const t of tiles.values()) if (t.state === 'up') for (const m of t.meshes) { const r = REACHES[m.name.slice(7)]; if (r) m.visible = gap(t.ix, t.iz, e.x, e.z) < r; } slow.push(performance.now() - t0); if (slow.length > 600) slow.shift(); },
+    const t0 = performance.now(); while (performance.now() - t0 < 12000) { step(99); if (!missing(FIRST) && mapsLeft === 0) break; await new Promise((r) => setTimeout(r, 15)); } c.progress('ground', 1); },
+  update(dt: number) { const t0 = performance.now(); step(1); trail(s.c, have, dt); s.skids.update(dt); const e = s.c.camera.position; if ((shown = (shown + 1) % 12) === 0) for (const t of tiles.values()) if (t.state === 'up') for (const m of t.meshes) { const r = REACHES[m.name.slice(7)]; if (r) m.visible = gap(t.ix, t.iz, e.x, e.z) < r; } slow.push(performance.now() - t0); if (slow.length > 600) slow.shift(); },
   skid(id: number, x: number, y: number, z: number, dx: number, dz: number, width: number, strength: number) { s.skids?.add(id, x, y, z, dx, dz, width, strength); },
   async settled() { const t0 = performance.now(); while (performance.now() - t0 < 15000 && (missing(NEAR - 40) || mapsLeft > 0)) await new Promise((r) => setTimeout(r, 30)); return Math.round(performance.now() - t0); },
   get kit() { return s.kit; }, get mats() { return s.mats; },

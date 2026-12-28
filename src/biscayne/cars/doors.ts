@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { DOORS, type HeroId } from './api';
 import type { CarFile } from './load';
-import type { Cut } from './carve';
+import { doorCuts, type Cut } from './carve.raw';
 import { M } from './mats';
 const { Fn, If, attribute, cross, dot, float, select, uniform, varying, vec3 } = TSL as any;
 /** The doors of the player's cars. A corner of the mesh knows which door it belongs to (kind.w: 1 left, 2 right); the shader turns it about the hinge (`DOORS` in api.ts), after damage has bent it. Shut, it costs one comparison */
@@ -35,4 +35,4 @@ export function cutDoors(geo: THREE.BufferGeometry, scale: number, id: HeroId, a
   mark.clear(); geo.setIndex(new THREE.BufferAttribute(all < 65536 ? new Uint16Array(out) : out, 1));
 }
 const mark = new Map<number, number>();
-/** straight edges for it, for carve(). at = where the mesh stands in the car */ export const doorEdges = (id: HeroId, at: ArrayLike<number> = [0, 0, 0]): Cut[] => { const c = DOORS[id].cut, y0 = at[1], z0 = at[2]; const b = y0 ? panes.get(id)?.mid : 0; /* (the lining is cut along the window's foot too: its triangles are long there and ended in spikes) */ return c ? [...(b ? [[0, 1, 0, b + .010 - y0, (x: number, _y: number, z: number) => x > c[3] - .30 && z + z0 > c[0] && z + z0 < c[1]] as Cut] : []), [1, 0, 0, c[3] - .16, (_x: number, y: number, z: number) => y + y0 > c[2] && y + y0 < .95 && z + z0 > c[0] && z + z0 < c[1]] as Cut, [0, 0, 1, c[0] - z0, (x, y) => x > c[3] - .22 && y + y0 > c[2]], [0, 0, 1, c[1] - z0, (x, y) => x > c[3] - .22 && y + y0 > c[2]], [0, 1, 0, c[2] - y0, (x, _y, z) => x > c[3] - .22 && z + z0 > c[0] && z + z0 < c[1]]] : []; };
+/** straight edges for it, for carve(). at = where the mesh stands in the car */ export const doorEdges = (id: HeroId, at: ArrayLike<number> = [0, 0, 0]): Cut[] => doorCuts(DOORS[id].cut, at[1], at[2], /* (the lining is cut along the window's foot too: its triangles are long there and ended in spikes) */ at[1] ? panes.get(id)?.mid : 0);

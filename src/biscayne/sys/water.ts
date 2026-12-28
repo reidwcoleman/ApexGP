@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import type { Ctx } from '../ctx';
 import { ROOT } from '../bx';
+import { grow } from '../finer';
 import { U } from '../uniforms';
 import { LAYER } from '../gfx/shadows';
 import { ripples } from '../gfx/surface';
@@ -16,7 +17,7 @@ import { Boats } from '../ground/boats';
 type N = any; const { Discard, Fn, If, attribute, cameraViewMatrix, clamp, dot, exp, float, floor, fract, int, length, mat3, max, min, mix, normalize, positionGeometry, positionPrevious, positionWorld, select, smoothstep, sqrt, step, texture, uniform, varying, interleavedGradientNoise, screenCoordinate, vec2, vec3, vec4 } = TSL as any;
 /** the photograph's square of the world (tools/biscayne/ground/maps.py: 2048 dots wide), and the edges of the map: beyond them the picture is mirrored. Both are read from the files */ const PX = -4900, PZ = -2850, PW = 10034; let PH = 6017, EDGE = [-4800, -2760, 5000, 2760]; /** round the Keys the water is shallow and clear: from here on (z), fully from there on */ const KEYS = [3900, 4650];
 const G = 9.81; let c: Ctx, disc: THREE.Mesh, strip: THREE.Mesh, wakes: Wakes, boats: Boats; const eye = uniform(new THREE.Vector2()), beachZ = uniform(1e6), time = () => U.time.value as number;
-const pic = async (f: string, srgb: boolean, wrap: THREE.Wrapping) => { const t = new THREE.Texture(await createImageBitmap(await (await fetch(ROOT + 'ground/' + f)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) as any); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = wrap; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; };
+const pic = async (f: string, srgb: boolean, wrap: THREE.Wrapping) => { const t = new THREE.Texture(); await grow(t, 'ground/' + f, 12); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = wrap; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; };
 const toView = (v: N): N => normalize(cameraViewMatrix.mul(vec4(v, 0)).xyz);
 /** the skyline in the water. The engine's mirrors look 160 m far; towers, lights and clouds stand much farther away, so here the ray is simply looked up in the last picture where it points to, moved by the distance it finds there.
  *  Gives the difference to the sky the engine puts in by itself, and in w how sure it is */

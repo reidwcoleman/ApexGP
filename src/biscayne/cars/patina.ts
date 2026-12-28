@@ -1,13 +1,13 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { ROOT } from '../bx';
+import { grow } from '../finer';
 import { U } from '../uniforms';
 import { bend, face2, srgb } from './mats';
 import { detailTile } from './detail';
 const { If, abs, clamp, dot, exp, float, floor, fract, fwidth, length, max, min, mix, saturate, select, smoothstep, step, texture, vec2, vec3 } = TSL as any;
 /** Forty summers by the sea, for the old pickup. Where it rusts, where the paint is worn to the primer and where brown water has run down is one picture of the whole body from five sides (tools/biscayne/blender/cars/mule/patina.py);
  *  what is smaller than a finger is worked out here: the ragged edge of the rust, blisters under the paint, chalk, scale. The colour chosen in the garage is the one that has faded: the wear stays */
-let pic: THREE.Texture | undefined; export const loadWear = async () => { if (pic) return; const t = await new THREE.TextureLoader().loadAsync(ROOT + 'cars/mule_wear.webp'); t.flipY = false; t.anisotropy = 4; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.name = 'cars.wear'; pic = t; };
+let pic: THREE.Texture | undefined; export const loadWear = async () => { if (pic) return; const t = new THREE.Texture(); await grow(t, 'cars/mule_wear.webp', 1); t.flipY = false; t.anisotropy = 4; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.name = 'cars.wear'; pic = t; };
 const W = 1536, H = 1860, S = 1536 / 5.376, Z1 = 2.505, Y1 = 1.868, X1 = 1.022, T = (uv: any) => texture(detailTile(), uv);
 /** the picture at a place of the body: the side that faces us most */
 const at = (P: any, N: any) => { const a = abs(N), side = a.x.greaterThan(max(a.y.mul(.85), a.z)), top = a.y.greaterThan(a.z), u = select(side.or(top), float(Z1).sub(P.z), float(X1).sub(P.x)).mul(S), v = select(side, float(Y1).sub(P.y), select(top, float(X1).sub(P.x), float(Y1).sub(P.y))).mul(S), o = select(side, vec2(0, N.x.greaterThan(0).select(0, 424)), select(top, vec2(0, 848), vec2(N.z.greaterThan(0).select(0, 592), 1432))), dots = max(length(fwidth(P)).mul(S * .7), 1); return (texture(pic!, vec2(u, v).add(o).div(vec2(W, H))) as any).level(dots.log2()).rgb; };

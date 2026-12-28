@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { ROOT } from '../bx';
-import { begin, finer } from '../finer';
+import { begin, finer, grow } from '../finer';
 import { aside } from '../pics';
 import { loadShore } from './sea';
 import { MAP } from './types';
@@ -11,7 +11,6 @@ type N = any; const { cos, dFdx, dFdy, float, floor, fract, fwidth, length, mix,
 /** layers of the surface pictures (tools/biscayne/ground/textures.py) with the metres one tile covers */
 export const SURF = { asphalt: 0, tar: 1, concrete: 2, stained: 3, trodden: 4, ripples: 5, damp: 6, grass: 7, withered: 8, brick: 9, pavers: 10, planks: 11 } as const, SIZE = [1.55, 2.1, 1.9, 3.1, 2.6, 2.2, 2.0, 1.7, 2.1, 1.8, 1.8, 1.6];
 export const TEX_MID = .22;
-const bitmap = async (f: string) => createImageBitmap(await (await fetch(ROOT + 'ground/' + f)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 function arr(data: Uint8Array, s: number, n: number, srgb: boolean, an: number) { const t = new THREE.DataArrayTexture(data as any, s, s, n); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = an; t.needsUpdate = true; return t; }
 /** colour pictures, and pictures of four grey planes (normal x, normal z, roughness, height or shape) put together into one */
 async function pair(c: string, p: string, n: number, s: number, an: number, tick: () => void) {
@@ -26,15 +25,15 @@ function noiseTex() { const S = 256, d = new Uint8Array(S * S * 4); let seed = 1
 /** the maps wrap round every WRAP tiles: whatever tile comes in overwrites the one that lies WRAP tiles away */
 export const WRAP = 4;
 export async function loadKit(tick: () => void) {
-  const pic = async (f: string, srgb: boolean) => { const t = new THREE.Texture(await bitmap(f) as any); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.needsUpdate = true; tick(); return t; };
-  const [[sC, sN], [dC, dN], aerial, map] = await Promise.all([pair('s', 'n', 12, 1024, 8, tick), pair('d', 'dn', 16, 512, 8, tick), pic('../geo/aerial_0.webp', true), fetch(ROOT + 'geo/map.json').then((r) => r.json()), loadShore()]);
+  const pic = async (f: string, srgb: boolean) => { const t = new THREE.Texture(); await grow(t, f, 9); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.needsUpdate = true; tick(); return t; };
+  const [[sC, sN], [dC, dN], aerial, map] = await Promise.all([pair('s', 'n', 12, 1024, 8, tick), pair('d', 'dn', 16, 512, 8, tick), pic('geo/aerial_0.webp', true), fetch(ROOT + 'geo/map.json').then((r) => r.json()), loadShore()]);
   const S = MAP * WRAP, mapA = new THREE.DataTexture(new Uint16Array(S * S * 2).fill(0), S, S, THREE.RGFormat, THREE.HalfFloatType), mapB = new THREE.DataTexture(new Uint8Array(S * S * 4), S, S); for (const t of [mapA, mapB]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.userData.once = true; t.needsUpdate = true; }
   /** the rectangle (x0, z0, x1, z1) in which the maps are loaded */ const mapAt = uniform(new THREE.Vector4(0, 0, 0, 0));
   const noise = noiseTex(); clouds.d = (noise.image.data as Uint8Array).slice(); /* (for poolAt: the picture itself may be let go) */
   const b = map.bounds as number[], ph = (map.photo ?? { size: [4096, Math.round((b[3] - b[1]) / (b[2] - b[0]) * 4096)], x0: b[0], z0: b[1], s: 4096 / (b[2] - b[0]) }) as { size: number[]; x0: number; z0: number; s: number; key?: { x0: number; z0: number; px: number; py: number; s: number } };
   return { sC, sN, dC, dN, aerial, photoAt: ph, noise, mapA, mapB, mapAt, bounds: b, tiles: map.tiles as [number, number][] };
 }
-/** the real pictures over the small copies the game began with, what is underfoot most first */ export function sharpen(k: { sC: THREE.DataArrayTexture; sN: THREE.DataArrayTexture; dC: THREE.DataArrayTexture; dN: THREE.DataArrayTexture }, r: THREE.WebGPURenderer) { finer(r, [2, 1, 10, 9, 7, 3, 4, 8, 6, 5, 11].flatMap((i) => [{ tex: k.sC, layer: i, file: `ground/s_${i}.webp`, raw: true }, { tex: k.sN, layer: i, file: `ground/n_${i}.webp`, planes: true, raw: true }])); finer(r, [...Array(16).keys()].flatMap((i) => [{ tex: k.dC, layer: i, file: `ground/d_${i}.webp`, raw: true }, { tex: k.dN, layer: i, file: `ground/dn_${i}.webp`, planes: true, raw: true }])); }
+/** the real pictures over the small copies the game began with, what is underfoot most first */ export function sharpen(k: { sC: THREE.DataArrayTexture; sN: THREE.DataArrayTexture; dC: THREE.DataArrayTexture; dN: THREE.DataArrayTexture }, r: THREE.WebGPURenderer) { finer(r, [0, 2, 1, 10, 9, 7, 3, 4, 8, 6, 5, 11].flatMap((i) => [{ tex: k.sC, layer: i, file: `ground/s_${i}.webp`, raw: true }, { tex: k.sN, layer: i, file: `ground/n_${i}.webp`, planes: true, raw: true }]), 0); finer(r, [...Array(16).keys()].flatMap((i) => [{ tex: k.dC, layer: i, file: `ground/d_${i}.webp`, raw: true }, { tex: k.dN, layer: i, file: `ground/dn_${i}.webp`, planes: true, raw: true }]), 8); }
 export type Kit = Awaited<ReturnType<typeof loadKit>>;
 
 /** shader tools; made anew for every material, so that the values are worked out once at its top */

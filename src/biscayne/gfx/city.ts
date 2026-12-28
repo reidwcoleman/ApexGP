@@ -4,6 +4,8 @@ import { W, Pass, rt, eset, eget, type RT } from './core';
 import { CLOUD_WGSL, type Clouds } from './clouds';
 import type { Atmos } from './atmos';
 import { loadBx, ROOT } from '../bx';
+import { begin } from '../finer';
+import { afterwards, small, turn } from '../packs';
 /** What the light must know of the whole city, seen from above, 8 m per dot, four layers in one texture:
  *  0 share of open sky at 1, 8, 25, 60 m; 1 height up to which the sun is blocked, share of sunlit ground around, height of the roofs; 2 light of all lamps on the ground; 3 shadow of the clouds. */
 const DOUBLE = W(`fn cmDouble(a: texture_2d<f32>, aS: sampler, uv: vec2f, st: vec2f, drop: f32, keep: f32) -> vec4f { let h = select(-999.0, textureSampleLevel(a, aS, uv, 0.0).r, keep > 0.5); let q = uv + st; let o = textureSampleLevel(a, aS, q, 0.0).r - drop; return vec4f(max(h, select(-999.0, o, all(q >= vec2f(0.0)) && all(q <= vec2f(1.0)))), 0.0, 0.0, 1.0); }`);
@@ -30,8 +32,9 @@ export class City {
     try {
       const m = await (await fetch(ROOT + 'geo/map.json')).json(), b = m.bounds as number[], bx = await loadBx('geo/buildings.binz'), p = bx.a.pts as Float32Array, st = bx.a.start as Uint32Array, base = bx.a.base, ht = bx.a.height, w = Math.round((b[2] - b[0]) / 8), h = Math.round((b[3] - b[1]) / 8), f = new Float32Array(w * h);
       for (let i = 0; i < ht.length; i++) fillPoly(f, w, h, p, st[i], st[i + 1], b[0], b[1], 8, base[i] + ht[i]);
-      let vis: THREE.Texture | null = null; const q = await fetch(ROOT + 'geo/skyvis.webp'); if (q.ok && /image/.test(q.headers.get('content-type') ?? '')) { const im = await createImageBitmap(await q.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); vis = new THREE.Texture(im as any); vis.flipY = false; vis.colorSpace = THREE.NoColorSpace; vis.generateMipmaps = false; vis.minFilter = vis.magFilter = THREE.LinearFilter; vis.needsUpdate = true; }
-      this.setHeights(f, w, h, b, vis); this.ready = true;
+      const SKY = 'geo/skyvis.webp', open = async (blob: Blob) => { const v = new THREE.Texture((await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })) as any); v.flipY = false; v.colorSpace = THREE.NoColorSpace; v.generateMipmaps = false; v.minFilter = v.magFilter = THREE.LinearFilter; v.needsUpdate = true; return v; };
+      this.setHeights(f, w, h, b, await begin(SKY).then(open).catch(() => null)); this.ready = true;
+      /* (half as wide to begin with, the whole one behind the title) */ if ((await small())?.get(SKY)) afterwards(async () => { const v = await open(await (await fetch(ROOT + SKY)).blob()); await turn(); new Pass('city map', COPY, { a: v, uv: uv() }).render(this.r, this.map, 0); }, 14);
     } catch (e) { console.info('light: no city map yet, open sky everywhere', String(e).slice(0, 120)); }
   }
   prepare(r: THREE.WebGPURenderer) { this.p.d0.prepare(r, this.a); this.p.la.prepare(r, this.a); this.p.cl.prepare(r, this.a); }

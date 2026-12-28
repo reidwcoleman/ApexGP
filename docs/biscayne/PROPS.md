@@ -94,3 +94,12 @@
 * `m.push(...)` gives the mesh back: in a chain of `or` use `pu(m, ...)`, or nothing after it is drawn.
 * **Ground** (`ground/mats.ts`, the Keys' block): verges greener, grey marl under the mangroves below .8 m, coral and lawn with the same shine (it was the glint, not the colour, that drew the map's borders on the grass).
 * **Chain link** (layer 15 in mats.ts): from a few metres on by its share of the dot, dithered; with the fixed threshold fences were bare posts. **Wires** are at least one and a half *drawn* dots wide (`dotWide`), or they are dashes.
+
+## In squares, and cheaper (Dec 27)
+* **Tables**: `place_tiles.py` cuts everything that stands about into squares (`props/t/`: `p_` 512 m streets and gardens, `t_` 1024 m trees, `big_`, `lamps_`), `props/stream.ts` fetches, places and frees them round the player. **After any change to things.py, place.py, plants.py, place2.py or keys.py run `GEO_WORK=assets-src/biscayne/geo/w2/ venv python place_tiles.py`, then `first_models.py`**: the game no longer reads `geo/things.binz` or `props/*.binz`, only the two scripts do. Who needs benches, cafes, parked cars: `geo/life.binz`.
+* **Models**: `m/common.binz` holds what stands nearly everywhere, the rest are single files, asked for when a thing of that kind comes within reach (before the first frame: within 240 m). `m0/` = the finest level of plants, after the first frame. `s/` = small pictures for the start, the real ones follow through `afterwards`.
+* **No tree through a bridge**: `bridges()` in place_tiles.py leaves out what has a deck within its crown (1434 trees, 10 bushes, 33 poles, 401 street lamps).
+* **Shadows**: every thing goes only into the sun maps in which its shadow can be read (`shade()`, layers `8 + map` in scatter.ts). Same picture, half the triangles.
+* **Palms** have four levels (to 14.5, 26, 41, 84 m); from 26 m on a feather leaflet is one triangle (`coarse()` in models.worker.ts); fans keep their blades (one triangle made them too bright).
+* **Far cards** are as narrow as the tree in them (`wide` in kinds.json, from `narrow()`), drawn near before far; squares behind houses are left out.
+* Tried, no good: depth of the leaves first in a pass of their own (dearer, holes in the crowns); an early return after the cut (no gain). What is left of the cost is mostly the engine's light on each dot, not the props' own colours: with plain materials palms and hard things cost the same.

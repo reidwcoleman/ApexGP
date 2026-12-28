@@ -22,3 +22,4 @@ Floor of the room 2.75 m above the ground, porch to the bay with the outside sta
 * **Drawn by squares** (`cl` in the file -> `userData.parts`): 372,000 triangles in all, a view shows a third. Room and furniture only within 52 and 15 m, junk 110 m, all of it 230 m, then a stand-in of 1,470 triangles; nothing at all in memory beyond 1.5 km (85 MB when near).
 * `house_look.mjs` = pictures in the house's own metres, `house_test.mjs` = floors and widths along the ways through it.
 * The four stations are drawn in `house/tv.ts`, 12 pictures a second, only when somebody is near.
+* **Files** (Dec 27): `house.binz` = what is seen from the road, `rooms.binz` = what is within the walls, fetched straight after the first picture; until then a dark box stands inside. After `house.py`: `node tools/biscayne/split.mjs house`, else the loader finds no rooms.

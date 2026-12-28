@@ -9,10 +9,12 @@ function geo({ P, N, u, c, D, i, R }: Raw, info: MeshInfo): THREE.BufferGeometry
   g.setIndex(new THREE.BufferAttribute(i, 1)); info.run.forEach((r, q) => r[1] && g.addGroup(r[0], r[1], q)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), R); return g;
 }
 export const makeGeo = (a: Record<string, any>, k: string, info: MeshInfo) => geo(raw(a, k, info), info);
-let w: Worker | null = null, next = 0; const wait = new Map<number, (o: any) => void>();
-/** `aside` = somebody is driving: the unpacking is done in a worker, so that no picture waits for it */
+const team: Worker[] = []; let next = 0; const wait = new Map<number, (o: any) => void>();
+/** a job for one of two workers: unpacking, carving a body, painting the detail tile. None of it holds up the start or a picture */
+export const ask = (o: object, move: ArrayBuffer[] = []) => new Promise<any>((ok) => { const id = ++next; let w = team[id % 2]; if (!w) { w = team[id % 2] = new Worker(new URL('./raw.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { wait.get(e.data.id)?.(e.data); wait.delete(e.data.id); }; } wait.set(id, ok); w.postMessage({ id, ...o }, move); });
+/** `aside` = the unpacking is done in one of two workers, so that neither the start nor a picture waits for it */
 export async function loadCar(path: string, aside = false): Promise<CarFile> {
-  const mesh: CarFile['mesh'] = {}; if (aside) { const buf = await (await fetch(ROOT + path)).arrayBuffer(), o = await new Promise<any>((ok) => { if (!w) { w = new Worker(new URL('./raw.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { wait.get(e.data.id)?.(e.data); wait.delete(e.data.id); }; } const id = ++next; wait.set(id, ok); w.postMessage({ id, buf }, [buf]); }); if (o.bad) throw new Error(`${path}: ${o.bad}`); for (const [k, info] of Object.entries<MeshInfo>(o.meta.meshes)) mesh[k] = { geo: geo(o.out[k], info), info }; return { meta: o.meta, mesh }; }
+  const mesh: CarFile['mesh'] = {}; if (aside) { const buf = await (await fetch(ROOT + path)).arrayBuffer(), o = await ask({ buf }, [buf]); if (o.bad) throw new Error(`${path}: ${o.bad}`); for (const [k, info] of Object.entries<MeshInfo>(o.meta.meshes)) mesh[k] = { geo: geo(o.out[k], info), info }; return { meta: o.meta, mesh }; }
   const f = await loadBx(path); for (const [k, info] of Object.entries<MeshInfo>(f.meta.meshes)) mesh[k] = { geo: makeGeo(f.a, k, info), info }; return { meta: f.meta, mesh };
 }
 /** the same geometry, only one of its groups: for giving each group its own Mesh */

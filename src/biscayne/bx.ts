@@ -23,4 +23,10 @@ export async function unzip(r: Response): Promise<ArrayBuffer> {
 }
 /** the dev server only knows the public files that were there when it started; asked for by their path in the repo it serves new ones too. The built game uses the plain path */
 export const ROOT = (import.meta as any).env?.DEV ? 'public/biscayne/' : 'biscayne/';
-export async function loadBx(path: string): Promise<Bx> { return parseBx(await unzip(await fetch(ROOT + path))); }
+/** The page has files unpacked by two workers. What several parts read (houses, streets, things of the map) is unpacked once for all of them: nobody may write into those arrays (a part may put others into its own `a`) */
+const team: Worker[] = [], kept = new Map<string, Promise<Bx>>(), SHARED = /^geo\/(net|things|buildings|walls)\.binz$|^props\/keys\.binz$/; let next = 0, open = 0, home = 0; const wait = new Map<number, (o: any) => void>();
+async function beside(path: string): Promise<Bx> {
+  const r = await fetch(ROOT + path); if (!r.ok) throw new Error(`${r.status} ${path}`); const buf = await r.arrayBuffer(), id = next++; clearTimeout(home); open++; let w = team[id % 2]; if (!w) { w = team[id % 2] = new Worker(new URL('./bx.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { wait.get(e.data.id)?.(e.data); wait.delete(e.data.id); }; }
+  const q = await new Promise<any>((ok) => { wait.set(id, ok); w.postMessage({ id, buf }, [buf]); }); if (!--open) home = window.setTimeout(() => { for (const t of team) t?.terminate(); team.length = 0; }, 20000); if (q.bad) throw new Error(`${path}: ${q.bad}`); return q.o;
+}
+export async function loadBx(path: string): Promise<Bx> { if (typeof document === 'undefined') return parseBx(await unzip(await fetch(ROOT + path))); if (!SHARED.test(path)) return beside(path); let p = kept.get(path); if (!p) { kept.set(path, p = beside(path)); p.catch(() => kept.delete(path)); /* (kept while the game loads, then let go: most of it lives on in those who asked) */ setTimeout(() => kept.delete(path), 60000); } const b = await p; return { ...b, a: { ...b.a } }; }

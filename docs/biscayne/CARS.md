@@ -75,3 +75,4 @@
 * **A tall car**: the chase camera's middle is lifted by `tallBy` (cameras.ts); `under()` must go on getting the usual height, or the eye hangs in parasols.
 * **Driving** (`drive_test.mjs real mule`): 0-60 10.8 s, 42.6 m/s, 70-0 in 72 m, .79 g. `topSpeed` in SPECS is 41 because the sim lets go at 1.04 of it.
 * **Sound**: `mule` in engine.worklet.js, `leak` = the hole before the silencer. `oldtruck.ts` does starter, cold smoke, squeaks, rattles, brakes.
+* **Files** (Dec 27): the finest level of a street car lies in `f_<id>_0.binz` and is fetched when one stands within 100 m; `split.mjs cars` makes it, run it after `fleet.py`. Body panels are cut and the detail tile is painted in workers (`carve.raw.ts`, `detail.raw.ts`, `raw.worker.ts`): no three.js in there.
