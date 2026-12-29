@@ -15,7 +15,7 @@ def put(pattern, q, skip=(), by=4):
         if n in skip: continue
         im = Image.open(f); o = io.BytesIO(); im.convert('RGBA' if im.mode in ('RGBA', 'P') else 'RGB').resize((max(1, im.width // by), max(1, im.height // by)), Image.LANCZOS).save(o, 'WEBP', quality=q, method=6, exact=True); b = o.getvalue(); L[n] = [at, len(b)]; B.append(b); at += len(b)
     print(pattern, round((at - n0) / 1e6, 2), 'MB')
-put('people/t/*c.webp', 66, by=3); put('people/t/*[nmka].webp', 60, by=5); put('ground/s_*.webp', 80); put('ground/n_*.webp', 74); put('ground/d_*.webp', 80); put('ground/dn_*.webp', 78); put('facade/a[0-9]*.webp', 76); put('facade/n[0-9]*.webp', 70, by=2); put('facade/m[0-9]*.webp', 76)
+put('people/t/*c.webp', 66, by=3); put('people/t/*[nmka].webp', 60, by=5); put('ground/s_*.webp', 80); put('ground/n_1[23].webp', 48); put('ground/n_*.webp', 74, skip=('ground/n_12.webp', 'ground/n_13.webp')); put('ground/d_*.webp', 80); put('ground/dn_*.webp', 78); put('facade/a[0-9]*.webp', 76); put('facade/n[0-9]*.webp', 70, by=2); put('facade/m[0-9]*.webp', 76)
 put('geo/aerial_0.webp', 70, by=3); put('geo/skyvis.webp', 92, by=2); put('ground/water.webp', 86); put('ground/around.webp', 80); put('ground/foam.webp', 80); put('cars/people.webp', 80, by=3); done('first.pack')
 # only for who begins in the Keys
 put('house/a_*.webp', 76); put('house/n_*.webp', 76); put('cars/mule_wear.webp', 82); done('first_keys.pack')
