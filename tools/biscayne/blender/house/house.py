@@ -26,7 +26,21 @@ for n, (m, at) in {**doors(), **wardrobe_doors(), 'fridge_door': fridge_door(), 
 s = H(); far(s); add('far', s)
 print('built %.0f s' % (time.time() - t0), {k: len(d['f']) for k, d in parts.items()}, sum(len(d['f']) for d in parts.values()))
 s = H(); words(s); add('letters', s)      # (out of the bake: paint 2 mm proud of the boards would shade their corners black)
+# little cubes at points of the room's air: what each face of one gets is what a man standing there gets from that side (sys/house.ts lights him by it)
+PX, PY, PZ = np.linspace(-2.7, 2.7, 7), np.array([FL + .75, FL + 1.25, FL + 1.85]), np.linspace(-3.8, 3.8, 9); E = .018; s = H(True); s.m(CONC, '#808080')
+for py in PY:
+    for pz in PZ:
+        for px in PX:
+            for ax in range(3):
+                for sg in (1, -1):
+                    n = np.zeros(3); n[ax] = sg; u = np.roll(n, 1) * sg; v = np.cross(n, u); o = V(px, py, pz) + (n - u - v) * E; s.rect(tuple(o), tuple(u * 2 * E), tuple(v * 2 * E), 1, 1)
+add('probes', s)
 import housebake as bake; bake.run(parts, SP)
+def probes():
+    d = parts.pop('probes'); per = len(d['p']) // (len(PX) * len(PY) * len(PZ) * 6); q = d['light'].reshape(-1, 6, per, 8).mean(2)      # (in the order made: height, then z, then x; faces +x -x +y -y +z -z)
+    print('probes', len(q), 'sky by face', [round(float(v), 3) for v in q[:, :, 0].mean(0)])
+    return {'x': [float(PX[0]), float(PX[-1]), len(PX)], 'y': [float(v) for v in PY], 'z': [float(PZ[0]), float(PZ[-1]), len(PZ)], 'e': [round(float(v), 4) for v in q.ravel()]}
+PROBES = probes()
 d = parts['door_screen']; l = d['light']; l[:, 0] = np.maximum(l[:, 0], np.median(l[d['n'][:, 2] < -.5, 0]))      # (baked shut, a hand from the front door, its inner face stored black; it stands open all day with that face to the porch)
 def onto(a, b):
     """the paint of the words takes the light of the boards it lies on and goes into their piece: no draw call of its own"""
@@ -43,4 +57,4 @@ def partition():
     for k in ('p', 'n', 't', 'c', 'par', 'light'): e[k] = np.r_[e[k], d[k][used]]
     print('partition: triangles', int(m.sum()))
 partition()
-r = quant(parts, ROOT + '/public/biscayne/house/house.binz', {'art': PIC['art'], 'layers': PIC['n'], 'tiles': len(SIZE), 'room': bake.means(parts), 'posts': posts, 'gain': [bake.GAIN['sky'], bake.GAIN['sun']]}); print('file: corners, faces, KB', r, '%.0f s' % (time.time() - t0))
+r = quant(parts, ROOT + '/public/biscayne/house/house.binz', {'art': PIC['art'], 'layers': PIC['n'], 'tiles': len(SIZE), 'room': bake.means(parts), 'posts': posts, 'gain': [bake.GAIN['sky'], bake.GAIN['sun']], 'probes': PROBES}); print('file: corners, faces, KB', r, '%.0f s' % (time.time() - t0))

@@ -28,11 +28,12 @@ export function keysGround(T: ReturnType<typeof tools>, K: N, o: KeysOut) {
   // crushed limestone: everywhere on the shoulder, much of a yard, in patches elsewhere
   const rk = surf(SURF.limerock, P, gx, gy, n2.a) as N;
   /* the same stones a second time, turned and 2.7 times as large, for their colour alone: the tile does not come round again */ const t2 = .93, k2 = 1 / 2.7, rkc = rk.c.mul(mix(vec3(1), surf(SURF.limerock, rot(P, t2).mul(k2), rot(gx, t2).mul(k2), rot(gy, t2).mul(k2)).c, .5)).toVar() as N;
+  /* from 12 m on the stones are no longer told apart, only their tile coming round: they give way to their mean, broken at 3, 9 and 30 m */ const gone_ = smoothstep(12, 35, eye) as N, broad = noise(3.1, .2).r.sub(.5).mul(.22).add(noise(9.3, .7).g.sub(.5).mul(.22)).add(noise(31, .4).b.sub(.5).mul(.26)).add(1) as N, rkh = mix(rk.h, float(.5), gone_) as N; rkc.assign(mix(rkc, vec3(broad), gone_));
   const rockAt = float(.20).add(shoulder.mul(.70)).add(yard.mul(.20)).add(smoothstep(3.6, 1.3, d).mul(.14)).add(n2.a.sub(.5).mul(.70)).add(n3.r.sub(.5).mul(.70)).add(n4.g.sub(.5).mul(.45)).add(n5.r.sub(.5).mul(.28)) as N;
-  const wR = lay(rockAt, rk.h).toVar() as N, pale = V(KEYS_TONE.rock).mul(mix(vec3(lum(rkc)), rkc, .5).mul(.70).add(.30)).mul(mix(float(.86), float(1.06), smoothstep(.3, .7, n2.g))).toVar() as N;
+  const wR = lay(rockAt, rkh).toVar() as N, pale = V(KEYS_TONE.rock).mul(mix(vec3(lum(rkc)), rkc, .5).mul(.70).add(.30)).mul(mix(float(.86), float(1.06), smoothstep(.3, .7, n2.g))).toVar() as N;
   /* the wheels have rolled the edge flat: less contrast, a little darker, grey with rubber dust */ pale.assign(mix(pale, V(KEYS_TONE.marl).mul(1.12).mul(mix(float(1), rkc.y, .45)), shoulder.mul(smoothstep(.30, .72, n3.g)).mul(.6)));
-  /* stones lie about in the dust as well, one here and one there */ col.assign(mix(col, V(KEYS_TONE.rock).mul(mix(vec3(lum(rkc)), rkc, .5).mul(.7).add(.3)), smoothstep(.60, .70, rk.h.add(n6.r.sub(.5).mul(.4))).mul(.8))); col.mulAssign(n6.g.sub(.5).mul(.22).add(1)); nn.addAssign(rk.n.mul(.30));
-  col.assign(mix(col, pale, wR)); hh.assign(mix(hh, rk.h, wR)); nn.assign(mix(nn, rk.n.mul(.85), wR)); rr.assign(mix(rr, .92, wR));
+  /* stones lie about in the dust as well, one here and one there */ col.assign(mix(col, V(KEYS_TONE.rock).mul(mix(vec3(lum(rkc)), rkc, .5).mul(.7).add(.3)), smoothstep(.60, .70, rkh.add(n6.r.sub(.5).mul(.4))).mul(.8).mul(gone_.oneMinus()))); col.mulAssign(n6.g.sub(.5).mul(.22).add(1)); nn.addAssign(rk.n.mul(.30).mul(gone_.oneMinus()));
+  col.assign(mix(col, pale, wR)); hh.assign(mix(hh, rkh, wR)); nn.assign(mix(nn, rk.n.mul(.85).mul(gone_.oneMinus()), wR)); rr.assign(mix(rr, .92, wR));
   // the drive of the house's lot: two tracks a tyre wide, from the lane's torn end through the gate to the truck, pressed pale and smooth, their sides soft; grass holds on between them (gate.ts, RUT)
   const rut = float(0).toVar() as N, crest = float(0).toVar() as N, side = float(0).toVar() as N;
   { const q = P.sub(vec2(HOUSE.x, HOUSE.z)) as N, lx = q.x.mul(HOUSE.cos).sub(q.y.mul(HOUSE.sin)) as N, lz = q.x.mul(HOUSE.sin).add(q.y.mul(HOUSE.cos)) as N;

@@ -35,7 +35,7 @@ function paint(ix: number, iz: number): Uint8Array | null {
     const ham = name.startsWith('bush_ham'), R = ham ? 2.3 : CROWN[name]; if (!R) continue; const v = tables[name];
     for (let q = 0; q < v.length; q += 6) { const x = v[q], z = v[q + 2]; if (x < X - 9 || x > X + T + 9 || z < Z - 9 || z > Z + T + 9) continue; const s = v[q + 4] > .2 && v[q + 4] < 3 ? v[q + 4] : 1;
       if (ham) { const ax = Math.cos(v[q + 3]) * 1.9 * s, az = -Math.sin(v[q + 3]) * 1.9 * s; stroke(d, x - ax - X, z - az - Z, x + ax - X, z + az - Z, R * s, 0); } /* (a piece of the woods' edge is wide and shallow) */
-      else { const r = R * s * (.62 + .2 * rnd(x, z, 0)), a = rnd(x, z, 1) * 6.283; stroke(d, x - X, z - Z, x - X + Math.cos(a) * r * .45, z - Z + Math.sin(a) * r * .45, r * .9, 0); } } /* (lopsided: what the wind has carried a little way; its rim is torn by the ground's own noise, keys.ts) */
+      else { /* (where they stand close, as in the woods, the floor under and round them is one) */ let close = 0; for (let o = 0; o < v.length && close < 3; o += 6) if (o !== q && Math.abs(v[o] - x) < 6 && Math.abs(v[o + 2] - z) < 6) close++; const r = R * s * (.62 + .2 * rnd(x, z, 0)) * (close >= 3 ? 1.35 : 1), a = rnd(x, z, 1) * 6.283; stroke(d, x - X, z - Z, x - X + Math.cos(a) * r * .45, z - Z + Math.sin(a) * r * .45, r * .9, 0); } } /* (lopsided: what the wind has carried a little way; its rim is torn by the ground's own noise, keys.ts) */
   }
   painted.set(id, d); return d;
 }

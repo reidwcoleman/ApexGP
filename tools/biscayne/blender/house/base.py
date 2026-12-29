@@ -6,7 +6,7 @@ import kit, bx
 from kit import V, unit, rot, RX, RY, RZ
 SRC = ROOT + '/assets-src/biscayne/house/'; L = json.load(open(ROOT + '/src/biscayne/house/layout.json')); PIC = json.load(open(SRC + 'build/cells.json')); MEAN = np.array(PIC['mean'])
 WOOD, SIDING, FLOOR, LINO, TIN, CONC, PLY, TILE, CLOTH, PANEL, TABLE, SAND = range(12); ART = PIC['artLayer']; SIZE = [1.15, 1.6, 2.0, 1.25, 1.5, 2.2, 1.2, 1.35, .45, 1.9, .9, 1.4]
-KIND = dict(plain=0, cloth=1, screen=2, glass=3, glow=4, tv=5, paint=6, tarp=7, line=8, rust=9, curtain=10, plaid=11)
+KIND = dict(plain=0, cloth=1, screen=2, glass=3, glow=4, tv=5, paint=6, tarp=7, line=8, rust=9, curtain=10, plaid=11, hex=12, tile=13)
 lin = lambda c: ((np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)]) / 255 + .055) / 1.055) ** 2.4
 rng = np.random.default_rng(7)
 

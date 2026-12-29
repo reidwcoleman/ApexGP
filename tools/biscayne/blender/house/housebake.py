@@ -54,12 +54,12 @@ def run(parts, sp):
     sd.energy = 0; so.hide_render = True
     for i, (p, r) in LAMPS.items():
         if i == 7: l = bpy.data.lights.new('l', 'AREA'); l.size = .42; l.size_y = .32; l.shape = 'RECTANGLE'; l.energy = 4 * math.pi
-        else: l = bpy.data.lights.new('l', 'POINT'); l.shadow_soft_size = r; l.energy = 4 * math.pi ** 2
+        else: l = bpy.data.lights.new('l', 'POINT'); l.shadow_soft_size = r; l.energy = 4 * math.pi ** 2 * (.4 if i == 8 else 1.)      # (the bath's bulb is weak: in that white box it glared)
         o = bpy.data.objects.new('l', l); bpy.context.collection.objects.link(o); o.location = bl(p)
         if i == 7: o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = Vector(bl((0, 0, -1))).to_track_quat('Z', 'Y')      # (an area lamp shines along its -z)
         both(5 if i == 8 else i, GAIN['lamp'], {'DIRECT', 'INDIRECT'}, add=i == 5); bpy.data.objects.remove(o)
     for k, d in parts.items():
-        if k not in leave: smooth(d, {'room': 7, 'stuff': 3, 'curtain': 4}.get(k, 2))
+        if k not in leave and k != 'probes': smooth(d, {'room': 7, 'stuff': 3, 'curtain': 4}.get(k, 2))
 def smooth(d, n):
     """what chance has left: every corner takes the mean of its neighbours on the same face, n times"""
     k = np.round(np.c_[d['p'] * 1000, d['n'] * 3]).astype(int); _, inv = np.unique(k, axis=0, return_inverse=True); inv = inv.ravel(); m = inv.max() + 1; f = inv[d['f']]; e = np.r_[f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]; e = np.r_[e, e[:, ::-1]]; c = np.bincount(inv, minlength=m); q = np.bincount(e[:, 0], minlength=m); l = np.stack([np.bincount(inv, d['light'][:, i], m) / c for i in range(8)], 1)
