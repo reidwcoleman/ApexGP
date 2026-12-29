@@ -66,25 +66,68 @@ function sheet() {
 // ---- the quilt
 function quilt() {
   const nx = 42, nz = 40, C = grid(nx, nz, (u, v) => { const x = -3.05 + u * 1.50, z = 2.06 + v * 1.45; return [x, .93 + .004 * wave(x * 2, z * 2), z]; });
-  C.tie(.16); const times = [0, .35, .6, .8, 1.0, 1.2, 1.55, 3.0], shapes = [], opt = { iters: 14, stiff: .85, thick: .016, gap: .026, grip: .35, pillows: true, damp: .985 };
+  C.tie(.16); const times = [0, .35, ...Array.from({ length: 17 }, (_, i) => +(.48 + i * .12).toFixed(2)), 3.0], shapes = [], opt = { iters: 14, stiff: .85, thick: .016, gap: .026, grip: .35, pillows: true, damp: .985 };
   const lying = man(0); for (let s = 0; s < 300; s++) step(C, lying, { ...opt, damp: s < 200 ? .97 : .9 });
   shapes.push(Float64Array.from(C.x));
   const hand = (t) => { const { P } = frame('bed_up', Math.round(t * 30)); return house(P[IX.R_Finger2]); }; let held = null, from = null;
-  for (let s = 1; s <= 360; s++) { const t = s * DT;
+  for (let s = 1; s <= 108; s++) { const t = s * DT;
     if (t >= .40 && !held && !from) { from = hand(t); let best = -1, bd = 9; for (let k = 0; k < C.n; k++) { const d = Math.hypot(C.x[k * 3] - from[0], (C.x[k * 3 + 1] - from[1]) * .5, C.x[k * 3 + 2] - from[2]); if (d < bd) { bd = d; best = k; } } const c = [C.x[best * 3], C.x[best * 3 + 1], C.x[best * 3 + 2]]; held = []; for (let k = 0; k < C.n; k++) if (Math.hypot(C.x[k * 3] - c[0], C.x[k * 3 + 1] - c[1], C.x[k * 3 + 2] - c[2]) < .085) held.push([k, C.x[k * 3], C.x[k * 3 + 1], C.x[k * 3 + 2]]); console.log('grip at', t.toFixed(2), 's,', bd.toFixed(3), 'm from the fingers,', held.length, 'points'); }
     if (held && from) { if (t < 1.22) { const h = hand(t), far = clamp((t - .45) / .5, 0, 1); for (const [k, ax, ay, az] of held) { C.pin[k] = 1; const o = k * 3; C.prev[o] = C.x[o]; C.prev[o + 1] = C.x[o + 1]; C.prev[o + 2] = C.x[o + 2]; /* (the fling goes further than his arm: the cloth is light and he means it) */ C.x[o] = Math.max(WALL + .01, ax + (h[0] - from[0]) * (1 + .7 * far)); C.x[o + 1] = Math.max(.6, ay + (h[1] - from[1]) + .10 * Math.sin(Math.PI * far)); C.x[o + 2] = az + (h[2] - from[2]) * (1 + .5 * far); } } else { for (const [k] of held) C.pin[k] = 0; from = null; } }
     step(C, man(t), t > 1.9 ? { ...opt, damp: .94 } : opt);
-    if (shapes.length < times.length - 1 && Math.abs(t - times[shapes.length]) < DT / 2) shapes.push(Float64Array.from(C.x)); }
-  for (let s = 0; s < 120; s++) step(C, man(5.6), { ...opt, damp: .93 }); shapes.push(Float64Array.from(C.x));
+    if (shapes.length < times.length && Math.abs(t - times[shapes.length]) < DT / 2) shapes.push(Float64Array.from(C.x)); }
+  while (shapes.length < times.length) shapes.push(Float64Array.from(C.x));
+  /* he throws it over to the wall: from .84 s the cloth goes, in an arc above him, into a heap along the wall, the free half folded back over the other. Left to itself it lay where he sits up, and he went through it */
+  const from_ = shapes[times.indexOf(.84)], heap = Float64Array.from(from_);
+  for (let k = 0; k < C.n; k++) { const i = k * 3, u = (k % C.nx) / (C.nx - 1), v = ((k / C.nx) | 0) / (C.nz - 1), z = 2.30 + v * 1.12;
+    /* scrunched up, its right side still up (folded back it showed only its plain lining): a few soft rolls */
+    const roll = .5 - .5 * Math.cos(u * 13 + Math.sin(v * 7) * 1.6), X = WALL + .035 + u * .40 + .03 * Math.sin(v * 9) * u;
+    heap[i] = Math.min(-2.62, X); heap[i + 2] = z + (z - 2.86) * -.12 * u + .02 * Math.sin(u * 9 + v * 5); heap[i + 1] = top(heap[i], heap[i + 2]) + .03 + (.09 + .09 * Math.sin(Math.PI * u)) * roll + .11 * Math.sin(Math.PI * u) * (.6 + .4 * Math.sin(v * 8 + 1)); }
+  times.forEach((s, m) => { if (s <= .84) return; const q = clamp((s - .84) / .48, 0, 1), e = q * q * (3 - 2 * q), a = new Float64Array(C.n * 3);
+    for (let k = 0; k < C.n; k++) { const i = k * 3, w = clamp((from_[i] - WALL) / 1.2, 0, 1); for (let c = 0; c < 3; c++) a[i + c] = from_[i + c] + (heap[i + c] - from_[i + c]) * e; a[i + 1] += .42 * Math.sin(Math.PI * e) * w; }
+    shapes[m] = a; });
   return { C, times, shapes };
+}
+/* his skin, column by column (2 cm): how low and how high legs, hips and trunk reach there. Hands and arms lie on top or hold it */
+const skins = new Map();
+function columns(t) {
+  const f = Math.round(Math.min(t, seconds('bed_up')) * 30); if (skins.has(f)) return skins.get(f);
+  const p = skin('bed_up', f), m = new Map();
+  for (let v = 0; v < p.length / 3; v++) { if (groups[v] === 'hands' || groups[v] === 'head' || groups[v] === 'arms') continue; const [X, Y, Z] = house({ x: p[v * 3], y: p[v * 3 + 1], z: p[v * 3 + 2] }), key = Math.floor(X / .02) * 4096 + Math.floor(Z / .02); const c = m.get(key); if (!c) m.set(key, [X, Z, Y, Y]); else { c[2] = Math.min(c[2], Y); c[3] = Math.max(c[3], Y); } }
+  skins.set(f, m); return m;
+}
+/** the cloth as the game blends it at time t, against him: where it lies inside him, how far each point has to go */
+function through(q, t) {
+  const { times: T, shapes: S, C: { nx, nz, n } } = q; let k = 0; while (k < T.length - 2 && T[k + 1] < t) k++; const f = clamp((t - T[k]) / (T[k + 1] - T[k]), 0, 1), A = S[k], B = S[k + 1];
+  const P = new Float64Array(n * 3); for (let i = 0; i < n * 3; i++) P[i] = A[i] + (B[i] - A[i]) * f;
+  const cells = new Map(); for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i; for (const tri of [[a, a + 1, a + nx], [a + 1, a + nx + 1, a + nx]]) { const xs = tri.map((v) => P[v * 3]), zs = tri.map((v) => P[v * 3 + 2]); for (let u = Math.floor(Math.min(...xs) / .06); u <= Math.floor(Math.max(...xs) / .06); u++) for (let w = Math.floor(Math.min(...zs) / .06); w <= Math.floor(Math.max(...zs) / .06); w++) { const key = u * 4096 + w; (cells.get(key) ?? cells.set(key, []).get(key)).push(tri); } } }
+  const need = new Float64Array(n); let bad = 0, worst = 0;
+  for (const [X, Z, lo, hi] of columns(t).values()) for (const tri of cells.get(Math.floor(X / .06) * 4096 + Math.floor(Z / .06)) ?? []) {
+    const [a, b, c] = tri.map((v) => v * 3), d = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]); if (Math.abs(d) < 1e-9) continue;
+    const u = ((P[b + 2] - P[c + 2]) * (X - P[c]) + (P[c] - P[b]) * (Z - P[c + 2])) / d, v = ((P[c + 2] - P[a + 2]) * (X - P[c]) + (P[a] - P[c]) * (Z - P[c + 2])) / d, w = 1 - u - v; if (u < -.02 || v < -.02 || w < -.02) continue;
+    const y = u * P[a + 1] + v * P[b + 1] + w * P[c + 1]; if (y >= hi + .007 || y <= lo - .006 || hi + .009 - y > .17 && y - lo + .008 > .17) continue;
+    /* over him while he is under it; afterwards out on the nearer side */ const go = t < 2.1 && Z < 2.85 || t < 1.25 || y > (lo + hi) / 2 ? hi + .009 - y : lo - .008 - y;
+    if (y < hi - .002 && y > lo) { bad++; worst = Math.max(worst, Math.min(hi - y, y - lo)); if (process.env.WHERE && t === 1.9) console.log('at', t, 'x', X.toFixed(2), 'z', Z.toFixed(2), 'cloth', y.toFixed(2), 'him', lo.toFixed(2), hi.toFixed(2)); }
+    for (const p of tri) if (Math.abs(go) > Math.abs(need[p])) need[p] = go;
+  }
+  return { need, bad, worst, k, f };
+}
+function fit(q) {
+  const { C: { nx, nz, n }, shapes: S, times: T } = q, at = []; for (let t = 0; t <= 5.6001; t += .04) at.push(+t.toFixed(2));
+  /* a shape serves several moments that may ask opposite things: no point goes far from where the cloth itself took it, nor into the mattress */ const was = S.map((a) => Float64Array.from(a));
+  for (let pass = 0; pass < 22; pass++) for (const t of at) {
+    const { need, k, f } = through(q, t); if (!need.some((v) => v)) continue;
+    /* a little goes to the neighbours, or single corners stand up as spikes */ const soft = Float64Array.from(need); for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * nx + i; if (!need[a]) continue; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue; const b = jj * nx + ii, v = need[a] * .55; if (Math.abs(v) > Math.abs(soft[b])) soft[b] = v; } }
+    /* lifted over a shallow poke only: over an upright trunk it rose to his face */ const deep = Array.from(soft, (v) => t >= 1.25 && v > .07);
+    const s = (1 - f) * (1 - f) + f * f; for (let i = 0; i < n; i++) if (soft[i]) { for (const [m, part] of [[k, (1 - f) / s], [k + 1, f / s]]) { if (!part) continue; /* once his legs swing out, the cloth goes on toward the wall instead: lifted, it stood up in the air over them */ if (t >= 2.1 || deep[i]) { const x = i * 3; S[m][x] = Math.max(WALL + .01, was[m][x] - .45, S[m][x] - .035 * part); continue; } const o = i * 3 + 1, w = was[m][o]; S[m][o] = clamp(S[m][o] + soft[i] * part, Math.max(w - .12, Math.min(w, top(S[m][o - 1], S[m][o + 1]) + .012)), w + .10); } }
+  }
+  const out = []; let all = 0; for (let t = 0; t <= 5.6001; t += .1) { const r = through(q, +t.toFixed(2)); all += r.bad; if (r.bad) out.push(`${t.toFixed(1)} s: ${r.bad} (${(r.worst * 100).toFixed(1)} cm)`); }
+  console.log('show-through, every .1 s of bed_up, blended as in the game:', all, 'places', out.join(', '));
 }
 if (process.argv[1] === import.meta.filename) {
   const s = sheet(); fs.writeFileSync(ROOT + '/tools/biscayne/blender/house/bed.json', JSON.stringify({ nx: s.nx, nz: s.nz, p: Array.from(s.x, (v) => Math.round(v * 1e4) / 1e4) }));
-  const q = quilt(); /* where he touches the bed, every .2 s of getting up: head, chest, hips, both thighs, the near hand (the game shades the sheet there) */
+  const q = quilt(); fit(q); /* where he touches the bed, every .2 s of getting up: head, chest, hips, both thighs, the near hand (the game shades the sheet there) */
   const touch = []; for (let k = 0; k <= 28; k++) { const { P } = frame('bed_up', Math.round(k * 6)), at = (n) => house(P[IX[n]]), mid = (a, b) => at(a).map((v, i) => (v + at(b)[i]) / 2); touch.push(...at('Head'), ...at('Spine2'), ...at('Pelvis'), ...mid('L_Thigh', 'L_Calf'), ...mid('R_Thigh', 'R_Calf'), ...at('R_Hand')); }
   write(ROOT + '/public/biscayne/house/quilt.binz', { p: [Int16Array.from(q.shapes.flatMap((a) => Array.from(a, (v) => Math.round(v * 1000)))), 3] }, { nx: q.C.nx, nz: q.C.nz, times: q.times, touch: touch.map((v) => +v.toFixed(3)) });
-  /* does he show through where he lies under it? (his skin against the nearest of the cloth, from above; hands lie on top) */
-  { const S0 = q.shapes[0], p = skin('bed_up', 0); let out = 0, most = 0; for (let v = 0; v < p.length / 3; v++) { if (groups[v] === 'hands' || groups[v] === 'head' || groups[v] === 'arms') continue; const [X, Y, Z] = house({ x: p[v * 3], y: p[v * 3 + 1], z: p[v * 3 + 2] }); let best = 9, h = 0; for (let k = 0; k < S0.length; k += 3) { const d = (S0[k] - X) ** 2 + (S0[k + 2] - Z) ** 2; if (d < best) { best = d; h = S0[k + 1]; } } if (best > .03 ** 2) continue; const over = Y - h; if (over > 0) { out++; most = Math.max(most, over); } } console.log('lying: his skin above the quilt at', out, 'corners, most', (most * 100).toFixed(1), 'cm'); }
   const box = (a) => [0, 1, 2].map((c) => { let lo = 9, hi = -9; for (let k = c; k < a.length; k += 3) { lo = Math.min(lo, a[k]); hi = Math.max(hi, a[k]); } return [+lo.toFixed(2), +hi.toFixed(2)]; });
   q.shapes.forEach((a, i) => console.log('quilt at', q.times[i], 'x y z', JSON.stringify(box(a)))); console.log('sheet', JSON.stringify(box(s.x)), 'quilt.binz', (fs.statSync(ROOT + '/public/biscayne/house/quilt.binz').size / 1024).toFixed(0), 'KB');
 }

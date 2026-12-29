@@ -194,7 +194,7 @@ export class Windscreen {
     this.ready = false; await pause(); await this.still();
     const r = this.c.renderer; this.size(); this.sheet.matrixWorld.copy(this.s.body.matrixWorld); this.drops.matrixWorld.copy(this.s.body.matrixWorld); this.litP[0].prepare(r, this.lits[0]); /* one program a frame */ this.drops.visible = false; this.render(r, false); await pause(); await pause(); this.render(r, true); this.ready = true; if (!this.on) { this.out?.dispose(); this.out = null; }
   }
-  /** until the car stands (a minute at most): what follows costs frames */ private async still() { for (let n = 0; n < 240 && Math.hypot(this.c.focus.vx, this.c.focus.vz) > 1; n++) await new Promise((k) => setTimeout(k, 250)); }
+  /** until the car stands (a minute at most): what follows costs frames */ private async still() { for (let n = 0; n < 240 && !this.on && Math.hypot(this.c.focus.vx, this.c.focus.vz) > 1; n++) await new Promise((k) => setTimeout(k, 250)); }
   /** the dashboard from above, 1 cm a dot: colour (its root) and height, whatever cabin this car has */
   private fromAbove() {
     const D = new Uint8Array(DW * DH * 4), Y = new Float32Array(DW * DH).fill(-9), p = this.s.pane, z1 = p.z(0, p.y0) + .02, z0 = z1 - .85, up = new THREE.Matrix4(), v = new THREE.Vector3(), inv = this.s.body.matrixWorld.clone().invert(), col = [0, 0, 0]; this.s.body.updateWorldMatrix(true, true); inv.copy(this.s.body.matrixWorld).invert(); this.dz.value.set(z0, z1, .82, p.y0 > 1.05 ? .85 : .5) /* (w = the lowest height the picture can hold: a truck's dashboard is higher than a supercar's roof) */;

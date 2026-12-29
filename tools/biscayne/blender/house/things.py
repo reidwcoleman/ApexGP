@@ -81,9 +81,11 @@ def furnish(s):
     bx_, bz = -2.38, 3.12; s.model('old_bed_frame', (bx_, FL, bz), 0, (1.42, .82, 1.0), 8300); s.m(CLOTH, '#b9b2a0'); s.cushion((bx_, FL + .385, bz), (1.25, .20, 1.91), k=9, n=14)
     B = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bed.json'))); P = np.array(B['p'], float).reshape(B['nz'], B['nx'], 3).transpose(1, 0, 2) + V(0, FL, 0)
     s.m(CLOTH, '#c9c5ba', .92, kind='plain'); s.grid(P, two=False)
+    s.m(CLOTH, '#bdb8ab', .94); [s.grid(np.stack([edge, edge + V(0, -.10, 0)], 1), two=True) for edge in (P[:, -1], P[0, :])]
     s.m(CLOTH, '#b7b1a2', .95); s.tube([tuple(q) for q in P[-1, 2:-2:2]], .0055, 6, caps=False)      # (the hem that hangs on the room side)
-    pillow(s, (bx_ + .02, FL + .640, 3.83), .62, .40, .14, RY(3), '#d3cdbc', hollow=.030); pillow(s, (-2.85, FL + .648, 3.80), .46, .38, .155, RY(-8) @ RZ(14), '#c4bfae')
-    garment(s, -1.62, FL + .80, 2.35, '#7a3f38', ax='z', kind='plain', seed=9); s.model('rubber_boots', (-1.42, FL, 2.05), 2.3, .95, 700, only='dirty_l|dirt_r') if False else s.model('rubber_boots', (-.95, FL, 3.95), .5, .9, 700, only='boots_l|boots_r')
+    headrest(s, bx_ + .02, FL + .545, 3.83, .64, .42, '#d3cdbc', (-2.38, 3.80)); pillow(s, (-2.85, FL + .648, 3.80), .46, .38, .155, RY(-8) @ RZ(14), '#c4bfae')
+    garment(s, -3.045, FL + 1.62, -1.02, '#7a3f38', ax='z', kind='plain', seed=9); s.m(TIN, '#6d665a', .6, .6); s.tube([(-3.1, FL + 1.64, -1.02), (-3.02, FL + 1.635, -1.02)], .005, 6)      # (on a nail: lying on the bed it was a stiff red card the quilt cut through)
+    s.model('rubber_boots', (-1.42, FL, 2.05), 2.3, .95, 700, only='dirty_l|dirt_r') if False else s.model('rubber_boots', (-.95, FL, 3.95), .5, .9, 700, only='boots_l|boots_r')
     s.model('painted_wooden_nightstand', (-1.36, FL, 3.90), math.pi, (.92, .92, .92), 800); y = FL + .575; bedlamp(s, -1.35, y, 3.85); s.model('alarm_clock_01', (-1.50, y, 3.82), math.pi + .2, .85, 700); can(s, (-1.22, y, 3.80)); s.model('standing_picture_frame_01', (-1.42, y, 4.02), -1.4, .8, None) if False else None
     # ---- wardrobe (its doors are pieces of their own)
     wx, wz, W, D, Hh = .18, 3.90, 1.20, .56, 2.0; s.m(TABLE, '#5d432b', 1.1); [s.board((wx + q * (W / 2 - .012), FL + .06, wz), (wx + q * (W / 2 - .012), FL + Hh, wz), D, .024, up=(1, 0, 0), seg=12) for q in (-1, 1)]; s.board((wx - W / 2, FL + Hh, wz - .01), (wx + W / 2, FL + Hh, wz - .01), D + .04, .03, seg=8); s.board((wx - W / 2, FL + .08, wz), (wx + W / 2, FL + .08, wz), D - .02, .024, seg=8); s.board((wx - W / 2, FL + 1.68, wz + .02), (wx + W / 2, FL + 1.68, wz + .02), D - .06, .02, seg=8); s.board((wx - W / 2, FL + .035, wz - .24), (wx + W / 2, FL + .035, wz - .24), .07, .02, up=(0, 0, -1), seg=6); s.rect((wx + W / 2, FL + .06, wz + D / 2 - .01), (-W, 0, 0), (0, Hh - .06, 0), 10, 16); s.m(TIN, '#9a968a', .5, .8); s.tube([(wx - W / 2, FL + 1.55, wz), (wx + W / 2, FL + 1.55, wz)], .012, 8)
@@ -106,6 +108,19 @@ def furnish(s):
     # bulb on its wire, wire along the beam
     s.model('pull_chain_light_socket', (.42, FL + 2.52, 1.20), 0, 1, 600); s.m(CONC, '#3a3630'); s.tube([(.42, FL + 2.52, 1.20), (.40, 6.03, 1.22), (.0, 6.70, 1.35)], .004, 5)
     bathroom(s)
+def headrest(s, cx, base, cz, w, h, col, head):
+    """the pillow he sleeps on: full (13 cm in the middle, 4 at its seam), corners rounded, lying on the sheet all round, hollowed where his head is with the filling risen beside it"""
+    n, m = 73, 30; P = np.zeros((n, m, 3)); E = .022
+    for i in range(n):
+        a = 2 * math.pi * i / (n - 1); c, q = math.cos(a), math.sin(a); ox, oz = math.copysign(abs(c) ** .5, c) * (w / 2 - E), math.copysign(abs(q) ** .5, q) * (h / 2 - E)
+        for j in range(m):
+            if j < m - 7:
+                rho = j / (m - 8); x, z = cx + ox * rho, cz + oz * rho; T = .040 + .092 * (1 - rho ** 3) ** .8; d = math.hypot(x - head[0], (z - head[1]) * 1.1)
+                y = base + T - .048 * math.exp(-(d / .098) ** 2) + .014 * math.exp(-((d - .165) / .06) ** 2) + .004 * math.sin(x * 37 + z * 23) * rho * (1 - rho) + .003 * math.sin(a * 11) * rho ** 4
+            else:
+                k = (j - (m - 8)) / 7; b = k * math.pi * .9; l = math.hypot(ox, oz); out = (E * math.sin(b) + .005 * math.exp(-((b - 1.4) / .18) ** 2)) / max(l, 1e-6); x, z = cx + ox * (1 + out), cz + oz * (1 + out); y = base + .040 - .0215 * (1 - math.cos(b)) - .004 * k
+            P[i, j] = (x, y, z)
+    s.m(CLOTH, col, .92); s.grid(P, two=True)
 def bedlamp(s, x, y, z):
     """a brass foot and stem, a pleated cloth shade with its two rings, the bulb in it, the cord down behind"""
     s.m(TIN, '#7d6a45', .42, .85); s.lathe([(0, 0), (.070, 0), (.072, .008), (.055, .016), (.030, .022), (.014, .045), (.010, .06)], 28, at=(x, y, z)); s.tube([(x, y + .05, z), (x, y + .46, z)], .0075, 10)
@@ -118,27 +133,28 @@ def bedlamp(s, x, y, z):
 def bathroom(s):
     """1.3 .. 3.1 by 1.75 .. 4.2: the toilet against the outer wall, the basin and a steel cabinet on the near wall, the shower at the back"""
     r = np.random.default_rng(19); y = FL; W_ = '#dedad0'; CHR = '#a9aaa4'
+    po = H(True); s.porcelain = po      # (its glaze shows every step in the light: finer than the rest, house.py)
     # ---- toilet: one glazed body, hinged seat and lid, cistern on its bracket, flush bend, handle, supply and valve
-    cx, cz = 2.62, 2.35; s.m(CONC, W_, .16)
-    s.lathe([(0, 0), (.115, 0), (.122, .02), (.100, .09), (.098, .20), (.150, .31), (.180, .385), (.182, .40), (.150, .405)], 32, at=(cx, y, cz), squash=(1.30, 1.0))
-    s.lathe([(.150, .405), (.132, .375), (.105, .33), (.060, .285), (0, .27)], 32, at=(cx, y, cz), squash=(1.30, 1.0))
-    s.m(CONC, '#26373a', .06); s.lathe([(0, .297), (.085, .297), (0, .2975)], 24, at=(cx - .01, y, cz), squash=(1.3, 1.0))
-    s.m(CONC, '#8a5a34', .7); s.lathe([(.083, .296), (.093, .3005), (.103, .306)], 24, at=(cx - .01, y, cz), squash=(1.3, 1.0))
-    s.m(CONC, W_, .2); s.board((cx + .12, y + .20, cz), (cx + .36, y + .20, cz), .15, .36, up=(0, 1, 0), ch=.05, seg=2)
-    s.m(TIN, CHR, .35, .9)
-    for q in (-1, 1): s.lathe([(0, 0), (.012, 0), (.012, .012), (.006, .018), (0, .018)], 10, at=(cx + .04, y, cz + q * .128))
-    s.m(CONC, '#cfc9b8', .22); s.lathe([(.120, .416), (.186, .418), (.190, .428), (.170, .438), (.122, .428), (.120, .416)], 32, at=(cx - .005, y, cz), squash=(1.28, 1.0))
-    s.lathe([(0, 0), (.175, 0), (.182, .008), (.172, .018), (0, .022)], 32, at=(cx + .262, y + .640, cz), R=RZ(83), squash=(1.22, 1.0))
-    s.m(TIN, CHR, .35, .9)
-    for q in (-1, 1): s.tube([(cx + .235, y + .43, cz + q * .07 - .02), (cx + .235, y + .43, cz + q * .07 + .02)], .010, 8)
-    s.m(CONC, W_, .18); s.board((3.00, y + .755, cz - .21), (3.00, y + .755, cz + .21), .185, .30, up=(0, 1, 0), ch=.035, seg=4); s.board((2.995, y + .922, cz - .225), (2.995, y + .922, cz + .225), .21, .034, ch=.016, seg=4)
-    s.tube([(2.99, y + .61, cz), (2.99, y + .47, cz), (2.945, y + .415, cz), (2.86, y + .40, cz), (2.80, y + .36, cz)], .034, 14)
-    s.m(TIN, CHR, .25, .95); s.tube([(2.905, y + .85, cz - .14), (2.875, y + .845, cz - .14), (2.872, y + .80, cz - .165)], .0075, 8); s.lathe([(0, 0), (.020, 0), (.016, .012), (0, .014)], 14, at=(2.908, y + .85, cz - .14), R=RZ(90))
-    s.tube([(3.085, y + .16, cz - .26), (3.03, y + .17, cz - .26), (2.99, y + .30, cz - .24), (3.00, y + .60, cz - .17)], .008, 8); s.lathe([(0, 0), (.022, 0), (.022, .012), (0, .012)], 14, at=(3.095, y + .16, cz - .26), R=RZ(90)); s.tube([(3.045, y + .14, cz - .26), (3.045, y + .21, cz - .26)], .013, 8); s.board((3.045, y + .215, cz - .29), (3.045, y + .215, cz - .23), .012, .012)
+    cx, cz = 2.62, 2.35; po.m(CONC, W_, .16)
+    po.lathe([(0, 0), (.115, 0), (.122, .02), (.100, .09), (.098, .20), (.150, .31), (.180, .385), (.182, .40), (.150, .405)], 32, at=(cx, y, cz), squash=(1.30, 1.0))
+    po.lathe([(.150, .405), (.132, .375), (.105, .33), (.060, .285), (0, .27)], 32, at=(cx, y, cz), squash=(1.30, 1.0))
+    po.m(CONC, '#26373a', .06); po.lathe([(0, .297), (.085, .297), (0, .2975)], 24, at=(cx - .01, y, cz), squash=(1.3, 1.0))
+    po.m(CONC, '#8a5a34', .7); po.lathe([(.083, .296), (.093, .3005), (.103, .306)], 24, at=(cx - .01, y, cz), squash=(1.3, 1.0))
+    po.m(CONC, W_, .2); po.board((cx + .12, y + .20, cz), (cx + .36, y + .20, cz), .15, .36, up=(0, 1, 0), ch=.05, seg=2)
+    po.m(TIN, CHR, .35, .9)
+    for q in (-1, 1): po.lathe([(0, 0), (.012, 0), (.012, .012), (.006, .018), (0, .018)], 10, at=(cx + .04, y, cz + q * .128))
+    po.m(CONC, '#cfc9b8', .22); po.lathe([(.120, .416), (.186, .418), (.190, .428), (.170, .438), (.122, .428), (.120, .416)], 32, at=(cx - .005, y, cz), squash=(1.28, 1.0))
+    po.lathe([(0, 0), (.175, 0), (.182, .008), (.172, .018), (0, .022)], 32, at=(cx + .262, y + .640, cz), R=RZ(83), squash=(1.22, 1.0))
+    po.m(TIN, CHR, .35, .9)
+    for q in (-1, 1): po.tube([(cx + .235, y + .43, cz + q * .07 - .02), (cx + .235, y + .43, cz + q * .07 + .02)], .010, 8)
+    po.m(CONC, W_, .18); po.board((3.00, y + .755, cz - .21), (3.00, y + .755, cz + .21), .185, .30, up=(0, 1, 0), ch=.035, seg=4); po.board((2.995, y + .922, cz - .225), (2.995, y + .922, cz + .225), .21, .034, ch=.016, seg=4)
+    po.tube([(2.99, y + .61, cz), (2.99, y + .47, cz), (2.945, y + .415, cz), (2.86, y + .40, cz), (2.80, y + .36, cz)], .034, 14)
+    po.m(TIN, CHR, .25, .95); po.tube([(2.905, y + .85, cz - .14), (2.875, y + .845, cz - .14), (2.872, y + .80, cz - .165)], .0075, 8); po.lathe([(0, 0), (.020, 0), (.016, .012), (0, .014)], 14, at=(2.908, y + .85, cz - .14), R=RZ(90))
+    po.tube([(3.085, y + .16, cz - .26), (3.03, y + .17, cz - .26), (2.99, y + .30, cz - .24), (3.00, y + .60, cz - .17)], .008, 8); po.lathe([(0, 0), (.022, 0), (.022, .012), (0, .012)], 14, at=(3.095, y + .16, cz - .26), R=RZ(90)); po.tube([(3.045, y + .14, cz - .26), (3.045, y + .21, cz - .26)], .013, 8); po.board((3.045, y + .215, cz - .29), (3.045, y + .215, cz - .23), .012, .012)
     # ---- the basin: wall bowl with a back ledge, two old taps, drain and chain, bottle trap, supplies with their valves, rust under the cold tap
-    bx, bz = 1.95, 1.985; s.m(CONC, W_, .14)
-    s.lathe([(0, .690), (.055, .692), (.140, .735), (.180, .800), (.200, .852), (.202, .872), (.180, .876), (.158, .850), (.120, .805), (.060, .778), (0, .772)], 36, at=(bx, y, bz), squash=(1.25, 1.0))
-    s.board((bx - .25, y + .855, 1.805), (bx + .25, y + .855, 1.805), .095, .045, up=(0, 1, 0), ch=.012, seg=4); s.board((bx - .25, y + .93, 1.768), (bx + .25, y + .93, 1.768), .016, .10, up=(0, 1, 0), ch=.004, seg=4)
+    bx, bz = 1.95, 1.985; po.m(CONC, W_, .14)
+    po.lathe([(0, .690), (.055, .692), (.140, .735), (.180, .800), (.200, .852), (.202, .872), (.180, .876), (.158, .850), (.120, .805), (.060, .778), (0, .772)], 36, at=(bx, y, bz), squash=(1.25, 1.0))
+    po.board((bx - .25, y + .855, 1.805), (bx + .25, y + .855, 1.805), .095, .045, up=(0, 1, 0), ch=.012, seg=4); po.board((bx - .25, y + .93, 1.768), (bx + .25, y + .93, 1.768), .016, .10, up=(0, 1, 0), ch=.004, seg=4)
     for i, q in enumerate((-.13, .13)):
         s.m(TIN, CHR, .28, .95); s.lathe([(0, 0), (.022, 0), (.018, .012), (.011, .018), (.010, .06), (0, .062)], 14, at=(bx + q, y + .876, 1.815)); s.tube([(bx + q, y + .925, 1.815), (bx + q, y + .945, 1.85), (bx + q * .8, y + .93, 1.895), (bx + q * .8, y + .912, 1.90)], .0095, 10)
         for a in (0, 90): s.push((bx + q, y + .945, 1.815), RY(a + 20 * i)); s.tube([(-.026, 0, 0), (.026, 0, 0)], .0048, 6); s.pop()

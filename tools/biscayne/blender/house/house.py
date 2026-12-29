@@ -17,7 +17,7 @@ s = H(); roof(s, True, False); add('roof', s, most=1.6); s = H(); tarp(s); add('
 for n in (0, 1): s = H(); porch(s, n); add(f'porch{n}', s)
 s = H(); posts = dock(s); add('dock', s); s = H(); yard(s); add('yard', s, most=1.4); s = H(); laundry(s); add('laundry', s); s = H(); skiff(s); add('skiff', s, (L['dock']['x'] + 1.75, -1.42, L['dock']['z1'] + 4.1))
 s = H(); [pelican(s, posts[i], a) for i, a in ((15, 2.6), (10, 1.2), (5, -2.2))]; add('pelicans', s)
-s = H(True); room(s); add('room', s, most=.27); s = H(True); furnish(s); fridge(s); life(s); s.p += inn.p; s.n += inn.n; s.t += inn.t; s.c += inn.c; s.w += inn.w; s.f += [f + s.nv for f in inn.f]; s.nv += inn.nv; add('stuff', s, most=.32)
+s = H(True); room(s); add('room', s, most=.27); s = H(True); furnish(s); fridge(s); life(s); s.p += inn.p; s.n += inn.n; s.t += inn.t; s.c += inn.c; s.w += inn.w; s.f += [f + s.nv for f in inn.f]; s.nv += inn.nv; add('stuff', s, most=.32); add('porcelain', s.porcelain, most=.07)      # (the glaze: corners close enough that its light has no grey clouds)
 def take(a, b, kind):
     """faces of one sort go into a piece of their own (curtains: light comes through them)"""
     d = parts[a]; m = d['par'][d['f'][:, 0], 3] == KIND[kind]; parts[b] = {**{k: (v.copy() if hasattr(v, 'copy') else v) for k, v in d.items()}, 'f': d['f'][m]}; d['f'] = d['f'][~m]
