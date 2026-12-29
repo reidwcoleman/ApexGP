@@ -38,9 +38,9 @@ for pic in (0, 1):
     for i in range(21):
         g, a, b, s, f, sub, p = B[pic * 21 + i]; x0, y0 = (i % 3) * W * K, (i // 3) * H * K; x1, y1 = x0 + W * K, y0 + H * K; d.rectangle([x0, y0, x1, y1], fill=g); m = 5 * K
         if i % 3 != 2: d.rectangle([x0 + m, y0 + m, x1 - m, y1 - m], outline=b, width=2 * K)
-        l = 92 * K if p else 20 * K; w = (W - 24) * K - l; q = 66 * K
+        l = 92 * K if p else 20 * K; w = (W - 24) * K - l; low = f in ('Pacifico', 'Lobster', 'KaushanScript'); q = (52 if low else 66) * K; at = (36 if low else 43) * K   # script letters reach far below the line
         while d.textbbox((0, 0), s, font=font(f, q))[2] > w: q *= .96
-        c = x0 + l + w / 2; d.text((c + 2 * K, y0 + 43 * K + 2 * K), s, font=font(f, q), fill=tuple(int(v * .72) for v in Image.new('RGB', (1, 1), g).getpixel((0, 0))), anchor='mm'); d.text((c, y0 + 43 * K), s, font=font(f, q), fill=a, anchor='mm'); q = 19 * K
+        c = x0 + l + w / 2; d.text((c + 2 * K, y0 + at + 2 * K), s, font=font(f, q), fill=tuple(int(v * .72) for v in Image.new('RGB', (1, 1), g).getpixel((0, 0))), anchor='mm'); d.text((c, y0 + at), s, font=font(f, q), fill=a, anchor='mm'); q = 19 * K
         while d.textlength(sub, font=font('Oswald', q, 600)) > w: q *= .96
         d.text((c, y0 + 82 * K), sub, font=font('Oswald', q, 600), fill=b, anchor='mm'); X, Y = x0 + 52 * K, y0 + 52 * K
         if p == 'fish': fish(d, X + 4 * K, Y, 30 * K, a)
