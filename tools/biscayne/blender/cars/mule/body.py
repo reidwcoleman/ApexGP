@@ -311,9 +311,10 @@ def bpath(y, out=0., zc=2.522, hw=.930):
     path = np.stack([px, np.full(101, y), pz], 1); T = unit(np.gradient(path, axis=0)); n = unit(np.cross(T, Y)); n *= np.where((n * (path - A([0, y, 1.6]))).sum(1, keepdims=True) < 0, -1, 1); return path + n * out, n
 k0 = mark(); path, nout = bpath(.600)
 prof = A([(-.1005, -.052), (-.1030, -.016), (-.0960, .002), (-.0800, .012), (-.0400, .0165), (0, .017), (.0400, .0165), (.0800, .012), (.0960, .002), (.1030, -.016), (.1005, -.052), (.0920, -.052), (.0940, -.022), (.0820, -.004), (.0300, .006), (-.0300, .006), (-.0820, -.004), (-.0940, -.022), (-.0920, -.052)])
-sweep('body', path, prof, chrome(.52), nout, ang=50, caps=True)
+sweep('body', path, prof, genm(.722, .722, .706, .30), nout, ang=50, caps=True) # (bare bright steel, dulled: cars/patina.ts puts the rust at its bolts and in the pushed-in corner)
 p2, n2 = bpath(.588, .0205); sweep('body', p2[6:-6], rounded(rect(.050, .016), .006, 3), RUB, n2[6:-6])
 for x in (-.55, .55): box('body', (x, .575, 2.42), (.09, .11, .18), FRAME, .008)
+for x in (-.66, -.42, .42, .66): lathe('body', [(.019, -.004), (.017, .002), (.011, .004), (.010, .010), (.006, .013), (0, .0135)], steel((.24, .19, .15), .88), (x, .655, float(np.interp(x, path[:, 0], path[:, 2])) + .0135), Z, 14) # (bolt heads, where MOUNTS in patina.ts looks for the rust)
 def askew(k0, c, a): M = turn(Z, a); warp('body', k0, lambda P: (P - c) @ M.T + c)
 k1 = mark(); c = A([.02, .490, 2.540]); box('body', c + A([0, 0, -.006]), (.320, .165, .008), steel((.30, .30, .28), .75), .002)
 add('body', A([[(c[0] - .1525, c[1] - .076, c[2] + .0005), (c[0] + .1525, c[1] - .076, c[2] + .0005), (c[0] + .1525, c[1] + .076, c[2] + .0005)], [(c[0] - .1525, c[1] - .076, c[2] + .0005), (c[0] + .1525, c[1] + .076, c[2] + .0005), (c[0] - .1525, c[1] + .076, c[2] + .0005)]]), np.broadcast_to(Z, (2, 3, 3)), ('plate', (0, 0, 0, 1)), 0, A([[(0, 0), (1, 0), (1, 1)], [(0, 0), (1, 1), (0, 1)]])); askew(k1, c, -3.6)
@@ -364,7 +365,7 @@ for sg in (1, -1):
             sweep('body', fr(A(pts), .0040), rect(.0009, .0006), gen(.55, .58, .60, .15), ax, door=d, ang=30, caps=False)
 # front wing badge, filler cap on the left of the bed, side lamps at the back
 for sg in (1, -1):
-    P = flank(sg)(A([[1.10, .975]]))[0]; n = normals(flank(sg), A([[1.10, .975]]), outx(sg))[0]; words('body', 'MULE', .036, .006, frame(P + n * .0012, n, Y), chrome(.55), .0008, gap=1.12)
+    P = flank(sg)(A([[1.10, .975]]))[0]; n = normals(flank(sg), A([[1.10, .975]]), outx(sg))[0]; fr_ = frame(P + n * .0026, n, Y); turned('body', rounded(rect(.196, .062), .010, 4), [(0, -.004), (-.001, .0006), (-.004, .0022), (-.010, .0022)], fr_, BLK); words('body', 'MULE', .040, .0090, frame(P + n * .0054, n, Y), genm(.78, .79, .80, .30), .0008, bold=.0012, gap=1.18)
 P = flank(1)(A([[-.80, .985]]))[0]; o = normals(flank(1), A([[-.80, .985]]), outx(1))[0]; P = P + o * .0016; fr = frame(P, o, Y); turned('body', rounded(rect(.168, .150), .026, 6), [(0, -.004), (0, .0022), (.004, .0022)], fr, ('dark', (0, 0, 0, 1))); turned('body', rounded(rect(.159, .141), .023, 6), [(0, .0006), (.0012, .0040), (.006, .0054), (.019, .0054), (.024, .0042)], fr, pa(.16)) # (a flush square door, a dark gap round it)
 for dy, w, h in ((0, .009, .040),): box('body', P + o * .0050 + A([0, dy, .066]), (.004, h, w), BLK, .0015) # (the finger notch, and the rust that starts there)
 lathe('body', [(.0055, .0), (.005, .0022), (0, .0032)], steel((.20, .11, .06), .85), P + o * .0046 + A([0, -.048, -.054]), o, 10)
@@ -426,25 +427,25 @@ for sg in (1, -1):
 FY = .758
 def strap(pts, c=(.55, .20, .035)): P = cr(A(pts, float), lin(0, 1, 60)); sweep('body', P, rect(.030, .003), gen(*c, .85), A([0, 1, .02]), ang=30)
 # a cooler gone chalky, its blue lid faded
-c0 = A([.50, FY, -.66]); WHT, LID = gen(.56, .555, .50, .62), gen(.16, .27, .35, .62); Rk = turn(Y, 6)
+c0 = A([.565, FY, -.66]); WHT, LID = gen(.56, .555, .50, .62), gen(.16, .27, .35, .62); Rk = turn(Y, 6)
 box('body', c0 + A([0, .160, 0]), (.56, .32, .34), WHT, .030, Rk, seg=3, taper=(1.035, 1.05)); box('body', c0 + A([0, .347, 0]), (.596, .056, .378), LID, .020, Rk, seg=3); box('body', c0 + A([0, .378, 0]), (.44, .008, .24), gen(.20, .32, .40, .66), .006, Rk)
 for s in (1, -1): tube('body', c0 + (cr(A([(s * .290, .25, -.09), (s * .318, .19, -.08), (s * .322, .16, 0), (s * .318, .19, .08), (s * .290, .25, .09)]), lin(0, 1, 14))) @ Rk.T, .0075, gen(.48, .45, .36, .9), 7); box('body', c0 + A([s * .284, .25, 0]) @ Rk.T, (.02, .05, .22), WHT, .006, Rk)
 box('body', c0 + A([.0, .33, -.195]) @ Rk.T, (.07, .06, .014), gen(.52, .52, .48, .5), .004, Rk)
 strap([(.862, 1.15, -.60), (.77, 1.155, -.62), (.62, FY + .390, -.63), (.50, FY + .388, -.64), (.34, FY + .386, -.65), (.20, FY + .33, -.67), (.12, FY + .02, -.70), (.08, FY + .008, -.72)])
-# two crab traps of coated wire, the upper one set askew on the lower
-def trap(tc, ang, tilt, seed):
-    Tr = turn(Y, ang) @ turn(Z, tilt); tw, th = .56, .30; C_ = gen(.055, .085, .055, .72) if seed == 1 else gen(.075, .070, .062, .72); wire = lambda a, b, r=.0017: tube('body', (A([a, b], float) @ Tr.T) + tc, r, C_, 4, caps=False)
-    g = lin(-tw / 2, tw / 2, 11); gh = lin(0, th, 6)
-    for v in g:
-        wire((v, 0, -tw / 2), (v, th, -tw / 2)); wire((v, 0, tw / 2), (v, th, tw / 2)); wire((-tw / 2, 0, v), (-tw / 2, th, v)); wire((tw / 2, 0, v), (tw / 2, th, v)); wire((v, th, -tw / 2), (v, th, tw / 2)); wire((-tw / 2, th, v), (tw / 2, th, v)); wire((v, 0, -tw / 2), (v, 0, tw / 2))
-    for h in gh[1:-1]: [wire(a, b) for a, b in (((-tw / 2, h, -tw / 2), (tw / 2, h, -tw / 2)), ((-tw / 2, h, tw / 2), (tw / 2, h, tw / 2)), ((-tw / 2, h, -tw / 2), (-tw / 2, h, tw / 2)), ((tw / 2, h, -tw / 2), (tw / 2, h, tw / 2)))]
-    for a, b in ((-1, -1), (-1, 1), (1, -1), (1, 1)): wire((a * tw / 2, 0, b * tw / 2), (a * tw / 2, th, b * tw / 2), .0055)
-    for y in (0, th): [wire((a * tw / 2, y, b * tw / 2), (c * tw / 2, y, e * tw / 2), .0055) for a, b, c, e in ((-1, -1, 1, -1), (1, -1, 1, 1), (1, 1, -1, 1), (-1, 1, -1, -1))]
-    for y, r in ((.10, .085), (.10, .05)): [wire((tw / 2 * s, y + r * math.sin(a), r * math.cos(a)), (tw / 2 * s, y + r * math.sin(a + .7854), r * math.cos(a + .7854)), .004) for s in (1,) for a in lin(0, 2 * math.pi, 9)[:-1]]
+# two crab traps of coated wire stood on edge against the front wall, where they rise above the sides; one not quite square to it
+def trap(tc, ang, tilt, seed, lean=0.):
+    Tr = turn(Y, ang) @ turn(X, lean) @ turn(Z, tilt); tw, th, td = .54, .60, .28; C_ = gen(.60, .59, .54, .50) if seed == 1 else gen(.245, .420, .300, .50); wire = lambda a, b, r=.0027: tube('body', (A([a, b], float) @ Tr.T) + tc, r, C_, 4, caps=False)
+    gx_, gz_, gh = lin(-tw / 2, tw / 2, 6), lin(-td / 2, td / 2, 3), lin(0, th, 6)
+    for v in gx_: wire((v, 0, -td / 2), (v, th, -td / 2)); wire((v, 0, td / 2), (v, th, td / 2)); wire((v, th, -td / 2), (v, th, td / 2)); wire((v, 0, -td / 2), (v, 0, td / 2))
+    for v in gz_: wire((-tw / 2, 0, v), (-tw / 2, th, v)); wire((tw / 2, 0, v), (tw / 2, th, v)); wire((-tw / 2, th, v), (tw / 2, th, v))
+    for h in gh[1:-1]: [wire(a, b) for a, b in (((-tw / 2, h, -td / 2), (tw / 2, h, -td / 2)), ((-tw / 2, h, td / 2), (tw / 2, h, td / 2)), ((-tw / 2, h, -td / 2), (-tw / 2, h, td / 2)), ((tw / 2, h, -td / 2), (tw / 2, h, td / 2)))]
+    for a, b in ((-1, -1), (-1, 1), (1, -1), (1, 1)): wire((a * tw / 2, 0, b * td / 2), (a * tw / 2, th, b * td / 2), .0075)
+    for y in (0, th * .5, th): [wire((a * tw / 2, y, b * td / 2), (c * tw / 2, y, e * td / 2), .0075) for a, b, c, e in ((-1, -1, 1, -1), (1, -1, 1, 1), (1, 1, -1, 1), (-1, 1, -1, -1))]
+    for y, r in ((.19, .095), (.19, .055)): [wire((r * math.cos(a), y + r * math.sin(a), -td / 2 - .004), (r * math.cos(a + .7854), y + r * math.sin(a + .7854), -td / 2 - .004), .005) for a in lin(0, 2 * math.pi, 9)[:-1]] # the way in
     return Tr
-trap(A([-.50, FY + .004, -.66]), -8, 0, 1); trap(A([-.30, FY + .165, -1.22]), 17, -28, 2)
+trap(A([-.548, FY + .012, -.505]), -3, 0, 1, -4); trap(A([-.008, FY + .012, -.530]), 7, 1.2, 2, -5)
 def float_(at, ax, c1, c2): lathe('body', [(0, -.095), (.028, -.090), (.056, -.062), (.064, -.018), (.064, .0)], gen(*c1, .7), at, ax, 20); lathe('body', [(.064, 0), (.064, .022), (.055, .064), (.028, .092), (0, .096)], gen(*c2, .7), at, ax, 20)
-float_(A([-.58, FY + .368, -.60]), (.9, .25, .3), (.55, .52, .44), (.50, .15, .05)); strap([(-.862, 1.15, -.72), (-.78, 1.092, -.72), (-.68, FY + .312, -.71), (-.40, FY + .308, -.68), (-.24, FY + .305, -.66), (-.20, FY + .12, -.67), (-.165, FY + .01, -.69)], (.035, .09, .16))
+float_(A([-.60, FY + .066, -.88]), (.9, .05, .42), (.55, .52, .44), (.50, .15, .05)); strap([(-.862, 1.18, -.50), (-.79, 1.366, -.53), (-.55, 1.372, -.55), (-.28, 1.362, -.54), (-.01, 1.376, -.57), (.24, 1.370, -.57), (.285, 1.05, -.56), (.30, FY + .03, -.62)], (.035, .09, .16))
 # coil of yellow rope, thrown down by the traps
 cp = A([-.02, FY + .012, -1.10]); P = []
 for i in range(9 * 30):
@@ -482,7 +483,7 @@ for o_ in (-.04, .035): tube('body', [a_ + unit(np.cross(Y, d_)) * o_ + A([0, .0
 for i, (P, N, *r_) in enumerate(PARTS['body']): # (positions alone: the slope is a degree at most, and normals worked out anew from slivers are noise)
     P = P.copy(); P[..., 1] -= .025 * np.clip((1.45 - P[..., 2]) / 3.15, 0, 1) * np.clip((P[..., 0] + .95) / 1.90, 0, 1); PARTS['body'][i] = (P, N, *r_)
 # ================================================================ wheels (their own frame: x = outward, 0 = middle of the tyre): 15-inch steel, eight round holes, five nuts
-WHL = steel((.50, .49, .455), .50); flat = lambda q: np.hypot(q[:, 0], q[:, 1]); hd = lambda r: np.interp(r, [0, .052, .070, .086, .104, .140, .155, .166, .176], [.026, .026, .022, .020, .040, .044, .034, .012, .002])
+WHL = steel((.66, .665, .65), .40); flat = lambda q: np.hypot(q[:, 0], q[:, 1]); hd = lambda r: np.interp(r, [0, .052, .070, .086, .104, .140, .155, .166, .176], [.026, .026, .022, .020, .040, .044, .034, .012, .002])
 holes = [circle(.0255, 26) + A([math.cos(a), math.sin(a)]) * .1225 for a in [i * math.pi / 4 + .39 for i in range(8)]]
 panel('wheel', WHL, lambda q: np.stack([hd(flat(q)), q[:, 0], q[:, 1]], 1), circle(.174, 72), holes + [circle(.040, 24)], out=X, grid=.012, roll=.0025, lip=.004, holelip=.007, edge=.008)
 lathe('wheel', [(.196, .0880), (.2040, .0915), (.2070, .0870), (.2055, .0820), (.1990, .0795), (.1945, .0730), (.1910, .0620), (.1870, .0500), (.1765, .0360), (.1745, .0060), (.1750, -.0400), (.1900, -.0700), (.1950, -.0850), (.2040, -.0880)], WHL, (0, 0, 0), X, 80)

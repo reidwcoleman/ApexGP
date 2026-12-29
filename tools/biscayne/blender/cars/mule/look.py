@@ -20,7 +20,7 @@ def mesh(name, P, N, m, C, M=None):
 names = sorted({f.split('.')[0] for f in D.files}); G = lambda k, M=None, sel=None: (lambda s: mesh(k, D[k + '.P'][s], D[k + '.N'][s], D[k + '.m'][s], D[k + '.C'][s], M))(np.ones(len(D[k + '.P']), bool) if sel is None else sel)
 if want == ['cabin']:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import places as L; c_, s_ = math.cos(L.TILT), math.sin(L.TILT); T3 = np.array([[1, 0, 0], [0, c_, -s_], [0, s_, c_]]); W0 = np.array(L.WHEEL)
-    for k in names: G(k, {'wheel': (T3, W0), 'lever': (T3, W0), 'stalk': (T3, W0), 'mirror': (np.eye(3), np.array([0, 1.60, .50])), 'charm': (np.eye(3), np.array([-.02, 1.565, .505])), 'needle': (np.eye(3), np.array([L.DIALC[0] + L.DIALX, L.DIALC[1], L.DIALC[2] - .01])), 'small': (np.eye(3), np.array(L.DIALC))}.get(k))
+    for k in names: G(k, {'wheel': (T3, W0), 'lever': (T3, W0), 'stalk': (T3, W0), 'mirror': (np.eye(3), np.array([0, 1.60, .50])), 'charm': (np.eye(3), np.array([-.02, 1.565, .505])), 'needle': (np.eye(3), np.array([L.DIALC[0], L.DIALC[1] - .04, L.DIALC[2] - .01])), 'small': (np.eye(3), np.array(L.DIALC))}.get(k))
     B = np.load(os.path.join(os.path.dirname(a[0]), 'mule_body.npz')); D2, D = D, B; q = np.isin(B['body.m'], ['paint', 'paint2', 'rubber', 'chrome', 'gen', 'texpaint']); G('body', None, q)
 elif want: [G(k) for k in want if k in names]
 else:

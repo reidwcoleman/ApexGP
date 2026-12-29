@@ -1,11 +1,12 @@
-"""The cabin of the old pickup: painted steel dash with a split pad, two dials, an AM radio, a bench with a blanket over its worst places, three on the column.
+"""The cabin of the old pickup, a truck of 1989: a squared dash of faded blue-grey vinyl split by the sun, one black cluster behind a flat pane, a radio, a bench with a blanket over its worst places, three on the column.
     heavy.sh blender blender -b --factory-startup --python-exit-code 3 --python cabin.py      -> assets-src/biscayne/cars/mule_cabin.npz, then cabin_pack.py
 Same frame as body.py (metres, car). Parts: fix, seats, wheel (own frame: x left, y up, z away), mirror (own), doorL, doorR (turn with the doors), lever (column shift, in the wheel's leaning frame), stalk, needle, small (needle of the small gauges), charm (hangs from the mirror), crankL, crankR"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from shape import *
 bpy.ops.wm.read_factory_settings(use_empty=True); ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), *['..'] * 5))
 from places import *
 C4 = (0, 0, 0, 1); col = lambda r, g, b: (r, g, b, 1); lea = lambda r, g, b: ('leather', (r, g, b, 1)); gen = lambda r, g, b, ro=.6: ('gen', (r, g, b, ro)); genm = lambda r, g, b, ro=.4: ('genm', (r, g, b, ro)); steel = lambda c, w=.45: ('texpaint', (*c, w))
-cl = lambda r, g, b: ('cloth', (r, g, b, 1)); TAN, TAN2, PAD, HEAD, VIN, VIN2 = cl(.375, .405, .425), cl(.290, .318, .340), lea(.350, .378, .398), cl(.40, .415, .415), lea(.285, .315, .340), lea(.390, .418, .435); PLA, RUB, DRK, CHR, GLO = ('plastic', C4), ('rubber', C4), gen(.05, .05, .052, .85), ('chrome', (0, 0, 0, .26)), ('gloss', C4); IVO = (.365, .455, .515); MET = METL = steel(IVO, .22); BAKE = gen(.052, .048, .045, .30); THREAD = ('stitch', col(.62, .53, .38)); TAPE = gen(.20, .21, .22, .38)
+cl = lambda r, g, b: ('cloth', (r, g, b, 1)); TAN, TAN2, PAD, HEAD, VIN, VIN2 = cl(.375, .405, .425), cl(.290, .318, .340), lea(.350, .378, .398), cl(.40, .415, .415), lea(.285, .315, .340), lea(.390, .418, .435); PLA, RUB, DRK, CHR, GLO = ('plastic', C4), ('rubber', C4), gen(.125, .125, .130, .85), ('chrome', (0, 0, 0, .26)), ('gloss', C4); IVO = (.365, .455, .515) # (the vinyl of the dash, SLATE: #4A5560)
+MET = METL = steel(IVO, .22); BAKE = gen(.150, .146, .142, .55); SLATE = (.290, .333, .376); VNL, VNL2 = lea(*SLATE), lea(.245, .282, .322); BLK = gen(.135, .135, .140, .70); THREAD = ('stitch', col(.62, .53, .38)); TAPE = gen(.20, .21, .22, .38)
 EY = A(EYE); V3 = lambda *a: np.stack(np.broadcast_arrays(*[np.asarray(x, float) for x in a]), 1); net = lambda f: (lambda u, v: np.stack([V3(*f(u, w)) for w in v], 1))
 gx = lambda y: .953 - .165 * (np.asarray(y, float) - 1.13) - .075 * (np.asarray(y, float) - 1.13) ** 2 # (the next four are body.py's: the glass and the doors' frames)
 za = lambda y: .930 - 1.085 * (np.asarray(y, float) - 1.13) + .03 * np.sin(np.clip((np.asarray(y, float) - 1.13) / .57, 0, 1) * math.pi)
@@ -25,62 +26,75 @@ rows = lambda n, deep, dirn=0: (lambda U, V: -deep * np.abs(np.cos(math.pi * n *
 
 # ================================================================ floor, tunnel, firewall
 FL = .492
-sheet('fix', gen(.043, .042, .044, .88), net(lambda u, w: (lambda z, x: (x, FL + .085 * smooth(.30, .05, np.abs(x)) * smooth(.95, .45, z) + np.maximum(z - .68, 0) * 1.05, np.minimum(z, .925)))(-.235 + 1.19 * w, -.82 + 1.64 * u)), 34, 30, Y) # a rubber floor
+sheet('fix', gen(.165, .163, .166, .88), net(lambda u, w: (lambda z, x: (x, FL + .085 * smooth(.30, .05, np.abs(x)) * smooth(.95, .45, z) + np.maximum(z - .68, 0) * 1.05, np.minimum(z, .925)))(-.235 + 1.19 * w, -.82 + 1.64 * u)), 34, 30, Y) # a rubber floor
 for s in (1, -1): # worn mats with ribs, the dust of the road trodden into the driver's
-    f = frame((s * .43, FL + .006, .40), Y, Z); turned('fix', rounded(rect(.48, .46), .03, 4), [(0, -.004), (.002, .004), (.008, .005)], f, gen(.030, .030, .032, .80))
+    f = frame((s * .43, FL + .006, .40), Y, Z); turned('fix', rounded(rect(.48, .46), .03, 4), [(0, -.004), (.002, .004), (.008, .005)], f, gen(.135, .135, .140, .80))
     for i in range(12): sweep('fix', f(A([[(i - 5.5) * .036, -.20], [(i - 5.5) * .036, .20]]), .0052), A([(-.004, -.001), (-.0025, .0022), (.0025, .0022), (.004, -.001)]), RUB, Y, caps=False)
     f2 = frame((s * .42, FL + .0135, .47), Y, Z); (turned('fix', circle(.105, 26) * A([1, 1.35]), [(0, -.001), (.001, .0002)], f2, gen(.155, .128, .098, .97)) if s > 0 else None)
-sheet('fix', gen(.060, .060, .062, .85), net(lambda u, w: (-.86 + 1.72 * u, .74 + .42 * w, .927)), 6, 5, -Z); sheet('fix', DRK, net(lambda u, w: (-.80 + 1.6 * u, .94 - .10 * w, .70 + .225 * w)), 6, 4, -Y)
+sheet('fix', gen(.235, .238, .240, .92), net(lambda u, w: (-.86 + 1.72 * u, .74 + .42 * w, .927)), 6, 5, -Z); sheet('fix', gen(.215, .216, .220, .90), # (the insulating mat on the firewall, grey with age)
+     net(lambda u, w: (-.80 + 1.6 * u, .94 - .10 * w, .70 + .225 * w)), 6, 4, -Y)
 for x, y, z, r in ((.06, .88, .87, .035), (-.10, .93, .85, .022), (.18, .92, .87, .012)): tube('fix', [(x, y, z), (x * .5, y - .09, .915)], r, DRK, 12) # hoses and wires that one sees under the dash
-box('fix', (-.02, .86, .835), (.34, .16, .15), gen(.075, .072, .07, .7), .012) # heater
+box('fix', (-.02, .86, .835), (.34, .16, .15), gen(.19, .185, .18, .7), .012) # heater
 tube('fix', cr(A([(.23, .94, .75), (.20, .885, .76), (.10, .90, .79), (.02, .875, .81)]), lin(0, 1, 16)), .0032, gen(.42, .06, .04, .5), 6); tube('fix', cr(A([(.22, .94, .75), (.17, .855, .77), (.05, .885, .78), (-.06, .91, .78)]), lin(0, 1, 16)), .0030, gen(.10, .22, .35, .5), 6) # a wire somebody added
-# ================================================================ dash: a pad of split vinyl over painted steel
-WB = lambda x: .914 - .085 * (np.abs(x) / .806) ** 2.2; LIP = lambda x: .682 + .012 * (np.abs(x) / .8) ** 2; TOPY = lambda s: np.interp(s, [0, .2, .5, .8, 1], [1.150, 1.158, 1.164, 1.166, 1.163])
+# ================================================================ dash: squared vinyl of a truck of 1989, faded, the top split by the sun
+WB = lambda x: .914 - .085 * (np.abs(x) / .806) ** 2.2; LIP = lambda x: .678 + .012 * (np.abs(x) / .8) ** 2; TOPY = lambda s: np.interp(s, [0, .2, .5, .8, 1], [1.150, 1.156, 1.163, 1.166, 1.165])
+# (the hood over the cluster: a squared hump in front of the driver)
+HOOD = lambda x, s: .024 * smooth(.135, .185, x) * (1 - smooth(.595, .645, x)) * smooth(.35, .75, s)
+DIP = lambda x: .012 * smooth(.76, .86, np.abs(x))
 def top(us, vs):
-    x = -.858 + 1.716 * us; zf, zl = np.minimum(WB(x) - .006, .905), LIP(x); P = []
+    x = -.858 + 1.716 * us; zf, zl = np.minimum(WB(x) - .006, .905), LIP(x) - .016 * smooth(.135, .185, x) * (1 - smooth(.595, .645, x)); P = []
     for v in vs:
-        if v < .82: s = v / .82; P.append(V3(x, TOPY(s) - .016 * smooth(.70, .86, np.abs(x)), zf + (zl - zf) * s))
-        else: a = (v - .82) / .18 * math.pi * .93; P.append(V3(x, TOPY(1.) - .016 * smooth(.70, .86, np.abs(x)) - .017 * (1 - math.cos(a)), zl - .017 * math.sin(a)))
+        if v < .76: s = v / .76; P.append(V3(x, TOPY(s) - DIP(x) + HOOD(x, s), zf + (zl - zf) * s))
+        elif v < .87: a = (v - .76) / .11 * math.pi / 2; P.append(V3(x, TOPY(1.) - DIP(x) + HOOD(x, 1.) - .010 * (1 - math.cos(a)), zl - .010 * math.sin(a))) # a small radius, then straight down
+        else: w = (v - .87) / .13; P.append(V3(x, TOPY(1.) - DIP(x) + HOOD(x, 1.) - .010 - .026 * w, zl - .010 + .004 * w))
     return np.stack(P, 1)
-DQ, DN = pad('fix', top, 60, 40, PAD, Y, r=.006, h=.004, sides='lr')
-def crack(pts, w): # split by the sun: the foam shows yellow in it, the lips curl up
-    p = cr(A(pts, float), lin(0, 1, 26)); rng = np.random.default_rng(int(abs(pts[0][0]) * 1000)); p[1:-1] += rng.normal(0, .0035, (24, 2)); wd = 1.25 * w * np.sin(lin(0, math.pi, 26)) ** .6 * (1 + rng.normal(0, .25, 26)); t = unit(np.gradient(p, axis=0)); n = np.stack([-t[:, 1], t[:, 0]], 1); y = lambda q: TOPY(np.clip((np.minimum(WB(q[:, 0]) - .006, .905) - q[:, 1]) / (np.minimum(WB(q[:, 0]) - .006, .905) - LIP(q[:, 0])), 0, 1)) - .016 * smooth(.70, .86, np.abs(q[:, 0])) + .0008; at = lambda q, h: np.stack([q[:, 0], y(q) + h, q[:, 1]], 1)
-    for a, b, h0, h1, m in ((-1, 1, .0006, .0006, gen(.24, .18, .10, .95)), (-1.9, -1, .0003, .0032, PAD), (1.9, 1, .0003, .0032, PAD)): A_, B_ = at(p + n * (wd * a)[:, None], h0), at(p + n * (wd * b)[:, None], h1); i = np.arange(25); T = np.concatenate([np.stack([A_[i], A_[i + 1], B_[i + 1]], 1), np.stack([A_[i], B_[i + 1], B_[i]], 1)]); add('fix', T, np.broadcast_to(Y, T.shape), m)
-crack([(.02, .895), (.045, .83), (.015, .77), (.04, .70)], .0050); crack([(-.23, .895), (-.20, .83), (-.245, .77), (-.235, .70)], .0062); crack([(-.245, .80), (-.33, .775), (-.41, .80)], .0034); crack([(-.64, .84), (-.66, .78), (-.63, .70)], .0038)
-# between the dash and the glass's foot, and the slot the warm air comes out of
-sheet('fix', DRK, lambda us, vs: np.stack([screen((-1.05 + 2.1 * us), np.zeros(len(us)), .012) * (1 - w) + V3(-.858 + 1.716 * us, np.full(len(us), 1.135), np.minimum(WB(-.858 + 1.716 * us) - .008, .903)) * w for w in vs], 1), 30, 3, (0, 1, -.3))
-# a mat over the driver's half of it, gone flat and pale in the middle, one corner lifted
-def mat(us, vs): x = .075 + .70 * us; zf, zl = np.minimum(WB(x) - .014, .897), LIP(x) + .012; return np.stack([V3(x, TOPY(.08 + .86 * v) - .016 * smooth(.70, .86, np.abs(x)) + .0062 + .022 * smooth(.80, 1.0, us) * smooth(.80, 1.0, np.full(len(us), v)) + .0012 * np.sin(x * 61) * np.sin(v * 17), zf + (zl - zf) * v) for v in vs], 1)
-pad('fix', mat, 40, 20, cl(.165, .160, .150), Y, r=.008, h=.005)
-FACE = lambda u, w: (-.86 + 1.72 * u, 1.133 - .188 * w, .700 + .012 * ((-.86 + 1.72 * u) / .8) ** 2 - .014 * w); sheet('fix', MET, net(FACE), 50, 12, -Z); sweep('fix', np.stack([lin(-.86, .86, 30), np.full(30, .943), .692 + .012 * (lin(-.86, .86, 30) / .8) ** 2], 1), rounded(rect(.030, .016), .006, 3), MET, Y)
-fn = A([0, .0743, -.9972]); face = lambda x, y: A([x, y, .700 + .012 * (x / .8) ** 2 - .014 * (1.133 - y) / .188]) # a point of the steel face
-# dials: a plate with two round openings, bright rims, black funnels, one pane
-CLU, CN = A(DIALC), A(DIALN); fc = frame(CLU, CN, Y); W_, H_ = .320, .1143; turned('fix', rounded(rect(.350, .148), .022, 5), [(0, -.022), (0, .010), (.003, .014), (.008, .0145), (.012, .010), (.0125, .004)], fc, CHR, last=False, ang=50); turned('fix', rounded(rect(.326, .124), .012, 5), [(0, .004), (.0005, .0042)], fc, steel((.16, .16, .165), .15))
+DQ, DN = pad('fix', top, 110, 44, VNL, Y, r=.006, h=.004, sides='lr')
+sheet('fix', VNL2, net(lambda u, w: (lambda x: (x, TOPY(1.) - DIP(x) + HOOD(x, 1.) - .036 - .004 * w, LIP(x) - .016 * smooth(.135, .185, x) * (1 - smooth(.595, .645, x)) - .006 + .040 * w))(-.858 + 1.716 * u)), 60, 3, -Y) # under the overhang
+def crack(pts, w, seed): # split by the sun: the foam shows yellow in it, the lips curl up
+    p = cr(A(pts, float), lin(0, 1, 40)); rng = np.random.default_rng(seed); p[1:-1] += rng.normal(0, .0032, (38, 2)); wd = w * np.sin(lin(0, math.pi, 40)) ** .6 * (1 + rng.normal(0, .3, 40)); t = unit(np.gradient(p, axis=0)); n = np.stack([-t[:, 1], t[:, 0]], 1); vz = lambda q: np.clip((np.minimum(WB(q[:, 0]) - .006, .905) - q[:, 1]) / (np.minimum(WB(q[:, 0]) - .006, .905) - LIP(q[:, 0])), 0, 1); at = lambda q, h: np.stack([q[:, 0], TOPY(vz(q)) - DIP(q[:, 0]) + HOOD(q[:, 0], vz(q)) + .0009 + h, q[:, 1]], 1)
+    for a, b, h0, h1, m in ((-1, 1, .0004, .0004, gen(.13, .12, .11, .97)), (-.35, .12, .0007, .0007, gen(.40, .345, .245, .97)), (-2.0, -1, .0002, .0026, VNL), (2.0, 1, .0002, .0026, VNL2)): A_, B_ = at(p + n * (wd * a)[:, None], h0), at(p + n * (wd * b)[:, None], h1); i = np.arange(39); T = np.concatenate([np.stack([A_[i], A_[i + 1], B_[i + 1]], 1), np.stack([A_[i], B_[i + 1], B_[i]], 1)]); add('fix', T, np.broadcast_to(Y, T.shape), m)
+crack([(-.055, .898), (-.040, .845), (-.085, .795), (-.072, .740), (-.098, .684)], .0046, 4); crack([(-.078, .790), (-.140, .772), (-.205, .781)], .0022, 9); crack([(-.066, .880), (-.020, .862), (-.004, .848)], .0015, 2)
+# between the dash and the glass's foot: the demister's slot along it
+sheet('fix', BLK, lambda us, vs: np.stack([screen((-1.05 + 2.1 * us), np.zeros(len(us)), .012) * (1 - w) + V3(-.858 + 1.716 * us, np.full(len(us), 1.135), np.minimum(WB(-.858 + 1.716 * us) - .008, .903)) * w for w in vs], 1), 30, 3, (0, 1, -.3))
+for x0, l in ((.36, .46), (-.36, .46)):
+    for i in range(3): box('fix', (x0, 1.1525 + .0004 * i, .888 - .011 * i - .085 * (abs(x0) / .806) ** 2.2), (l - .03 * i, .0022, .004), DRK, .0008)
+FACE = lambda u, w: (-.86 + 1.72 * u, 1.133 - .188 * w, .700 + .012 * ((-.86 + 1.72 * u) / .8) ** 2 - .014 * w); sheet('fix', VNL, net(FACE), 50, 12, -Z); sweep('fix', np.stack([lin(-.86, .86, 30), np.full(30, .943), .690 + .012 * (lin(-.86, .86, 30) / .8) ** 2], 1), rounded(rect(.040, .030), .010, 3), VNL2, Y)
+fn = A([0, .0743, -.9972]); face = lambda x, y: A([x, y, .700 + .012 * (x / .8) ** 2 - .014 * (1.133 - y) / .188]) # a point of the dash's face
+# the cluster: one black housing 420 x 140, a single flat pane, the speedometer wide in the middle, fuel and temperature beside it
+CLU, CN = A(DIALC), A(DIALN); fc = frame(CLU, CN, Y); W_, H_ = .392, .112
+turned('fix', rounded(rect(.424, .144), .016, 4), [(0, -.020), (0, .016), (.003, .020), (.008, .021), (.0135, .019), (.0160, .0045)], fc, BLK, last=False, ang=40)
 u_ = lambda P: (P - fc(A([[0., 0]]))[0]) @ (fc(A([[1., 0]]))[0] - fc(A([[0., 0]]))[0]); w_ = lambda P: (P - fc(A([[0., 0]]))[0]) @ (fc(A([[0., 1]]))[0] - fc(A([[0., 0]]))[0])
+put('fix', fc(rect(W_, H_), .0052), [(0, 1, 2, 3)], ('screen', C4), uv=lambda P: np.stack([(u_(P) / W_ + .5) * .5, .5 + w_(P) / H_], -1), out=False)
 for s in (-1, 1):
-    c = A([s * DIALX, 0]); put('fix', fc(np.concatenate([A([c]), c + circle(.0530, 56)]), .0052), [(0, 1 + i, 1 + (i + 1) % 56) for i in range(56)], ('screen', C4), uv=lambda P: np.stack([(u_(P) / W_ + .5) * .5, .5 + w_(P) / H_], -1), out=False)
-    lathe('fix', [(.0605, .004), (.0605, .0115), (.0580, .0135), (.0550, .0125), (.0528, .0050)], CHR, fc(A([c]), 0)[0], CN, 60)
-put('fix', fc(rect(.030, .0135) + A([0, .030]), .0052), [(0, 1, 2, 3)], ('screen', C4), uv=lambda P: np.stack([(u_(P) / W_ + .5) * .5, .5 + w_(P) / H_], -1), out=False); put('fix', fc(rect(.030, .0135) + A([0, -.030]), .0052), [(0, 1, 2, 3)], ('screen', C4), uv=lambda P: np.stack([(u_(P) / W_ + .5) * .5, .5 + w_(P) / H_], -1), out=False) # lamps between them
-nd = frame((0, 0, 0), Z, Y); turned('needle', A([(-.0012, -.010), (.0012, -.010), (.0009, .020), (.0004, .0425), (-.0004, .0425), (-.0009, .020)]), [(0, .0020), (0, .0030), (.0003, .0034)], nd, gen(.82, .20, .05, .5), first=True); lathe('needle', [(.0062, .001), (.0060, .0046), (.0040, .0056), (0, .0058)], GLO, (0, 0, 0), Z, 20)
-turned('small', A([(-.0008, -.004), (.0008, -.004), (.0003, .0185), (-.0003, .0185)]), [(0, .0020), (0, .0027)], nd, gen(.82, .20, .05, .5), first=True); lathe('small', [(.0034, .001), (.0032, .0036), (0, .0040)], GLO, (0, 0, 0), Z, 14)
-# radio: two knobs, five keys, a dial of glass; under it the levers of the heater; an ashtray; keys in the lock
-def knob(p, r=.0125, h=.020, m=BAKE, n=fn, part='fix'): lathe(part, [(r * 1.25, 0), (r * 1.25, .002), (r * .8, .003), (r * .8, .006), (r, .008), (r * .96, h - .002), (r * .86, h), (0, h)], m, p, n, 28, f=lambda a, R, h_: (np.where((R > r * .9) & (h_ > .007), R * (1 + .025 * np.sign(np.sin(a * 14))), R), h_)); lathe(part, [(r * .55, h), (r * .5, h + .0008), (0, h + .001)], CHR, p, n, 16)
-RC = face(-.02, 1.060); fr = frame(RC, fn, Y); turned('fix', rounded(rect(.205, .062), .006, 3), [(0, -.004), (0, .006), (.002, .008), (.004, .007)], fr, CHR); turned('fix', rounded(rect(.125, .026), .004, 3) + A([0, .008]), [(0, .006), (0, .0095), (.0012, .0098)], fr, GLO); put('fix', fr(rect(.118, .021) + A([0, .008]), .0100), [(0, 1, 2, 3)], ('screen', C4), uv=lambda P: (lambda q: np.stack([.5 + .5 * (q[..., 0] / .118 + .5) * .6, .60 + .38 * (q[..., 1] / .021 + .5)], -1))(np.stack([(P - fr(A([[0, .008]]))[0]) @ A([-1., 0, 0]), (P - fr(A([[0, .008]]))[0]) @ (fr(A([[0, 1.]]))[0] - fr(A([[0., 0]]))[0])], -1)), out=False)
-for s in (-1, 1): knob(fr(A([[s * .083, .002]]), .007)[0], .0125 if s < 0 else .0125)
-for i in range(5): box('fix', fr(A([[(i - 2) * .0235, -.0185]]), .010)[0], (.020, .011, .010), gen(.70, .67, .58, .4), .002)
-fr = frame(face(-.02, .985), fn, Y); turned('fix', rounded(rect(.185, .044), .005, 3), [(0, -.004), (0, .004), (.002, .006), (.004, .0055)], fr, steel((.20, .20, .205), .25))
-for i, x in enumerate((-.045, .02, .062)): sweep('fix', fr(A([[x, -.017], [x, .017]]), .0056), rounded(rect(.004, .001), .0004, 1), DRK, fn); box('fix', fr(A([[x, (-.008, .010, .002)[i]]]), .012)[0], (.011, .007, .012), gen(.72, .69, .60, .45), .002)
-for x, y in ((.165, .985), (.600, 1.015), (.640, 1.080), (.665, 1.000)): knob(face(x, y), .0105, .024)
-for x, y, a in ((-.235, 1.072, 0), (.718, 1.078, -1), (-.775, 1.072, 1)): # air vents, one with a slat hanging
-    f = frame(face(x, y), fn, Y); turned('fix', rounded(rect(.112, .058), .008, 3), [(0, -.002), (.001, .006), (.006, .008), (.010, .006), (.011, -.004)], f, BAKE, last=False); put('fix', f(rect(.096, .042), -.006), [(0, 1, 2, 3)], DRK, out=False)
-    for i in range(4): sweep('fix', f(A([[-.047, (i - 1.5) * .0105 - (.006 if (a == 1 and i == 1) else 0)], [.047, (i - 1.5) * .0105 + (.004 if (a == 1 and i == 1) else 0)]]), .003), rounded(rect(.0075, .0020), .0008, 2), ('satin', (0, 0, 0, .25)), fn)
-    box('fix', f(A([[a * .012, 0]]), .007)[0], (.012, .012, .008), CHR, .002)
-fr = frame(face(-.02, .945) + A([0, 0, -.004]), fn, Y); turned('fix', rounded(rect(.12, .022), .004, 3), [(0, -.02), (0, .010), (.002, .012)], fr, steel((.18, .18, .18), .3)); K0 = face(.235, 1.005); lathe('fix', [(.014, 0), (.014, .006), (.012, .009), (.0045, .009), (0, .009)], CHR, K0, fn, 24); sweep('fix', [K0 + fn * .008, K0 + fn * .030], rounded(rect(.009, .0022), .0008, 2), CHR, Y); tube('fix', [K0 + fn * .027 + A([.014 * math.cos(q), -.014 + .014 * math.sin(q), 0]) for q in lin(0, 6.2832, 19)[:-1]], .0012, CHR, 6, closed=True)
+    for t in (-1, 1): lathe('fix', [(.0042, .0), (.0040, .0014), (0, .0018)], DRK, fc(A([[s * .197, t * .061]]), .0205)[0], CN, 10) # its four screws
+nd = frame((0, 0, 0), Z, Y); turned('needle', A([(-.0022, -.014), (.0022, -.014), (.0015, .030), (.0006, .080), (-.0006, .080), (-.0015, .030)]), [(0, .0020), (0, .0030), (.0003, .0034)], nd, gen(.86, .30, .06, .5), first=True); lathe('needle', [(.0105, .001), (.0100, .0052), (.0070, .0068), (0, .0072)], BLK, (0, 0, 0), Z, 24)
+turned('small', A([(-.0014, -.007), (.0014, -.007), (.0005, .0300), (-.0005, .0300)]), [(0, .0020), (0, .0027)], nd, gen(.86, .30, .06, .5), first=True); lathe('small', [(.0062, .001), (.0058, .0040), (0, .0048)], BLK, (0, 0, 0), Z, 18)
+# the middle: a black panel with the radio (two knobs, five keys, a dial of glass) and the three slides of the heater
+def knob(p, r=.0125, h=.020, m=BAKE, n=fn, part='fix'): lathe(part, [(r * 1.25, 0), (r * 1.25, .002), (r * .8, .003), (r * .8, .006), (r, .008), (r * .96, h - .002), (r * .86, h), (0, h)], m, p, n, 28, f=lambda a, R, h_: (np.where((R > r * .9) & (h_ > .007), R * (1 + .025 * np.sign(np.sin(a * 14))), R), h_))
+turned('fix', rounded(rect(.262, .134), .012, 4), [(0, -.004), (0, .004), (.003, .0065), (.007, .006)], frame(face(-.02, 1.033), fn, Y), BLK)
+RC = face(-.02, 1.062) + fn * .006; fr = frame(RC, fn, Y); turned('fix', rounded(rect(.212, .060), .005, 3), [(0, -.004), (0, .004), (.002, .006), (.004, .005)], fr, BAKE); turned('fix', rounded(rect(.125, .026), .003, 3) + A([0, .008]), [(0, .004), (0, .0075), (.0012, .0078)], fr, GLO); put('fix', fr(rect(.118, .021) + A([0, .008]), .0080), [(0, 1, 2, 3)], ('screen', C4), uv=lambda P: (lambda q: np.stack([.5 + .5 * (q[..., 0] / .118 + .5) * .6, .60 + .38 * (q[..., 1] / .021 + .5)], -1))(np.stack([(P - fr(A([[0, .008]]))[0]) @ A([-1., 0, 0]), (P - fr(A([[0, .008]]))[0]) @ (fr(A([[0, 1.]]))[0] - fr(A([[0., 0]]))[0])], -1)), out=False)
+for s in (-1, 1): knob(fr(A([[s * .085, .002]]), .005)[0], .0115)
+for i in range(5): box('fix', fr(A([[(i - 2) * .0235, -.0170]]), .008)[0], (.020, .010, .009), gen(.55, .55, .55, .45), .0015)
+fr = frame(face(-.02, 1.000) + fn * .006, fn, Y); turned('fix', rounded(rect(.205, .048), .004, 3), [(0, -.004), (0, .002), (.002, .004), (.004, .0035)], fr, BAKE)
+for i, x in enumerate((.013, 0, -.013)): sweep('fix', fr(A([[-.075, x], [.050, x]]), .0042), rect(.0030, .0006), DRK, fn); box('fix', fr(A([[(-.040, .012, -.066)[i], x]]), .010)[0], (.016, .0080, .012), gen(.62, .62, .60, .45), .0015)
+knob(fr(A([[.080, 0]]), .004)[0], .0135, .020)
+for i, x in enumerate((-.045, .005)): words('fix', ('HEAT', 'VENT')[i], .0062, .0002, frame(fr(A([[x, .0215]]), .0042)[0], fn, Y), gen(.62, .62, .60, .6), .00005)
+# rectangular vents: two over the radio, one at each end; one has a slat hanging
+def vent(x, y, w, h, n, broke=0):
+    f = frame(face(x, y), fn, Y); turned('fix', rounded(rect(w, h), .005, 3), [(0, -.002), (.001, .006), (.004, .0085), (.008, .006), (.009, -.004)], f, BLK, last=False); put('fix', f(rect(w - .014, h - .014), -.006), [(0, 1, 2, 3)], DRK, out=False); hw, hh = w / 2 - .008, h / 2 - .008
+    for i in range(n): v = ((i + .5) / n - .5) * 2 * hh; sweep('fix', f(A([[-hw, v - (.007 if (broke and i == 1) else 0)], [hw, v + (.005 if (broke and i == 1) else 0)]]), .002), rect(.0052, .0022), BAKE, fn)
+    sweep('fix', f(A([[w * .08, -hh], [w * .08, hh]]), .0032), rect(.004, .002), BAKE, fn); box('fix', f(A([[w * .08, 0]]), .008)[0], (.013, .009, .007), BLK, .0015)
+vent(-.087, 1.117, .118, .036, 3); vent(.047, 1.117, .118, .036, 3); vent(.742, 1.078, .112, .062, 4); vent(-.748, 1.078, .112, .062, 4, 1)
+K0 = face(.150, .985); lathe('fix', [(.014, 0), (.014, .006), (.012, .009), (.0045, .009), (0, .009)], CHR, K0, fn, 24); sweep('fix', [K0 + fn * .008, K0 + fn * .030], rounded(rect(.009, .0022), .0008, 2), CHR, Y); tube('fix', [K0 + fn * .027 + A([.014 * math.cos(q), -.014 + .014 * math.sin(q), 0]) for q in lin(0, 6.2832, 19)[:-1]], .0012, CHR, 6, closed=True)
 for dx, r, l in ((.004, .9, .050), (-.006, .8, .046)): sweep('fix', [K0 + fn * .027 + A([dx, -.027, 0]), K0 + fn * .025 + A([dx * 2.2, -.027 - l, 0])], rounded(rect(.0125, .0022), .0008, 2), ('satin', (0, 0, 0, .25)), fn)
-# lid of the glove box, held shut by tape
-g0 = face(-.52, 1.040); fr = frame(g0, fn, Y); o = rounded(rect(.40, .130), .014, 4); turned('fix', o, [(-.003, .0002), (-.002, .0004), (0, .0002)], fr, DRK, last=False); turned('fix', o, [(0, -.002), (.0005, .0022), (.004, .0040), (.010, .0040)], fr, steel(IVO, .27)); lathe('fix', [(.016, .004), (.015, .010), (.012, .012), (0, .012)], CHR, fr(A([[.165, .042]]))[0], fn, 24); words('fix', 'Drayton', .026, .002, frame(fr(A([[-.08, .0]]), .0040)[0], fn, Y), CHR, .0003); f2 = frame(fr(A([[.12, .060]]), .0052)[0], fn, turn(Z, 8) @ Y); turned('fix', rect(.048, .070) * 1., [(0, -.0008), (.0004, .0003)], f2, TAPE)
+for x, y in ((.652, 1.078), (.652, 1.022), (.690, .990)): knob(face(x, y), .0105, .020) # lamps, wipers, and what somebody added
+words('fix', 'LIGHTS', .0062, .0002, frame(face(.652, 1.098) + fn * .0006, fn, Y), gen(.66, .66, .64, .6), .00005); words('fix', 'WIPE', .0062, .0002, frame(face(.652, 1.042) + fn * .0006, fn, Y), gen(.66, .66, .64, .6), .00005)
+# lid of the glove box, a square latch, held shut by tape
+g0 = face(-.45, 1.040); fr = frame(g0, fn, Y); o = rounded(rect(.40, .132), .010, 3); turned('fix', o, [(-.004, .0002), (-.002, .0004), (0, .0002)], fr, DRK, last=False); turned('fix', o, [(0, -.002), (.0005, .0024), (.004, .0046), (.010, .0048)], fr, VNL2); turned('fix', rounded(rect(.052, .030), .005, 3) + A([.130, .035]), [(0, .004), (.001, .009), (.004, .0105)], fr, BLK); box('fix', fr(A([[.130, .030]]), .012)[0], (.026, .006, .004), DRK, .001); words('fix', 'DRAYTON', .011, .0008, frame(fr(A([[-.10, -.030]]), .0052)[0], fn, Y), gen(.52, .53, .54, .4), .0001, gap=1.3); f2 = frame(fr(A([[.128, .060]]), .0062)[0], fn, turn(Z, 8) @ Y); turned('fix', rect(.048, .072), [(0, -.0008), (.0004, .0003)], f2, TAPE)
+# under the dash: the knee bar's black edge, the fuse lid, the brake's release
+box('fix', (.66, .922, .690), (.11, .020, .012), BLK, .004); words('fix', 'BRAKE RELEASE', .0062, .0002, frame(A([.66, .922, .6835]), -Z, Y), gen(.62, .62, .60, .6), .00005)
 # column, its collar, the quadrant
-T3 = turn(X, math.degrees(TILT)); WH = A(WHEEL); tilt = lambda p: A(p, float) @ T3.T + WH; tube('fix', [tilt((0, 0, .050)), tilt((0, 0, .30)), tilt((0, 0, .62))], .029, steel(IVO, .35), 24); lathe('fix', [(.029, .30), (.045, .31), (.046, .325), (.029, .345)], steel(IVO, .4), WH, T3 @ Z, 28)
+T3 = turn(X, math.degrees(TILT)); WH = A(WHEEL); tilt = lambda p: A(p, float) @ T3.T + WH; tube('fix', [tilt((0, 0, .050)), tilt((0, 0, .30)), tilt((0, 0, .62))], .029, BLK, 24); lathe('fix', [(.029, .06), (.047, .075), (.048, .150), (.040, .165), (.029, .17)], BAKE, WH, T3 @ Z, 28); lathe('fix', [(.029, .30), (.045, .31), (.046, .325), (.029, .345)], BLK, WH, T3 @ Z, 28)
 # pedals: brake and a wide clutch-less one, gas on the floor
 def pedal(c, w, h, a, ribs=5): f = frame(c, (0, math.sin(a), -math.cos(a)), Y); turned('fix', rounded(rect(w, h), .010, 4), [(0, -.008), (0, .002), (.003, .004)], f, RUB, first=True); [sweep('fix', f(A([[-w * .42, (i - (ribs - 1) / 2) * h / (ribs + .6)], [w * .42, (i - (ribs - 1) / 2) * h / (ribs + .6)]]), .0045), A([(-.003, -.001), (-.002, .0025), (.002, .0025), (.003, -.001)]), RUB, f(A([[0., 0]]), 1.)[0] - f(A([[0., 0]]))[0]) for i in range(ribs)]
 GAS, BRK = A(GASP), A(BRKP); pedal(BRK, .105, .062, .55); tube('fix', cr(A([BRK + A([0, 0, .006]), BRK + A([.005, .10, .055]), BRK + A([.01, .28, .10])]), lin(0, 1, 10)), .009, DRK, 10); pedal(GAS, .058, .150, .75, 9); tube('fix', cr(A([GAS + A([0, .03, .01]), GAS + A([-.01, .14, .075]), GAS + A([-.02, .27, .10])]), lin(0, 1, 10)), .005, DRK, 8); lathe('fix', [(.022, 0), (.021, .016), (.012, .020), (0, .020)], CHR, (.665, .575, .78), (0, .74, -.67), 20) # foot switch of the headlamps
@@ -145,7 +159,8 @@ for s in (1, -1): # its ends, welt along the edge
 sheet('seats', TAN2, net(lambda u, w: (-.69 + 1.38 * u, .727 - .09 * w, .447 - .012 * w)), 20, 4, Z); sheet('seats', DRK, net(lambda u, w: (-.68 + 1.36 * u, .637 - .14 * w, .385 - .02 * w)), 4, 3, Z); sheet('seats', TAN2, net(lambda u, w: (-.69 + 1.38 * u, 1.225 - .62 * w, -.232)), 4, 4, -Z)
 # tears closed with silver tape on the passenger's side
 seatat = lambda x, t, o=0.: (lambda C: V3(x, C[:, 1] - .008 * np.exp(-((x + .38) / .18) ** 2) * np.sin(math.pi * t) + .0045 + o, C[:, 0]))(cr(SP, t))
-for x0, t0, w, l, a in ((-.405, .33, .048, .17, .25), (-.385, .42, .048, .12, -.5), (-.520, .22, .048, .10, 1.45)): c_, s1 = math.cos(a), math.sin(a); panel('seats', TAPE, lambda q: seatat(x0 + q[:, 0] * c_ - q[:, 1] * s1, np.clip(t0 + (q[:, 0] * s1 + q[:, 1] * c_) / .62, 0, 1), .0012), rounded(rect(w, l), .002, 1), out=Y, grid=.02, roll=.0004, lip=0, edge=.02)
+# a patch of tape over a tear: two long strips side by side, one short one across the end where the first had lifted
+for x0, t0, w, l, a, o0, m0 in ((-.420, .352, .198, .050, .050, .0009, gen(.212, .220, .229, .56)), (-.401, .417, .166, .049, -.015, .0012, gen(.195, .202, .212, .62))): c_, s1 = math.cos(a), math.sin(a); panel('seats', m0, lambda q: seatat(x0 + q[:, 0] * c_ - q[:, 1] * s1, np.clip(t0 + (q[:, 0] * s1 + q[:, 1] * c_) / .62, 0, 1), o0), rounded(rect(w, l), .002, 1), out=Y, grid=.012, roll=.0004, lip=0, edge=.02)
 # the split in it: along the front edge of the passenger's place, the foam yellow and crumbling
 t_ = lin(0, 1, 28); xs = -.27 - .25 * t_; ts = .115 + .030 * np.sin(t_ * 7) + .012 * np.sin(t_ * 23); wd = .016 * np.sin(math.pi * t_) ** .6 + .001
 mid = np.concatenate([seatat(A([x]), A([t]), .0016) for x, t in zip(xs, ts)]); fwd = unit(np.concatenate([seatat(A([x]), A([min(1, t + .03)])) - seatat(A([x]), A([max(0, t - .03)])) for x, t in zip(xs, ts)]))
@@ -162,27 +177,38 @@ for i in range(46): # fringe
 # lap belts nobody uses; on the dash a paper cup, the tide table and his dark glasses; folded maps
 sweep('seats', cr(A([(-.02, .822, -.04), (-.04, .838, .04), (-.01, .842, .14), (.02, .840, .23), (.005, .845, .31)]), lin(0, 1, 26)), rect(.044, .0022), ('cloth', (.050, .052, .058, 1)), Y); box('seats', (.008, .850, .325), (.042, .012, .058), ('satin', (0, 0, 0, .25)), .003, turn(Y, 12))
 MP = A([-.63, 1.1565, .745]); [box('fix', MP + A([.004 * i, .0025 + .0036 * i, .003 * i]), (.23, .0028, .115), gen(*(((.55, .54, .47), (.42, .50, .50), (.62, .60, .50))[i]), .8), .0008, turn(Y, 9 + i * 4)) for i in range(3)]
-TT = A([-.245, 1.1735, .752]); f = frame(TT, Y, turn(Y, -14) @ -Z); turned('fix', rect(.105, .148), [(0, -.006), (0, 0)], f, gen(.72, .70, .60, .8), last=True)
-for t, sz, v in (('TIDE TABLE', .014, .052), ('BISCAYNE KEYS', .0085, .033), ('1996', .012, -.052)): words('fix', t, sz, .0006, frame(f(A([[0, v]]), .0006)[0], Y, turn(Y, -14) @ -Z), gen(.035, .075, .16, .6), .0001)
+TT = A([-.245, 1.1735, .752]); f = frame(TT, Y, turn(Y, 166) @ -Z); turned('fix', rect(.105, .148), [(0, -.006), (0, 0)], f, gen(.72, .70, .60, .8), last=True)
+for t, sz, v in (('TIDE TABLE', .014, .052), ('BISCAYNE KEYS', .0085, .033), ('1996', .012, -.052)): words('fix', t, sz, .0006, frame(f(A([[0, v]]), .0006)[0], Y, turn(Y, 166) @ -Z), gen(.035, .075, .16, .6), .0001)
 for i in range(7): sweep('fix', f(A([[-.040, .012 - i * .0085], [.040, .012 - i * .0085]]), .0005), rect(.0014, .0004), gen(.20, .22, .25, .7), Y)
 CP = A([-.445, 1.1655, .762]); lathe('fix', [(0, .0), (.028, .001), (.030, .006), (.0385, .092), (.0400, .095), (.0392, .098), (0, .098)], gen(.70, .68, .62, .62), CP, Y, 26); lathe('fix', [(.0325, .030), (.0360, .066)], gen(.30, .11, .06, .7), CP, Y, 26); lathe('fix', [(.0405, .097), (.0400, .103), (.031, .106), (.030, .103), (0, .103)], gen(.60, .60, .57, .4), CP, Y, 26)
-SUNG = gen(.045, .043, .040, .42)
-for s in (1, -1): f = frame(A([.60 + s * .036, 1.183, .752]), (0, .5, -.86), Y); turned('fix', rounded(rect(.058, .042), .014, 5), [(0, 0), (.0005, .002), (.004, .003)], f, SUNG); tube('fix', cr(A([(.60 + s * .066, 1.193, .755), (.60 + s * .070, 1.184, .815), (.60 + s * .064, 1.176, .868)]), lin(0, 1, 10)), .0022, SUNG, 6)
-tube('fix', [(.590, 1.195, .753), (.60, 1.197, .752), (.610, 1.195, .753)], .0024, SUNG, 6)
-# ================================================================ steering wheel: thin hard rim with finger waves behind, two spokes, half a ring for the horn
-R0, RA, RB = .2025, .0105, .0110; n = 150; a = lin(0, 2 * math.pi, n + 1)[:-1]; k = 18; V = []
-for q in a: o = A([math.cos(q), math.sin(q), 0]); g = .0012 * math.sin(q * 44); V += [o * (R0 + math.cos(t) * RA) + Z * (math.sin(t) * (RB + g * (math.sin(t) > .2))) for t in lin(0, 2 * math.pi, k + 1)[:-1]]
-put('wheel', V, [(i * k + j, i * k + (j + 1) % k, ((i + 1) % n) * k + (j + 1) % k, ((i + 1) % n) * k + j) for i in range(n) for j in range(k)], BAKE, 60)
-for q in (1.95, 2.7, 4.4, 5.9): o = A([math.cos(q), math.sin(q), 0]); lathe('wheel', [(RA + .0006, -.0011), (RA - .0008, -.0004), (RA - .0008, .0004), (RA + .0006, .0011)], gen(.02, .02, .02, .9), o * R0, np.cross(o, Z), 18) # cracks right through the rim
-for s in (1, -1): sweep('wheel', cr(A([(s * .030, -.004, .030), (s * .090, -.012, .026), (s * .150, -.016, .012), (s * .1955, -.012, .002)]), lin(0, 1, 18)), rounded(rect(.034, .012), .005, 3), BAKE, Z, size=np.r_[lin(1.15, .72, 14), lin(.72, .95, 4)])
-lathe('wheel', [(.034, .060), (.052, .050), (.056, .034), (.053, .018), (.046, .008), (.040, .004)], BAKE, (0, 0, 0), Z, 48, inv=True); hr = [(.118 * math.cos(q), .118 * math.sin(q), .012) for q in lin(math.radians(190), math.radians(350), 40)]; tube('wheel', [(-.045, -.006, .016), (-.085, -.012, .013), *hr, (.085, -.012, .013), (.045, -.006, .016)], .0034, CHR, 9)
-lathe('wheel', [(.040, .006), (.0395, -.001), (.036, -.004), (.034, -.0035), (.030, -.0060), (.016, -.0085), (0, -.0090)], CHR, (0, 0, 0), Z, 48, inv=True); lathe('wheel', [(.0290, -.0066), (.0160, -.0091), (0, -.0096)], gen(.30, .045, .035, .3), (0, 0, 0), Z, 40, inv=True); f2 = frame((0, 0, -.0094), -Z, Y); words('wheel', 'D', .024, .0012, f2, CHR, .0002)
+SUNG = gen(.110, .115, .105, .42); WIRE = gen(.50, .42, .24, .35)
+GT = turn(Y, -17); GC = A([.020, 1.1705, .752]); gp = lambda x, y, z: GC + A([x, y, z]) @ GT.T
+for s in (1, -1):
+    f = frame(gp(s * .034, .020, 0), GT @ A([0, .26, -.97]), GT @ A([0, 1., .26])); o = circle(.024, 20) * A([1.10, .86]) + np.where((circle(1, 20)[:, 1:] < 0), A([[s * .002, -.001]]), A([[0., 0]])); turned('fix', o, [(0, 0), (.0006, .0018), (.004, .0024)], f, SUNG); sweep('fix', np.concatenate([f(o, .0016)]), circle(.0012, 5), WIRE, Y, closed=True)
+    tube('fix', cr(np.array([gp(s * .061, .032, .004), gp(s * .061, .022, .016), gp(s * .030, .002, .030), gp(-s * .050, .001, .034 + .006 * (s > 0))]), lin(0, 1, 18)), .0013, WIRE, 5)
+tube('fix', cr(np.array([gp(-.010, .028, .000), gp(0, .036, -.003), gp(.010, .028, .000)]), lin(0, 1, 8)), .0013, WIRE, 5)
+# ================================================================ steering wheel of 1989: 390 mm across, a matt black rim 28 mm thick, two wide spokes, a squared padded horn
+R0, RA = RIM; n = 144; a = lin(0, 2 * math.pi, n + 1); k = 16
+def rim_arc(i0, i1, m): # (the two places where hands have held it for thirty years are worn smooth)
+    V = []
+    for q in a[i0:i1 + 1]:
+        o = A([math.cos(q), math.sin(q), 0]); V += [o * (R0 + math.cos(t) * RA) + Z * math.sin(t) * (RA - .0014 * max(0., math.sin(t)) * (.5 + .5 * math.sin(q * 46)) ** 2) for t in lin(0, 2 * math.pi, k + 1)[:-1]]
+    put('wheel', V, [(i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j) for i in range(i1 - i0) for j in range(k)], m, 60)
+RIMM, WORN = gen(.150, .148, .150, .75), gen(.185, .180, .175, .46)
+for i0, i1, m in ((0, 5, RIMM), (5, 15, WORN), (15, 57, RIMM), (57, 67, WORN), (67, n, RIMM)): rim_arc(i0, i1, m)
+for q in (math.radians(-18), math.radians(198)): # the two spokes, wide, dished toward the hub
+    c, sn = math.cos(q), math.sin(q); sweep('wheel', cr(A([(c * .050, sn * .030 - .004, .024), (c * .095, sn * .085 - .004, .024), (c * .140, sn * .140, .010), (c * (R0 - .004), sn * (R0 - .004), .001)]), lin(0, 1, 18)), rounded(rect(.066, .018), .007, 3), RIMM, Z, size=np.r_[lin(1.14, .80, 12), lin(.80, .94, 6)])
+    sweep('wheel', cr(A([(c * .066, sn * .050 - .004, .0145), (c * .100, sn * .090 - .004, .0145), (c * .132, sn * .130, .003)]), lin(0, 1, 10)), rect(.022, .0016), DRK, Z) # a groove moulded into each
+lathe('wheel', [(.040, .070), (.058, .058), (.062, .036), (.058, .026), (0, .026)], BLK, (0, 0, 0), Z, 40, inv=True)
+hf = frame((0, -.004, 0), -Z, Y); turned('wheel', rounded(rect(.188, .096), .024, 6), [(-.004, -.030), (0, -.026), (0, -.004), (.003, .003), (.009, .0080), (.0215, .0096)], hf, BLK) # (never drawn in past the corners' own .024: the outline folds over itself and the pad shows triangles)
+turned('wheel', rounded(rect(.160, .070), .016, 5), [(0, .0092), (.0012, .0082), (.0030, .0092), (.0042, .0100)], hf, BLK, last=False) # the seam round the pad
+words('wheel', 'DRAYTON', .0105, .0006, frame(hf(A([[0, 0]]), .0098)[0], -Z, Y), gen(.29, .295, .30, .55), .0001, gap=1.35)
 # lever of the gears on the right of the column (own frame: that of the wheel), stalk of the turning lamps on the left
-LV = A(LEVER); sweep('lever', cr(A([(-.030, .004, .085), (-.080, .012, .070), (-.150, .040, .052), (-.198, .066, .040)]), lin(0, 1, 18)), circle(.0052, 9), CHR, Y); lathe('lever', [(.006, 0), (.0095, .008), (.0150, .022), (.0140, .036), (.0070, .044), (0, .045)], BAKE, (-.192, .063, .042), (-.8, .55, -.20), 22); lathe('lever', [(.0365, -.018), (.0375, -.014), (.0375, .014), (.0365, .018)], steel(IVO, .4), (0, 0, .085), Z, 28)
-tube('stalk', cr(A([(.030, .0, .068), (.075, .014, .060), (.135, .030, .050)]), lin(0, 1, 12)), .0040, CHR, 8); lathe('stalk', [(.005, 0), (.0075, .006), (.0075, .022), (0, .026)], BAKE, (.128, .028, .051), (.9, .25, -.12), 14)
+LV = A(LEVER); sweep('lever', cr(A([(-.030, .004, .085), (-.080, .012, .070), (-.150, .040, .052), (-.198, .066, .040)]), lin(0, 1, 18)), circle(.0062, 9), BLK, Y); lathe('lever', [(.006, 0), (.0095, .008), (.0150, .022), (.0140, .036), (.0070, .044), (0, .045)], BAKE, (-.192, .063, .042), (-.8, .55, -.20), 22); lathe('lever', [(.0365, -.018), (.0375, -.014), (.0375, .014), (.0365, .018)], BLK, (0, 0, .085), Z, 28)
+tube('stalk', cr(A([(.030, .0, .068), (.075, .014, .060), (.135, .030, .050)]), lin(0, 1, 12)), .0048, BLK, 8); lathe('stalk', [(.005, 0), (.0075, .006), (.0075, .022), (0, .026)], BAKE, (.128, .028, .051), (.9, .25, -.12), 14)
 # ================================================================ inner mirror, and what hangs from it: a lure on a string
 f2 = frame((0, 0, 0), -Z, Y); o = rounded(rect(.232, .062), .022, 6); turned('mirror', o, [(.016, -.020), (.004, -.014), (0, -.006), (0, .0015), (.0020, .0032), (.0036, .0026)], f2, CHR, first=True, ang=50, last=False); turned('mirror', o, [(.0036, .0026), (.0040, .0024)], f2, ('mirror', C4)); tube('mirror', cr(A([(0, .004, .020), (0, .030, .050), (0, .060, .085)]), lin(0, 1, 10)), .0052, CHR, 9)
-tube('charm', [(0, 0, 0), (.0004, -.031, 0), (0, -.062, 0)], .0011, gen(.62, .57, .45, .9), 5) # a little net float of cork, its paint worn, on its line
-lathe('charm', [(0, -.062), (.0075, -.065), (.0165, -.076), (.0200, -.090)], gen(.28, .055, .040, .55), (0, 0, 0), Y, 20, sharp=60); lathe('charm', [(.0200, -.090), (.0207, -.093), (.0200, -.096)], gen(.05, .06, .09, .5), (0, 0, 0), Y, 20); lathe('charm', [(.0200, -.096), (.0172, -.110), (.0078, -.123), (0, -.126)], gen(.48, .45, .36, .65), (0, 0, 0), Y, 20, sharp=60)
-tube('charm', [(0, -.125, 0), (.001, -.148, 0)], .0034, gen(.20, .11, .05, .8), 8); tube('charm', [(0, -.146, 0), (.004, -.166, .002), (-.002, -.184, .004)], .0011, gen(.62, .57, .45, .9), 5)
+tube('charm', [(0, 0, 0), (.0004, -.022, 0), (0, -.044, 0)], .0009, gen(.62, .57, .45, .9), 5) # a little net float of cork, its paint worn, on its line
+lathe('charm', [(0, -.044), (.0052, -.046), (.0115, -.054), (.0140, -.064)], gen(.28, .055, .040, .55), (0, 0, 0), Y, 20, sharp=60); lathe('charm', [(.0140, -.064), (.0145, -.066), (.0140, -.068)], gen(.05, .06, .09, .5), (0, 0, 0), Y, 20); lathe('charm', [(.0140, -.068), (.0120, -.078), (.0055, -.087), (0, -.089)], gen(.48, .45, .36, .65), (0, 0, 0), Y, 20, sharp=60)
+tube('charm', [(0, -.088, 0), (.0007, -.104, 0)], .0024, gen(.20, .11, .05, .8), 8); tube('charm', [(0, -.103, 0), (.003, -.117, .0015), (-.0015, -.129, .003)], .0009, gen(.62, .57, .45, .9), 5)
 save(ROOT + '/assets-src/biscayne/cars/mule_cabin.npz')

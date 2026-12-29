@@ -1,7 +1,7 @@
 """Everything else on the road: source GLBs -> public/biscayne/cars/f_<type>.binz, three levels in one mesh each (wheels numbered 1..4 in `part`, so one draw call per level).
    python fleet.py sedan taxi ... [--look]"""
 import sys, os, re, json, numpy as np; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kit as K, glb, tyre as TY, hero as H
+import kit as K, glb, tyre as TY, hero as H, far_shade
 G = H.G; B = H.B; GLOSS, PLA = 'gloss', 'plastic'; TAN, RED, CREAM = G(.42, .33, .24, .6), G(.36, .06, .05, .55), G(.62, .58, .5, .6)
 hue = lambda c: (c.max(1) - c.min(1)) / np.maximum(c.max(1), .02)
 yellow = lambda c: (c[:, 0] > .45) & (c[:, 1] > .35) & (c[:, 2] < .25); red = lambda c: (c[:, 0] > .3) & (c[:, 1] < .22) & (c[:, 2] < .25); orange = lambda c: (c[:, 0] > .6) & (c[:, 1] > .25) & (c[:, 1] < .72) & (c[:, 2] < .35); blue = lambda c: (c[:, 2] > c[:, 0] * 1.5) & (c[:, 2] > .2); dark = lambda c: c.max(1) < .16; pale = lambda c: c.min(1) > .55
@@ -458,7 +458,7 @@ def run(id):
     if len(a['P']) > 1700: a = K.budget(a, 1300, 0, .03, hi=.12, f=K.coarse, shell=True)[0]
     out['l2'] = K.pack(K.soft(K.straight(a), sh), sc, None, .9, [set(range(len(K.MATS)))]); t = K.budget(K.crumbs(a, .3), 330, 0, .05, hi=.2, f=K.coarse, shell=True)[0]; out['l3'] = K.pack(K.soft(K.straight(t), sh), sc, None, .9, [set(range(len(K.MATS)))]); print('  level 2', len(a['P']), 'level 3', len(t['P'])); b = v; pt = bd['mat'] == K.M['paint']; wd = float(np.ptp(bd['P'][pt].reshape(-1, 3)[:, 0])) if pt.any() else float(np.ptp(b[:, 0]))
     spots = lambda m: H.lampspots(bd, m) if (bd['mat'] == K.M[m]).any() else []
-    meta = dict(id=id, scale=sc, L=float(np.ptp(b[:, 2])), W=wd, H=float(b[:, 1].max()), ahead=float((b[:, 2].max() + b[:, 2].min()) / 2), wheels=[d[0] for d in dims], R=[d[1] for d in dims], tw=[d[2] for d in dims], two=bool(two), open=bool(C.get('open')), white=bool(C.get('white')), lamps=dict(head=spots('low'), tail=spots('tail')), rider=C.get('rider')); K.save(f'{K.OUT}/f_{id}.binz', out, meta); json.dump(meta, open(f'{K.SRC}/f_{id}.json', 'w')); return meta
+    meta = dict(id=id, scale=sc, L=float(np.ptp(b[:, 2])), W=wd, H=float(b[:, 1].max()), ahead=float((b[:, 2].max() + b[:, 2].min()) / 2), wheels=[d[0] for d in dims], R=[d[1] for d in dims], tw=[d[2] for d in dims], two=bool(two), open=bool(C.get('open')), white=bool(C.get('white')), lamps=dict(head=spots('low'), tail=spots('tail')), rider=C.get('rider')); K.save(f'{K.OUT}/f_{id}.binz', out, meta); far_shade.run(f'{K.OUT}/f_{id}.binz'); json.dump(meta, open(f'{K.SRC}/f_{id}.json', 'w')); return meta
 def join_ao(a, sh): # own tyres and tubes have no shade yet
     w = a['part'] > 0; q = K.take(a, w); q = K.shaded(q, sh, .3); return K.join([K.take(a, ~w), q])
 if __name__ == '__main__':

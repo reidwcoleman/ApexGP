@@ -15,4 +15,5 @@ export interface Cabin {
   /** pieces of this car alone: paddles, pointers, lit strips, a lever. `mesh(name)` = a mesh of the file in the cabin's material, not yet hung anywhere; `near` is only drawn for the driver or close by; `wheel` turns with the steering wheel. Returns what to do each frame */
   extra?(o: { near: THREE.Group; wheel: THREE.Group; mesh(name: string, look?: 0 | 1 | 2): THREE.Mesh; /** somebody looks out of this car (the body's roof is then raised by fit.roof) */ inside(): boolean; ctx: Ctx; spec: CarSpec; /** the light in this cabin, for a material of one's own (`cabinLight` in trim.ts) */ light: Glow; /** what the file says beside its meshes */ meta: any }): ((dt: number, st: CarState) => void) | void;
   /** see `Glow.room` (trim.ts): a cabin whose windows stand elsewhere than in a low car */ room?: Glow['room'];
+  /** 0..1 of the cabin's own shade taken away, for a cab that is glass all round */ lift?: number;
 }

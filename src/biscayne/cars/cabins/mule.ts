@@ -1,24 +1,36 @@
 import * as THREE from 'three/webgpu';
 import { DOORS, LIGHT, type CarState } from '../api';
 import type { Cabin, Paint } from './types';
-/** The cabin of the old pickup (tools/biscayne/blender/cars/mule/cabin.py): painted steel, a split pad, two dials, an AM radio, a bench. Here: what is painted on the dials, and everything that swings, shakes or is late */
-type G = CanvasRenderingContext2D; const TAU = Math.PI * 2, RAD = Math.PI / 180, IVORY = '#e9dfc4', DIM = '#a99f86', FACE = '#141414', W = 1024, H = 366, CY = H / 2, OFF = .0875 * 3200, R = 158, A0 = -128, A1 = 128, TOP = 110;
-const say = (g: G, s: string, x: number, y: number, px: number, col = IVORY, al: CanvasTextAlign = 'center', w = 600, f = '"Avenir Next Condensed","Arial Narrow",Arial') => { g.font = `${w} ${px}px ${f}`; g.textAlign = al; g.fillStyle = col; g.fillText(s, x, y); };
+/** The cabin of the old pickup (tools/biscayne/blender/cars/mule/cabin.py): squared blue-grey vinyl split by the sun, one black cluster, a radio, a bench. Here: what is painted in the cluster, and everything that swings, shakes or is late */
+type G = CanvasRenderingContext2D; const TAU = Math.PI * 2, RAD = Math.PI / 180, IVORY = '#e8e6dc', DIM = '#97958c', FACE = '#09090a', W = 1024, H = 292, TOP = 100, A0 = -84, A1 = 84, B = 50, PX = 512, PY = 250, R = 214;
+const say = (g: G, s: string, x: number, y: number, px: number, col = IVORY, al: CanvasTextAlign = 'center', w = 600, f = '"Helvetica Neue",Arial') => { g.font = `${w} ${px}px ${f}`; g.textAlign = al; g.fillStyle = col; g.fillText(s, x, y); };
 const keep = new Map<string, HTMLCanvasElement>(), plate = (key: string, w: number, h: number, f: (g: G) => void) => { let c = keep.get(key); if (!c) { c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')!); keep.set(key, c); } return c; };
-/** forty years: the printed faces have gone brown at the rim, the needle's shade is burnt in */ const aged = (g: G, cx: number) => { const b = g.createRadialGradient(cx, CY, 40, cx, CY, R + 14); b.addColorStop(0, '#1d1c1a'); b.addColorStop(.75, FACE); b.addColorStop(1, '#2a2116'); g.fillStyle = b; g.beginPath(); g.arc(cx, CY, R + 14, 0, TAU); g.fill(); };
-const SMALL: [number, number, string, string, string][] = [[-1, 1, 'FUEL', 'E', 'F'], [1, 1, 'TEMP', 'C', 'H'], [-1, -1, 'OIL', 'L', 'H'], [1, -1, 'AMP', 'D', 'C']];
-let miles = 87412.6;
+const at = (cx: number, cy: number, deg: number, r: number): [number, number] => [cx + Math.sin(deg * RAD) * r, cy - Math.cos(deg * RAD) * r];
+const line = (g: G, a: [number, number], b: [number, number], w: number, c: string) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); };
+let miles = 187412.6;
+/** what is printed: a wide speedometer in the middle, fuel and temperature beside it (the pivots are where cabin_pack.py puts the needles) */
+function face(q: G) {
+  q.fillStyle = FACE; q.fillRect(0, 0, W, H); const sun = q.createLinearGradient(0, 0, 0, H); sun.addColorStop(0, 'rgba(120,110,90,.05)'); sun.addColorStop(.3, 'rgba(120,110,90,0)'); q.fillStyle = sun; q.fillRect(0, 0, W, H);
+  for (const x of [278, 746]) line(q, [x, 16], [x, H - 16], 3, '#26262a');
+  for (let v = 0; v <= TOP; v += 2.5) { const d = A0 + (A1 - A0) * v / TOP, ten = v % 10 === 0, five = v % 5 === 0; line(q, at(PX, PY, d, R - (ten ? 24 : five ? 17 : 9)), at(PX, PY, d, R), ten ? 5 : 2.5, five ? IVORY : DIM); if (ten) { const [x, y] = at(PX, PY, d, R - 46); say(q, String(v), x, y + 9, 25); } }
+  for (let k = 0; k <= 160; k += 20) { const d = A0 + (A1 - A0) * (k / 1.609344) / TOP, [x, y] = at(PX, PY, d, R - 80); say(q, String(k), x, y + 6, 17, DIM, 'center', 500); }
+  say(q, 'MPH', PX, 126, 22); say(q, 'km/h', PX, 149, 15, DIM, 'center', 500);
+  q.fillStyle = '#040404'; q.fillRect(PX - 64, 170, 128, 34); q.strokeStyle = '#34343a'; q.lineWidth = 2.5; q.strokeRect(PX - 64, 170, 128, 34);
+  for (const [cx, name, a, b] of [[150, 'FUEL', 'E', 'F'], [874, 'TEMP', 'C', 'H']] as [number, string, string, string][]) {
+    for (let i = 0; i <= 8; i++) { const d = -B + (2 * B * i) / 8; line(q, at(cx, 196, d, i % 2 ? 90 : 83), at(cx, 196, d, 100), i % 4 ? 3 : 5.5, IVORY); }
+    if (name === 'TEMP') { q.strokeStyle = '#b3361f'; q.lineWidth = 8; q.beginPath(); q.arc(cx, 196, 96, (32 - 90) * RAD, (50 - 90) * RAD); q.stroke(); }
+    const l = at(cx, 196, -B - 16, 90), r = at(cx, 196, B + 16, 90); say(q, a, l[0], l[1] + 12, 30); say(q, b, r[0], r[1] + 12, 30); say(q, name, cx, 160, 20, DIM);
+  }
+  say(q, 'UNLEADED FUEL ONLY', 150, 246, 15, DIM, 'center', 500);
+}
 function cluster(p: Paint) {
-  const { g, st } = p, on = (b: number) => (st.lights & b) !== 0, blink = performance.now() % 667 < 333, L = W / 2 - OFF, Q = W / 2 + OFF; g.save(); g.scale(1, p.h / H);
-  g.drawImage(plate('face', W, H, (q) => {
-    q.fillStyle = '#0c0c0c'; q.fillRect(0, 0, W, H); aged(q, L); aged(q, Q); for (let v = 0; v <= TOP; v += 2) { const a = (A0 + (A1 - A0) * v / TOP - 90) * RAD, big = v % 10 === 0, r0 = big ? R - 26 : R - 13; q.strokeStyle = big ? IVORY : DIM; q.lineWidth = big ? 5 : 2.4; q.beginPath(); q.moveTo(L + Math.cos(a) * r0, CY + Math.sin(a) * r0); q.lineTo(L + Math.cos(a) * (R - 2), CY + Math.sin(a) * (R - 2)); q.stroke(); if (v % 20 === 0) say(q, String(v), L + Math.cos(a) * (R - 52), CY + Math.sin(a) * (R - 52) + 12, 35); }
-    say(q, 'MPH', L, CY - 42, 19, DIM); say(q, 'DRAYTON', L, CY + 128, 16, DIM); q.fillStyle = '#050505'; q.fillRect(L - 62, CY + 52, 124, 34); q.strokeStyle = '#3b3527'; q.lineWidth = 2; q.strokeRect(L - 62, CY + 52, 124, 34);
-    q.strokeStyle = '#2f2b22'; q.lineWidth = 3; q.beginPath(); q.moveTo(Q - R, CY); q.lineTo(Q + R, CY); q.moveTo(Q, CY - R); q.lineTo(Q, CY + R); q.stroke();
-    for (const [x, y, n, a, b] of SMALL) { const cx = Q + x * .024 * 3200, cy = CY - y * .020 * 3200; q.strokeStyle = IVORY; q.lineWidth = 3; for (let i = 0; i <= 4; i++) { const k = (-52 + 26 * i - 90) * RAD, r0 = i % 2 ? 53 : 47; q.beginPath(); q.moveTo(cx + Math.cos(k) * r0, cy + Math.sin(k) * r0); q.lineTo(cx + Math.cos(k) * 62, cy + Math.sin(k) * 62); q.stroke(); } if (n === 'TEMP') { q.strokeStyle = '#b8371f'; q.lineWidth = 6; q.beginPath(); q.arc(cx, cy, 60, (34 - 90) * RAD, (54 - 90) * RAD); q.stroke(); } say(q, n, cx, cy + 26, 17, DIM); say(q, a, cx - 45, cy + 4, 18); say(q, b, cx + 45, cy + 4, 18); }
-  }), 0, 0, W, H);
-  { miles += Math.abs(st.speed) / 24 / 1609; const d = miles % 10, s = String(Math.floor(miles)).padStart(5, '0'); g.save(); g.beginPath(); g.rect(L - 61, CY + 53, 122, 32); g.clip(); for (let i = 0; i < 5; i++) say(g, s[i], L - 50 + i * 20.5, CY + 79, 30, IVORY); g.fillStyle = '#e4dcc4'; g.fillRect(L + 40, CY + 53, 22, 32); const f = (miles * 10) % 10, k = Math.floor(f); for (const [n, o] of [[k, 0], [(k + 1) % 10, 1]]) say(g, String(n), L + 51, CY + 79 + (o - (f - k)) * 30, 28, '#222'); void d; g.restore(); }
-  // between the dials: the arrow of the turning lamps above, high beam and brake below
-  const lamp = (y: number, c: string, lit: boolean, f: () => void) => { g.fillStyle = '#080808'; g.fillRect(464, y - 21, 96, 42); g.fillStyle = lit ? c : '#1a1a18'; f(); }; const Y1 = CY - .030 * 3200, Y2 = CY + .030 * 3200, turn = on(LIGHT.left) || on(LIGHT.right); lamp(Y1, '#43d873', turn && blink, () => { g.beginPath(); for (const s of [-1, 1]) { g.moveTo(512 + s * 40, Y1); g.lineTo(512 + s * 18, Y1 - 14); g.lineTo(512 + s * 18, Y1 + 14); } g.fill(); }); lamp(Y2, '#3f8dff', on(LIGHT.high), () => { g.beginPath(); g.arc(488, Y2, 9, 0, TAU); g.fill(); }); { const b = Math.abs(st.speed) < .3 && st.brake > .5; say(g, 'BRAKE', 530, Y2 + 6, 17, b ? '#ff4a30' : '#2a2018'); }
+  const { g, st } = p, on = (b: number) => (st.lights & b) !== 0, blink = performance.now() % 667 < 333; g.save(); g.scale(1, p.h / H); g.drawImage(plate('face', W, H, face), 0, 0, W, H);
+  { miles += Math.abs(st.speed) / 24 / 1609; const s = String(Math.floor(miles)).padStart(6, '0'); g.save(); g.beginPath(); g.rect(PX - 63, 171, 126, 32); g.clip(); for (let i = 0; i < 6; i++) say(g, s[i], PX - 52 + i * 18, 197, 27, IVORY, 'center', 500); g.fillStyle = '#dcd9cc'; g.fillRect(PX + 46, 171, 18, 32); const f = (miles * 10) % 10, k = Math.floor(f); for (const [n, o] of [[k, 0], [(k + 1) % 10, 1]]) say(g, String(n), PX + 55, 197 + (o - (f - k)) * 30, 26, '#1c1c1c', 'center', 500); g.restore(); }
+  // the warning lamps: dark words and shapes until their bulbs are lit
+  const arrow = (x: number, s: number, lit: boolean) => { g.fillStyle = lit ? '#39d96c' : '#1d2420'; g.beginPath(); g.moveTo(x + s * 22, 36); g.lineTo(x + s * 4, 20); g.lineTo(x + s * 4, 29); g.lineTo(x - s * 18, 29); g.lineTo(x - s * 18, 43); g.lineTo(x + s * 4, 43); g.lineTo(x + s * 4, 52); g.fill(); };
+  arrow(314, -1, on(LIGHT.left) && blink); arrow(710, 1, on(LIGHT.right) && blink);
+  g.fillStyle = on(LIGHT.high) ? '#3f8dff' : '#1b2028'; g.beginPath(); g.arc(710, 258, 10, 0, TAU); g.fill(); for (let i = -1; i < 2; i++) line(g, [724, 258 + i * 7], [740, 258 + i * 9], 3.5, on(LIGHT.high) ? '#3f8dff' : '#1b2028');
+  say(g, 'BRAKE', 318, 265, 21, Math.abs(st.speed) < .3 && st.brake > .5 ? '#ff4a30' : '#2b201c', 'center', 800); say(g, 'CHECK ENGINE', 874, 246, 17, st.rpm < 250 ? '#ffae2a' : '#2b251a', 'center', 800);
   g.restore();
 }
 /** the radio's band: yellow light behind glass, the hand where the station is */
@@ -29,11 +41,12 @@ function middle(p: Paint) {
 export const MULE: Cabin = {
   path: 'cars/cabin_mule.binz', fit: { at: [0, .55, 0], wide: 1, mirror: [0, 1.575, .27], hung: [0, 1.575, .27], seat: [0, 0, .0], roof: 0, trim: 0x565e64, second: 0x646c72, stitch: 0x87909a, hue: '#ffbf73' },
   /** (its own doors and posts shut it: the dark lining is only a hair under the bench) */ sill: [[.001, .5, .30], [0, .5, .30]], cluster, middle, room: { k: [.80, .43, 1.34], o: [0, .5255, -.27] },
+  /* a cab of 1989 is glass all round and its sill low: the sky comes in (at one in the afternoon the dash reads 45 to 70 of 255, the floor is not a hole) */ lift: .78,
   extra({ near, mesh, meta, inside, ctx }) {
     const v = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]), AT = v(MULE.fit.at), D = DOORS.mule, hinge = v(D.hinge).sub(AT), pivot = (at: THREE.Vector3, ...m: THREE.Object3D[]) => { const g = new THREE.Group(); g.position.copy(at); for (const x of m) { x.position.sub(at); g.add(x); } near.add(g); return g; };
     const left = pivot(hinge, mesh('doorL'), mesh('crankL')), right = pivot(hinge.clone().multiply(v([-1, 1, 1])), mesh('doorR'), mesh('crankR')), axis = v(D.axis).normalize(), axisR = axis.clone().multiply(v([1, -1, -1]));
     // needles: the speedometer's hand trembles and hangs behind, the fuel gauge follows the corners, as the float does
-    const pins = (meta.dials as { at: number[]; n: number[]; up: number[] }[]).map((d, i) => { const g = new THREE.Group(), h = new THREE.Group(), x = mesh(i ? 'small' : 'needle', 2); x.receiveShadow = false; g.position.copy(v(d.at)); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(v(d.up).cross(v(d.n)), v(d.up), v(d.n))); h.add(x); g.add(h); near.add(g); return h; }), val = [0, .62, 0, 0, .5];
+    const pins = (meta.dials as { at: number[]; n: number[]; up: number[] }[]).map((d, i) => { const g = new THREE.Group(), h = new THREE.Group(), x = mesh(i ? 'small' : 'needle', 2); x.receiveShadow = false; g.position.copy(v(d.at)); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(v(d.up).cross(v(d.n)), v(d.up), v(d.n))); h.add(x); g.add(h); near.add(g); return h; }), val = [0, .62, 0];
     // the lever goes toward the driver and down for forward, away and up for reverse; the stalk stays where the hand put it
     const col = v(meta.column), ax = v(meta.axis), lever = pivot(col, mesh('lever')), stalk = pivot(col, mesh('stalk')), q = new THREE.Quaternion(), toMe = new THREE.Vector3(1, 0, 0).cross(ax).normalize(); let sel = 0, ind = 0;
     // a cork net float on a line under the mirror: a pendulum of 14 cm, pushed about by everything the truck does
@@ -41,8 +54,8 @@ export const MULE: Cabin = {
     return (dt, st: CarState) => {
       left.quaternion.setFromAxisAngle(axis, D.open * Math.max(0, Math.min(1, st.doors[0] || 0))); right.quaternion.setFromAxisAngle(axisR, D.open * Math.max(0, Math.min(1, st.doors[1] || 0))); left.position.copy(hinge);
       const t = performance.now() / 1000, sim = ctx.sys.player?.sim, run = st.rpm > 250 ? 1 : 0, mph = Math.abs(st.speed) * 2.23694, shiver = mph > 4 ? Math.sin(t * 17) * .006 + Math.sin(t * 29.3) * .004 : 0, e = (i: number, to: number, r: number) => (val[i] += (to - val[i]) * (1 - Math.exp(-dt * r))), ay = sim?.ay ?? 0, axl = sim?.ax ?? 0; s.warm = Math.min(1, Math.max(.05, s.warm + dt * (run ? .006 : -.002)));
-      e(0, Math.min(1.04, mph / TOP) + shiver, 6); e(1, run ? .58 + ay * .012 + axl * .008 + Math.sin(t * 1.7) * .008 : 0, 1.2); e(2, run ? s.warm * .56 : s.warm * .1, 1.5); e(3, run ? Math.min(.86, .22 + st.rpm / 3600 * .55) : 0, 3); e(4, run ? .56 + Math.min(.12, st.rpm / 30000) - (st.lights & LIGHT.low ? .05 : 0) - (st.lights & (LIGHT.left | LIGHT.right) && t % .667 < .333 ? .05 : 0) : .42, 8);
-      pins[0].rotation.z = -(A0 + (A1 - A0) * val[0]) * RAD; for (let i = 1; i < 5; i++) pins[i].rotation.z = -(-52 + 104 * Math.max(0, Math.min(1, val[i]))) * RAD;
+      e(0, Math.min(1.03, mph / TOP) + shiver, 6); e(1, run ? .58 + ay * .012 + axl * .008 + Math.sin(t * 1.7) * .008 : 0, 1.2); e(2, run ? s.warm * .56 : s.warm * .1, 1.5);
+      pins[0].rotation.z = -(A0 + (A1 - A0) * val[0]) * RAD; for (let i = 1; i < 3; i++) pins[i].rotation.z = -(-B + 2 * B * Math.max(0, Math.min(1, val[i]))) * RAD;
       const want = st.gear < 0 ? -1 : st.gear === 0 ? 0 : 1; sel += (want - sel) * (1 - Math.exp(-dt * 11)); lever.quaternion.setFromAxisAngle(ax, sel * .13).multiply(q.setFromAxisAngle(toMe, sel * .06)); const i0 = st.lights & LIGHT.left ? 1 : st.lights & LIGHT.right ? -1 : 0; ind += (i0 - ind) * (1 - Math.exp(-dt * 20)); stalk.quaternion.setFromAxisAngle(ax, ind * .16);
       { const g = 9.81, l = .14, h = Math.min(dt, .033), acc = (st.speed - s.was) / Math.max(dt, .001); s.was = st.speed; const push = Math.max(-14, Math.min(14, acc)), jolt = (sim?.jolt ?? 0) * (Math.random() - .5) * .10, side = Math.max(-12, Math.min(12, ay)); s.vz += (-g / l * s.z - push / l * .9 - s.vz * .7) * h + jolt; s.vx += (-g / l * s.x - side / l * .9 - s.vx * .7) * h + jolt; s.z = Math.max(-1.2, Math.min(1.2, s.z + s.vz * h)); s.x = Math.max(-1.2, Math.min(1.2, s.x + s.vx * h)); lure.rotation.set(-s.z - st.bodyPitch, t * .2 % TAU + s.x, s.x); } void inside;
     };
