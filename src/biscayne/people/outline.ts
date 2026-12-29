@@ -4,7 +4,7 @@ import type { Hard } from './ragdoll';
 /** The side view of every sort of car as a few points: [metres ahead of the middle of its body, height over the road], nose first. That is what a body meets. */
 function lines(s: { kind?: string; id?: string; length: number; height: number }): number[] {
   const L = s.length / 2, h = s.height, id = s.id ?? '';
-  if (id === 'mule') return [L, .62, L - .12, 1.10, L - .40, 1.17, L - 1.55, 1.21, L - 1.98, h - .10, L - 2.15, h, L - 2.95, h - .02, L - 3.05, 1.19, -L, 1.19];
+  if (id === 'mule') return [L, .62, L - .09, 1.13, L - .30, 1.16, L - 1.59, 1.19, L - 2.22, h - .09, L - 2.40, h, L - 2.78, h - .02, L - 2.86, 1.20, -L, 1.20];
   if (s.kind === 'hero') return id === 'brisa' ? [L, .46, L - .2, .64, L - .9, .82, L - 1.75, .93, L - 2.45, h - .02, L - 2.9, h, -L + .7, .92, -L, .84] : [L, .36, L - .22, .52, L - .85, .74, L - 1.55, .89, L - 2.4, h - .02, L - 2.9, h, -L + .9, .99, -L, .86];
   if (/scooter|motorbike/.test(id)) return [L, .7, L - .3, .95, 0, 1.05, -L, .8];
   if (/bus|boxtruck/.test(id)) return [L, h * .7, L - .12, h * .97, L - .4, h, -L, h];

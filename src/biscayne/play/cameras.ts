@@ -39,7 +39,7 @@ export const MOUNT: Record<string, { glass: number[]; mirror: number[]; hood: nu
   fulgor: { glass: [.21, .99, .60, .028], mirror: [-.07, 1.108, .73], hood: [0, .940, 1.26, .10], lip: [0, .42, 2.66, .012] },
   marea: { glass: [.33, .995, .60, .028], mirror: [-.05, 1.065, .72], hood: [0, .950, 1.36, .10], lip: [0, .42, 2.47, .012] },
   brisa: { glass: [.33, .955, .50, .028], mirror: [-.05, 1.020, .60], hood: [0, .930, 1.23, .10], lip: [0, .42, 2.36, .012] },
-  mule: { glass: [.33, 1.42, .43, .05], mirror: [-.04, 1.605, .435], hood: [0, 1.39, .98, .11], lip: [0, .74, 2.52, .012] } };
+  mule: { glass: [.33, 1.46, .47, .05], mirror: [-.04, 1.615, .34], hood: [0, 1.39, 1.03, .11], lip: [0, .74, 2.57, .012] } };
 const hangs = (v: ViewName): v is 'near' | 'chase' | 'far' => v === 'near' || v === 'chase' || v === 'far';
 export class Cameras {
   view: ViewName = 'chase'; look: Look = { behind: false, yaw: 0, pitch: 0 }; shake = 1; /** 0..1, how close to being inside the car (sound) */ inside = 0; /** hangs behind the car now: who stands right before the lens fades (people/system.ts) */ hung = false; /** the cinematic crew has the picture: view 'film', or somebody stood still for a minute. Instruments are hidden then */ cinema = false; film: Film; private bars = new Bars(); /** seconds of standing still without a touch before the idle camera begins; 0 = never */ rest60 = 60;

@@ -15,9 +15,9 @@ export const SHOTS: Shot[] = [
 ];
 /** the house in Key Largo (docs/biscayne/HOUSE.md): its own frame, x along the shore to the north-east, z inland, the bay at -z */ export const HOUSE = { x: -2934.78, y: 1.3, z: 5769.57, yaw: .624 };
 const lot = (x: number, y: number, z: number) => [HOUSE.x + x * Math.cos(HOUSE.yaw) + z * Math.sin(HOUSE.yaw), HOUSE.y + y, HOUSE.z - x * Math.sin(HOUSE.yaw) + z * Math.cos(HOUSE.yaw)];
-/** before the first chapter is over the title stands there */
+/** before the first chapter is over the title stands there: from the end of the lane with the truck, in from the dock, past the truck to the stair */
 export const KEYS: Shot[] = [
-  { name: 'in from the bay, round the house, to the truck', arrive: 11, length: 36, at(t) { const k = ease(t / 11), q = 1 - k, a = .16 * Math.sin((t - 11) * .09), top = lot(-10, 13, -120), mid = lot(13, 25, -4), end = lot(9.7 + 2.5 * a, 1.55 + .3 * Math.sin((t - 11) * .07), 26 - 1.2 * a), p = top.map((v, i) => v * q * q + mid[i] * 2 * q * k + end[i] * k * k); /* over the water, round the house, behind the truck: past it to the bay and the city */ return { p, to: mix(lot(0, 3, 6), lot(4.6, 2.5, 8), Math.min(1, k * 1.1)), fov: 50, aside: .16 * k }; } },
-  { name: 'from the dock to the city at dusk', hour: 18.72, arrive: 0, length: 17, at(t) { const k = t / 17; return { p: mix(lot(-1.2, 2.1, -20), lot(-1.6, 2.6, -31), k), to: mix([-3050, 62, 1500], [-3000, 58, 1500], k), fov: 30, aside: .08 }; } },
-  { name: 'along the long bridge', hour: 17.7, arrive: 0, length: 17, focus: [-2060, 4060], at(t) { const k = t / 17; return { p: mix([-1868, 15, 4312], [-1985, 25, 4188], k), to: mix([-2230, 12, 3760], [-2420, 22, 3300], k), fov: 44, aside: .1 }; } },
+  { name: 'from the end of the lane, the truck and the house', arrive: 0, length: 16, at(t) { const k = Math.min(1, t / 16), e = k * k * (3 - 2 * k); return { p: mix(lot(13.3, 3.85, 23.2), lot(11.7, 4.4, 20.7), .25 * k + .75 * e), to: mix(lot(2.4, 1.8, 3), lot(2.0, 2.0, 1.5), e), fov: 50, aside: .23 }; } },
+  { name: 'along the dock to the house', hour: 17.4, arrive: 0, length: 17, at(t) { const k = t / 17; return { p: mix(lot(-5.4, 3.5, -39), lot(-3.2, 5.4, -28), k), to: mix(lot(.2, 2.7, -4), lot(.6, 2.8, -3), k), fov: 36, aside: .14 }; } },
+  { name: 'past the truck to the stair', hour: 17.9, arrive: 0, length: 16, at(t) { const k = t / 16; return { p: mix(lot(9.25, 1.3, 21.2), lot(8.3, 1.55, 12.0), k), to: mix(lot(3.6, 1.9, -2), lot(2.2, 2.5, -3), k), fov: 48, aside: .1 }; } },
 ];

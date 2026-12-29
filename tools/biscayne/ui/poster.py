@@ -1,10 +1,26 @@
 """The illustrations of the loading screen, made from pictures of the game itself.
   poster.py <out folder> <name> <palette> <with the car.jpg> <without it.jpg> <with the person.jpg> <without them.jpg>
 Frozen pictures in pairs from one camera each: what differs is the car, the person. The city becomes a print in few flat colours (its tone alone decides), the car and the person keep their own, flattened too.
-Writes <name>.webp (city and car, a band) and <name>_p.webp (the person, cut out: they stand before the band, larger than it)"""
+Writes <name>.webp (city and car, a band) and <name>_p.webp (the person, cut out: they stand before the band, larger than it)
+
+  poster.py <out folder> <name> muted <picture.jpg>
+The prints of a start in the Keys (k1..k3): one picture each, nobody cut out; flattened a little, in its own colours, held back"""
 import sys, numpy as np, cv2
 from PIL import Image
 out, name, pal, *f = sys.argv[1:]
+if pal == 'muted':          # a matt print: brush-flat patches, shadows that never go black (they sink into the page's violet), whites of old paper
+    im = cv2.cvtColor(cv2.resize(cv2.imread(f[0]), (1440, 810), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+    fl = cv2.cvtColor(cv2.pyrMeanShiftFiltering(cv2.cvtColor(im, cv2.COLOR_RGB2BGR), 6, 14), cv2.COLOR_BGR2RGB); lab = cv2.cvtColor(fl, cv2.COLOR_RGB2LAB).astype(np.float32)
+    lab[..., 1:] = (cv2.GaussianBlur(lab[..., 1:], (0, 0), 1.4) - 128) * .74 + 128; o = cv2.cvtColor(lab.clip(0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32) / 255
+    o = o * .92 + cv2.cvtColor(cv2.resize(cv2.imread(f[0]), (1440, 810), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB).astype(np.float32) / 255 * .08
+    lo, hi = np.array([52, 45, 66], np.float32) / 255, np.array([246, 238, 224], np.float32) / 255; o = lo + np.clip(o, 0, 1) ** .94 * (hi - lo)
+    q = 52          # (three of them stay under 200 KB)
+    while True:
+        Image.fromarray((o * 255).clip(0, 255).astype(np.uint8)).save(f'{out}/{name}.webp', quality=q, method=6)
+        import os
+        if os.path.getsize(f'{out}/{name}.webp') <= 65000 or q <= 20: break
+        q -= 3
+    print(name, q, os.path.getsize(f'{out}/{name}.webp')); sys.exit()
 PAL = {  # light to dark
   'dusk': ['#fffbe3', '#ffeaa0', '#ffd08a', '#ffb39c', '#fb95bd', '#dd7fdc', '#ab66d8', '#7a48b4'],
   'lilac': ['#fff6fb', '#ffe2f0', '#ffc6e6', '#f2a6ea', '#cf8df0', '#a679ea', '#7d63d2', '#5a479f'],
