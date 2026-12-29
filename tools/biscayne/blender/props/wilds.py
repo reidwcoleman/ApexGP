@@ -37,15 +37,15 @@ class Mass:
         """0 at the rim or outside .. 1 in the heart"""
         return max(float(np.clip(1.25 - np.linalg.norm((p - c) / (r, r * .9, r)) , 0, 1)) for c, r, _ in s.pads)
 
-def finish(m, H, mass=None, low=.30, back=.28):
-    """openness: dark at the foot, in the heart and behind"""
+def finish(m, H, mass=None, low=.82, back=.12):
+    """openness: darker at the foot, in the heart and behind; never black: by day the shaded foot is about a quarter as bright as the sunlit crown"""
     d = m.done(); P = d['p']; lay = np.round(d['c'][:, 3] * 255); y = smooth(-.1, H * .55, P[:, 1]); a = low + (1 - low) * y
     if mass is not None:
         deep = np.zeros(len(P))
         for c, r, _ in mass.pads: deep = np.maximum(deep, np.clip(1.3 - np.linalg.norm((P - c) / (r, r, r), axis=1), 0, 1))
-        a = a * (1 - .80 * smooth(.05, .85, deep)) * (1 - back + back * smooth(-1.4, .6, P[:, 2]))
+        a = a * (1 - .27 * smooth(.05, .85, deep)) * (1 - back + back * smooth(-1.4, .6, P[:, 2]))
     a = np.where((lay >= 5) & (lay <= 7), np.maximum(a, .62), a)   # (bare wood in the shade is grey-brown, not charcoal)
-    d['a'] = np.where(lay == 4, .95, np.clip(a, .03, 1))
+    d['a'] = np.where(lay == 4, .95, np.clip(a, .46, 1))
     if mass is not None: d['f'] = d['f'][np.argsort(-np.floor(d['p'][d['f']].mean(1)[:, 2] / .9), kind='stable')]   # (the road's side is drawn first: what lies behind it is then not shaded at all)
     return d
 
@@ -78,11 +78,14 @@ def far_cards(m, rng, mass, H, cards, rows=4):
         o = V(math.sin(turn), .1, math.cos(turn)); d = unit(V(rng.normal(0, .12), 1, rng.normal(0, .1))); u = rng.random()
         sprig(m, c - d * z * .5, d, o, z, FARLEAF[kind], TINT[kind] * rng.uniform(.85, 1.08), rng.random(), lean=.55, light=unit(o + V(0, .6, 0)), sway=.2, rows=rows, flip=u < .5)
 
-def hammock(name, seed, H, W, kinds, vine=False, deadtop=False):
-    """the pads stand in three rows: a skirt on the ground, the middle, a ragged top"""
+def hammock(name, seed, H, W, kinds, vine=False, deadtop=False, openfoot=False):
+    """the pads stand in three rows: a skirt on the ground, the middle, a ragged top. openfoot: the lowest 0.8 m is bare, stems and litter show under it"""
     rng = np.random.default_rng(seed); pads = []
     top = lambda x: H * (.72 + .22 * math.sin(x * 1.7 + seed) + .10 * math.sin(x * 4.1 + seed * 2.3)) * (1 - .22 * (2 * x / W) ** 4)
-    for i in range(5): x = -W / 2 + (i + .5) * W / 5 + rng.normal(0, .18); pads.append((V(x, rng.uniform(.62, .95), rng.uniform(.0, .55)), rng.uniform(.78, .98), kinds[int(rng.integers(0, len(kinds)))]))
+    for i in range(5):
+        x = -W / 2 + (i + .5) * W / 5 + rng.normal(0, .18); y_ = rng.uniform(.62, .95); z_ = rng.uniform(.0, .55); r = rng.uniform(.78, .98)
+        if openfoot: r *= .74; y_ = .86 + r + rng.uniform(0, .25)
+        pads.append((V(x, y_, z_), r, kinds[int(rng.integers(0, len(kinds)))]))
     for i in range(4): x = -W / 2 + (i + .5) * W / 4 + rng.normal(0, .25); h = top(x); pads.append((V(x, h * rng.uniform(.42, .56), rng.uniform(-.25, .45)), rng.uniform(1.0, 1.35) * (H / 6) ** .5, kinds[int(rng.integers(0, len(kinds)))]))
     for i in range(4):
         x = -W / 2 + (i + .5) * W / 4 + rng.normal(0, .3); h = top(x); r = rng.uniform(.75, 1.15) * (H / 6) ** .5; pads.append((V(x, h - r * .8, rng.uniform(-.5, .3)), r, kinds[int(rng.integers(0, len(kinds)))]))
@@ -91,14 +94,25 @@ def hammock(name, seed, H, W, kinds, vine=False, deadtop=False):
     for i in range(int(rng.integers(9, 13))):   # (many thin crooked stems, mostly upright, grey-brown in the shade: thick pale slanting ones read as thrown lumber)
         x = -W / 2 + rng.uniform(.4, W - .4); a = V(x, -.15, rng.uniform(-.2, .9)); c = V(x + rng.normal(0, .40), top(x) * rng.uniform(.55, .80), rng.uniform(-.7, .3)); b = (a + c) / 2 + rng.normal(0, .34, 3) * V(1, .3, 1); r = rng.uniform(.020, .048) * (2.1 if i == 0 else 1)
         stems.append((bez(a, b, c, 6), r, COPPER * .85 if (i == 1 and 'gumbo' in kinds) else GREY * rng.uniform(.60, .96), 6 if i == 1 and 'gumbo' in kinds else 7))
-    cards = [(c * V(1.0, 1, 1) + V(0, 0, .25), r * 2.45, k, rng.normal(0, .55)) for c, r, k in pads[5:]] + [(V(-W * .28, .95, .5), 2.1, kinds[0], -.3), (V(W * .24, .9, .55), 2.2, kinds[-1], .25)]
+    if openfoot:   # (more stems where they are seen, some right at the front)
+        for i in range(7):
+            x = -W / 2 + (i + .5) * (W - .6) / 7 + .3 + rng.normal(0, .25); a = V(x, -.15, rng.uniform(.2, 1.0)); c = V(x + rng.normal(0, .5), rng.uniform(1.6, 2.6), rng.uniform(-.1, .6)); b = (a + c) / 2 + rng.normal(0, .28, 3) * V(1, .3, 1)
+            stems.append((bez(a, b, c, 6), rng.uniform(.022, .042), GREY * rng.uniform(.62, .98), 7))
+    # every crown at the top is carried by its own trunk from the ground, at every distance: without it a tall one hung in the air over the lower leaves
+    r2 = np.random.default_rng(seed + 700); trunks = []
+    for c, r, _ in pads[9:]:
+        a = V(c[0] + r2.normal(0, .30), -.15, r2.uniform(-.45, .25)); e = c + V(0, r * .35, -.10); b = (a + e) / 2 + r2.normal(0, .26, 3) * V(1, .3, 1); trunks.append((bez(a, b, e, 7), r2.uniform(.045, .075), GREY * r2.uniform(.62, .92)))
+    if deadtop: a = V(W * .12 + .15, -.15, -.15); e = V(W * .12, H * .62, -.1); trunks.append((bez(a, (a + e) / 2 + V(.14, 0, .05), e, 7), .125, DEAD * .95))
+    lift = .95 if openfoot else 0
+    cards = [(c * V(1.0, 1, 1) + V(0, 0, .25), r * 2.45, k, rng.normal(0, .55)) for c, r, k in pads[5:]] + [(V(-W * .28, .95 + lift, .5), 2.1, kinds[0], -.3), (V(W * .24, .9 + lift, .55), 2.2, kinds[-1], .25)]
     lv = []
     for lod in (0, 1, 2):
         rng = np.random.default_rng(seed + 100); m = Mesh(lod)
+        for k, (path, r, col) in enumerate(trunks): dry = deadtop and k == len(trunks) - 1; tube(m, path[::[1, 2, 3][lod]], r, r * (.78 if dry else .45), col, 5 if dry else 7, 7)
         if lod < 2:
             core(m, rng, mass, n=3 if lod == 0 else 2)
             for k, (path, r, col, lay) in enumerate(stems):
-                if lod and k > 4: continue
+                if lod and k > 4 and not (openfoot and k >= len(stems) - 5): continue
                 tube(m, path, r, r * .45, col, lay, 7 if r > .06 else 4)
                 if lod == 0:
                     for j in range(2): p = path[2 + j * 2]; tube(m, bez(p, p + rng.normal(0, .5, 3) + V(0, .5, 0), p + rng.normal(0, .8, 3) + V(0, 1.0, .2), 4), r * .35, r * .15, col, lay, 4)
@@ -106,15 +120,19 @@ def hammock(name, seed, H, W, kinds, vine=False, deadtop=False):
                 c, r, _ = pads[int(rng.integers(0, len(pads)))]; o = unit(rng.normal(0, 1, 3) * V(1, .6, .4) + V(0, .1, .9)); p = c + o * r * .55
                 twigs(m, rng, p, o + V(0, rng.uniform(-.7, .9), 0), r * rng.uniform(.55, .95), .010, DEAD * rng.uniform(.55, .85), 1 if lod == 0 else 0)
             leaves(m, rng, mass, 205 if lod == 0 else 80, .86 if lod == 0 else 1.30)
+            for c, r, kind in pads[9:]:   # young shoots stand out of the crown: no two tops the same round
+                for j in range(int(rng.integers(1, 5)) if lod == 0 else 1):
+                    d = unit(V(rng.normal(0, .38), 1, rng.normal(0, .3))); o = unit(V(rng.normal(0, .5), .2, 1)); z = rng.uniform(.62, 1.15) * (1 if lod == 0 else 1.35)
+                    sprig(m, c + V(rng.normal(0, r * .45), r * rng.uniform(.5, .8), rng.normal(0, r * .3)), d, o, z, LEAF[kind][int(rng.integers(0, len(LEAF[kind])))], TINT[kind] * rng.uniform(.9, 1.12), rng.random(), lean=.6, light=unit(o + V(0, .8, .2)), sway=.42, flip=rng.random() < .5, rows=2 if lod else 3)
             if vine:
                 for j in range(8 if lod == 0 else 4):   # (strands that wander and branch, small leaves of many turns: no hanging columns)
                     x = rng.uniform(-W * .44, W * .44); y = top(x) * rng.uniform(.55, .85); z = rng.uniform(.75, 1.1); tint = V(.78, .80, .70) * rng.uniform(.80, 1.12) * (YELLOW if rng.random() < .08 else 1); drift = rng.normal(0, .16)
-                    while y > rng.uniform(.3, 1.9):
+                    while y > rng.uniform(1.0 if openfoot else .3, 1.9):
                         s = rng.uniform(.24, .46) * (1 if lod == 0 else 1.6); x += drift + rng.normal(0, .10); o = unit(V(rng.normal(0, .8), .25, 1))
                         sprig(m, V(x, y, z + rng.normal(0, .14)), V(rng.normal(0, .7), -1, rng.normal(0, .2)), o, s, 'ficus_f', tint, rng.random(), droop=.3, lean=.7, light=V(0, .5, .85), sway=.5, rows=2 if lod else 3); y -= s * rng.uniform(.45, .80)
             if deadtop:
                 base = V(W * .12, H * .62, -.1)
-                for i in range(3): twigs(m, rng, base + V(i * .25 - .2, 0, 0), V(-.5 + i * .5, 1.0, .15), H * rng.uniform(.34, .46), .075, DEAD * 1.06, 2 if lod == 0 else 1)
+                for i in range(3): twigs(m, rng, base + V(i * .05 - .05, -.12, 0), V(-.5 + i * .5, 1.0, .15), H * rng.uniform(.34, .46), .075, DEAD * 1.06, 2 if lod == 0 else 1)
         else:
             core(m, rng, mass, n=2, tint=V(.70, .73, .66), rows=2)   # (crossed clumps to the ground: a closed body showed as a black block from the air and from afar)
             far_cards(m, rng, mass, H, cards[4:8], rows=2)
@@ -122,7 +140,7 @@ def hammock(name, seed, H, W, kinds, vine=False, deadtop=False):
                 a = rng.random() * 6.283; d = V(math.cos(a), .10, math.sin(a)); z = r * 2.75
                 sprig(m, c + V(0, r * .45, 0) - d * z * .5, d, V(0, 1, .2), z, FARLEAF[k], TINT[k] * rng.uniform(.80, 1.0), rng.random(), lean=.3, light=unit(V(0, 1, .3)), sway=.15, rows=2, flip=rng.random() < .5)
             if deadtop: twigs(m, rng, V(W * .12, H * .62, -.1), V(-.2, 1, .1), H * .42, .09, DEAD, 1)
-        lv.append(finish(m, Htop, mass if lod < 2 else None, .30 if lod < 2 else .42))
+        lv.append(finish(m, Htop, mass if lod < 2 else None, .82))
     save(name, lv, dict(kind='plant', wide=W))
 
 def mangrove(name, seed, H, W=5.):
@@ -144,7 +162,7 @@ def mangrove(name, seed, H, W=5.):
             core(m, rng, mass, 3 if lod == 0 else 2, V(.60, .66, .58), 0); leaves(m, rng, mass, 190 if lod == 0 else 76, .70 if lod == 0 else 1.05, stray=.07, full=True, out_bias=V(0, .25, 0))
         else:
             far_cards(m, rng, mass, H, [(c + V(0, .05, .2), r * 2.4, 'man', rng.normal(0, .5)) for c, r, _ in pads])
-        lv.append(finish(m, Htop, mass if lod < 2 else None, .45, 0.))
+        lv.append(finish(m, Htop, mass if lod < 2 else None, .66, 0.))
     save(name, lv, dict(kind='plant', wide=W))
 
 def fanquad(m, rng, at, az, el, size, look, tint):
@@ -232,7 +250,7 @@ def climb(name, seed):
     save(name, lv, dict(kind='plant', len=2))
 
 HAM = dict(a=(1, 5.2, 6.0, ('grape', 'gumbo'), {}), b=(2, 6.0, 5.5, ('gumbo', 'ficus'), {}), c=(3, 6.8, 6.5, ('oak', 'gumbo', 'grape'), dict(vine=True)),
-           d=(4, 7.4, 6.0, ('gumbo', 'oak'), {}), e=(5, 5.6, 6.8, ('ficus', 'grape'), dict(vine=True)), f=(6, 6.4, 5.6, ('oak', 'ficus'), dict(deadtop=True)))
+           d=(4, 7.4, 6.0, ('gumbo', 'oak'), {}), e=(5, 5.6, 6.8, ('ficus', 'grape'), dict(vine=True, openfoot=True)), f=(6, 6.4, 5.6, ('oak', 'ficus'), dict(deadtop=True)))
 
 if __name__ == '__main__':
     only = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; want = lambda n: not only or any(n.startswith(o) for o in only)
@@ -244,9 +262,9 @@ if __name__ == '__main__':
     if want('plant_thatch_b'): thatch('plant_thatch_b', 9, 3.5)
     for k, seed, H in (('a', 2, .55), ('b', 7, .72), ('c', 11, .9)):
         if want('plant_tall_' + k): tall('plant_tall_' + k, seed, H)
-    if want('plant_weed_a'): weed('plant_weed_a', 4, 'broad', 'hedge', V(.92, .90, .80), .22)
-    if want('plant_weed_b'): weed('plant_weed_b', 9, 'fine', 'ficus_f', V(1.0, .94, .78), .30)
-    if want('plant_weed_c'): weed('plant_weed_c', 15, 'round', 'grape_f', V(.90, .86, .76), .20)
+    if want('plant_weed_a'): weed('plant_weed_a', 4, 'broad', 'hedge', V(1.45, 1.32, 1.02), .22)
+    if want('plant_weed_b'): weed('plant_weed_b', 9, 'fine', 'ficus_f', V(1.55, 1.38, 1.0), .30)
+    if want('plant_weed_c'): weed('plant_weed_c', 15, 'round', 'grape_f', V(1.40, 1.28, 1.0), .20)
     if want('plant_dead_a'): dead('plant_dead_a', 3, 'limb')
     if want('plant_dead_b'): dead('plant_dead_b', 6, 'frond')
     if want('plant_dead_c'): dead('plant_dead_c', 12, 'drift')

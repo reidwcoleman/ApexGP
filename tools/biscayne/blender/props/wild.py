@@ -7,7 +7,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import Polygon, box as Box; from shapely.strtree import STRtree; import shapely
 from sample import World
 P_ = ROOT + '/public/biscayne/'; rng = np.random.default_rng(2207); W = World(); Z0 = 4200
-T, X, GD, FO, K = (bx.read(P_ + f)[0] for f in ('geo/things.binz', 'props/extra.binz', 'props/garden.binz', 'props/fore.binz', 'props/keys.binz'))
+T, X, GD, FO = (bx.read(P_ + f)[0] for f in ('geo/things.binz', 'props/extra.binz', 'props/garden.binz', 'props/fore.binz')); K = bx.read(os.environ.get('PROPS_OUT', P_ + 'props/') + 'keys.binz')[0]
 N, _ = bx.read(P_ + 'geo/net.binz'); B, _ = bx.read(P_ + 'geo/buildings.binz'); M = json.load(open(P_ + 'geo/map.json')); WALLS = bx.read(P_ + 'geo/walls.binz')[0]['walls']
 # --- what there is ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 st = B['start'].astype(int); bi = [b for b in range(len(B['type'])) if B['pts'][st[b]][1] > Z0]; polys = [Polygon(B['pts'][st[b]:st[b + 1]]).buffer(0) for b in bi]; houses = STRtree(polys); btype = np.array([int(B['type'][b]) for b in bi])
@@ -81,13 +81,14 @@ def crowded(o, r, row):
 def mark(o, row): cell.setdefault((int(o[0] // 8), int(o[1] // 8)), []).append((o[0], o[1], row))
 # --- the woods' edge along every road ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 HW = dict(a=3.0, b=2.75, c=3.25, d=3.0, e=3.5, f=2.5)
+TALL = dict(a=5.2, b=6.0, c=6.8, d=7.4, e=5.6, f=6.4)   # (the models' heights, wilds.py HAM)
 def noise(s, p, k):
     i = np.floor(s / p); t = s / p - i; h = lambda n: (np.sin(n * 12.9898 + k * 78.233) * 43758.5453) % 1; t = t * t * (3 - 2 * t); return h(i) * (1 - t) + h(i + 1) * t
 SHOWN = dict(c='e', d='b')   # (every sort that stands somewhere is draws of its own each frame: of the six pieces four are planted, e has the vine curtain, f the dead crown)
 fronts = []   # (place, direction out of the woods) of what was planted, for the grass and litter at their feet
 from fronts import corridors; hides = corridors(polys, btype, lp[near_][:, [0, 2]])   # (a house shows from its road)
 def piece(o, yaw, sc, kind, y0, row, seed, **kw):
-    if hides(o, HW[kind] * sc): return False
+    if hides(o, HW[kind] * sc, True): return False
     y = room(o, yaw, HW[kind] * sc, 1.45 * sc, y0, **kw)
     if y is None: return False
     put('bush_ham_' + kind, o[0], y - .10, o[1], yaw, sc, seed); mark(o, row); fronts.append((o, yaw, HW[kind] * sc, 1.45 * sc, y, row)); return True
@@ -97,7 +98,7 @@ for row in (1, 2):
     for l in lanes:
         P = lp[ls[l]:ls[l + 1]]; s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(P[:, [0, 2]], axis=0).T))]; D = ld[ls[l]:ls[l + 1]]; w = float(N['width'][l]); last = ''
         for side in (1, -1):
-            s = float(rng.uniform(0, 3))
+            s = float(rng.uniform(0, 3)); crown = s + float(rng.uniform(3, 18))   # (where the next tall one stands)
             while s < s_[-1]:
                 j = min(int(np.searchsorted(s_, s)), len(P) - 1); j0 = max(0, j - 1); t = 0 if s_[j] == s_[j0] else (s - s_[j0]) / (s_[j] - s_[j0]); p = P[j0] * (1 - t) + P[j] * t; f = D[j]; n = np.array([-f[1], f[0]]) * side
                 if p[2] < Z0 + 20: s += 4; continue
@@ -105,13 +106,19 @@ for row in (1, 2):
                 if kind == last: kind = 'abcdef'[('abcdef'.index(kind) + 1 + int(rng.integers(4))) % 6]
                 if kind == 'f' and rng.random() < .55: kind = 'd'   # (a dead crown now and then, not every sixth)
                 kind = SHOWN.get(kind, kind)
-                sc = float(rng.uniform(.82, 1.14)) if row == 1 else float(rng.uniform(1.10, 1.34))
-                off = w / 2 + 4.7 + wave * 2.4 + (0 if row == 1 else 3.1 + float(rng.uniform(-.4, .8)))
-                yaw = float(np.arctan2(-n[0], -n[1])) + float(rng.normal(0, .14)); done = False
-                for k_, sc_, da, do in ((kind, sc, 0, 0), (kind, sc * .78, 0, .9), ('abee'[int(rng.integers(4))], sc * .62, 0, .2)):
+                # 2.5 to 7 m along the road: mostly low and uneven, a tall crown every 12 to 20 m
+                if s >= crown: kind = 'bfab'[int(rng.integers(4))]; high = float(rng.uniform(6.1, 7.0))
+                else: high = float(rng.uniform(2.6, 4.5) if row == 1 else rng.uniform(3.2, 5.6)) + wave * .5
+                sc = high / TALL[kind]; off = w / 2 + 4.7 + wave * 2.4 + (0 if row == 1 else 2.3 + float(rng.uniform(-.6, 4.6)))
+                yaw = float(np.arctan2(-n[0], -n[1])) + float(rng.normal(0, .14 if row == 1 else .55)); done = False
+                if row == 2 and rng.random() < .14: s += float(rng.uniform(2, 7)); continue   # (holes and knots behind: from the air no second line)
+                for k_, sc_, da, do in ((kind, sc, 0, 0), (kind, max(.42, sc * .8), 0, .9), ('abee'[int(rng.integers(4))], max(.44, sc * .66), 0, .2)):
                     o = p[[0, 2]] + n * (off + do)
                     if crowded(o, 3.1 * sc_ if row == 1 else 3.4, row): continue
-                    if piece(o, yaw + da, sc_, k_, p[1], row, float(rng.uniform(0, .47)) + (.5 if row == 2 else 0), high=8 * sc_): done = True; last = k_; s += HW[k_] * 2 * sc_ * .80; break
+                    if piece(o, yaw + da, sc_, k_, p[1], row, float(rng.uniform(0, .47)) + (.5 if row == 2 else 0), high=8 * sc_):
+                        done = True; last = k_; s += HW[k_] * 2 * sc_ * (.82 if row == 1 else float(rng.uniform(.55, 1.6)))
+                        if high > 5.9: crown = s + float(rng.uniform(9, 17))
+                        break
                 if not done: s += 2.2
     print('row', row, sum(len(v) for v in out.values()), flush=True)
 # --- borders between the plots --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -166,6 +173,7 @@ for line in shapely.get_parts(load('soft')):
     while s < L[-1]:
         j = max(1, min(int(np.searchsorted(L, s, 'right')), len(R) - 1)); a, b = R[j - 1], R[j]; t = (s - L[j - 1]) / max(L[j] - L[j - 1], 1e-6); p = a + (b - a) * t; u = (b - a) / max(np.hypot(*(b - a)), 1e-6); n = np.array([-u[1], u[0]])
         k_ = 'abc'[int(rng.integers(3))]; sc = float(rng.uniform(.75, 1.2)); step = 5 * sc * .82
+        if hides(p, 2.5 * sc): s += step; continue   # (no mangrove before a front or the marina's boats)
         h, kd = ground(np.array([p + n * 2.0, p - n * 2.0]), 1.0); hh = np.where(np.isfinite(h), h, -9.)
         if hh[1] > hh[0]: n = -n   # (n points to the land)
         if XT.query(p)[0] < 2.5 or noise(s, 37., len(R)) < .16: s += 4; continue   # (a gap now and then: a bit of bare shore)

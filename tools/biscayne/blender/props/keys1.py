@@ -588,7 +588,13 @@ def gravel(m, seed, W=3.0, L_=4.2):
     k = (1.0, .14, 0)[m.lod]; g = (1.0, 2.1, 0)[m.lod]
     band(0, .22, int(150 * k), .016 * g, .040 * g); [band(s * (W / 2 - .12), .2, int(110 * k), .016 * g, .045 * g) for s in (-1, 1)]; [band(s * .74, .15, int(34 * k), .009 * g, .018 * g) for s in (-1, 1)]; band(0, W * .34, int(70 * k), .01 * g, .022 * g)
     if m.lod == 2: band(0, W * .3, 16, .09, .14)
-    if m.lod < 2: [(m.mat(('#7d8560', '#8d8a5e', '#6f7a4c')[i % 3], CLOTH, 0, .95), pu(m, (r.normal(0, .13) if i % 4 else math.copysign(W / 2 + r.uniform(0, .25), r.normal()), 0, r.uniform(-L_ / 2, L_ / 2)), RY(r.uniform(0, 360))), [m.grid([[(-.01, 0, 0), (.01, 0, 0)], [(math.cos(a) * .08, .07 + .04 * r.random(), math.sin(a) * .08), (math.cos(a) * .08 + .004, .07, math.sin(a) * .08)]], two=True) for a in np.arange(5 if m.lod == 0 else 3) * 1.26], m.pop()) for i in range((11, 3, 0)[m.lod])]
+    if m.lod < 2:   # dry grass between the stones: many short blades that lie out flat and end in a point (wide dark ones read as scraps of black card)
+        for i in range((11, 3, 0)[m.lod]):
+            m.mat(('#a0986a', '#8f9264', '#b0a274')[i % 3], CLOTH, 0, .95); pu(m, (r.normal(0, .13) if i % 4 else math.copysign(W / 2 + r.uniform(0, .25), r.normal()), 0, r.uniform(-L_ / 2, L_ / 2)), RY(r.uniform(0, 360)))
+            for a in np.arange(11 if m.lod == 0 else 6) * (6.283 / (11 if m.lod == 0 else 6)):
+                a += r.uniform(-.3, .3); l = r.uniform(.06, .14); h = r.uniform(.025, .06); c, q = math.cos(a), math.sin(a); w = .007 if m.lod == 0 else .012
+                m.grid([[(q * w, 0, -c * w), (-q * w, 0, c * w)], [(c * l + q * .001, h, q * l - c * .001), (c * l - q * .001, h, q * l + c * .001)]], two=True)
+            m.pop()
 @M('k_drive_a', mass=1, reach=.3)
 def _(m): gravel(m, 61)
 @M('k_drive_b', mass=1, reach=.3)

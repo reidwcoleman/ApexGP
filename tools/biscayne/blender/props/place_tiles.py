@@ -39,7 +39,11 @@ def orchard():
     A = np.array([c[0] for c in C]); U = np.array([c[1] - c[0] for c in C]); L = np.hypot(*U.T); U = U / np.maximum(L, 1e-6)[:, None]
     def blocks(p): w = p - A; t = (w * U).sum(1); return bool(((t > 6) & (t < L - .5) & (np.abs(w[:, 1] * U[:, 0] - w[:, 0] * U[:, 1]) < 1.6 + .012 * (L - t))).any())
     rows = [(k, i) for k in ('oak', 'fig', 'poinciana', 'seagrape', 'palm_coconut', 'palm_sabal') if k in T for i in np.flatnonzero((T[k][:, 2] > 4200) & (ID[k] < OWN.get(k, 0))) if not LOT.contains(Point(float(T[k][i, 0]), float(T[k][i, 2])))]
-    gone = r.random(len(rows)) < 1 / 3; kept = [q for q, g in zip(rows, gone) if not g]; P = np.array([T[k][i, [0, 2]] for k, i in kept], float); Y = np.array([T[k][i, 1] for k, i in kept], float); PT = cKDTree(P); free = np.ones(len(kept), bool); new = P.copy(); moved = 0; size = {}
+    # (fronts.py: no low crown before a shop, a canal home or the marina's boats)
+    from fronts import corridors; keys_b = [b for b in range(len(B['type'])) if B['pts'][st[b]][1] > 4300]
+    hides = corridors([Polygon(B['pts'][st[b]:st[b + 1]]).buffer(0) for b in keys_b], [int(B['type'][b]) for b in keys_b], lp[near][:, [0, 2]])
+    front = np.array([k in ('oak', 'fig', 'poinciana', 'seagrape') and hides((float(T[k][i, 0]), float(T[k][i, 2])), 4.0, trees=True) for k, i in rows])
+    gone = front | (r.random(len(rows)) < 1 / 3); kept = [q for q, g in zip(rows, gone) if not g]; P = np.array([T[k][i, [0, 2]] for k, i in kept], float); Y = np.array([T[k][i, 1] for k, i in kept], float); PT = cKDTree(P); free = np.ones(len(kept), bool); new = P.copy(); moved = 0; size = {}
     for s_ in r.permutation(len(kept)):
         if not free[s_]: continue
         n = int(r.integers(2, 6)); d, j = PT.query(P[s_], k=14, distance_upper_bound=10.); g = [int(q) for q in j if q < len(kept) and free[q]][:n]; free[g] = False
@@ -57,7 +61,7 @@ def orchard():
     scale = .6 + .65 * r.random(len(kept))
     for q, (k, i) in enumerate(kept): T[k][i, 0], T[k][i, 1], T[k][i, 2], T[k][i, 4] = new[q, 0], Y[q], new[q, 1], round(scale[q] * 128) / 128
     for k in {k for k, _ in rows}: m = np.ones(len(T[k]), bool); m[[i for (kk, i), g in zip(rows, gone) if g and kk == k]] = False; keep(k, m)
-    print(f'  Keys trees: {len(rows)} single ones, {int(gone.sum())} taken away, {moved} moved into groups')
+    print(f'  Keys trees: {len(rows)} single ones, {int(front.sum())} from before the fronts, {int(gone.sum())} taken away, {moved} moved into groups')
 T = {k: np.array(v) for k, v in T.items()}
 if 'noorchard' not in sys.argv: orchard()
 EVERY = (T['lamp_street'], ID['lamp_street'])   # (a post that would pierce a deck is not planted, but its light stays: without it the causeways and the port lay dark at night)
