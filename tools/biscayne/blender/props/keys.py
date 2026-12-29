@@ -681,6 +681,39 @@ for l in big:   # shrubs that nobody planted, between the highway and the plots
         if spot(o[0] / 60, o[1] / 60, 3) < .45: continue
         for t in range(int(rng.integers(1, 5))): q = o + rng.normal(0, 1.7, 2); k, r, sc = (('bush_seagrape', .8, rng.uniform(.6, 1.05)), ('bush_green', .8, rng.uniform(.7, 1.2)), ('bush_muhly', .5, 1.), ('palm_sabal', 1.2, rng.uniform(.38, .5)), ('bush_croton', .6, 1.))[int(rng.choice(5, p=[.42, .24, .16, .12, .06]))]; n += stand(k, *q, p[1], rng.uniform(0, 6.28), r, sc=sc, own=r + .1, clear=3.2, house=1.)
 print('green', n)
+# --- last look at what stands in what: `free` knows circles, but a car, a kayak rack and a hull are long. Here with their true outlines: nothing through a car, nothing long through another thing,
+# nothing on the pavement (13). What is wrong moves to the nearest place that is right; where there is none it goes. (No rng: all else stays where it was.)
+KD = json.load(open(P_ + 'props/kinds.json')); KD['parked'] = dict(lo=[-.95, 0, -2.45], hi=[.95, 1.5, 2.45]); LONG = ('k_kayaks', 'k_boat_trailer', 'k_boat_trailer_b', 'k_forsale'); FIX = ('k_tall', 'k_rail', 'k_plank', 'k_picket', 'k_gate', 'k_lift', 'k_shed', 'k_cpole', 'k_coral', 'k_lamp', 'k_shelter', 'k_pump', 'k_lattice', 'k_arm', 'k_line')
+def outline(k, x, z, a, sc=1., n=0):
+    (x0, _, z0), (x1, _, z1) = KD[k]['lo'], KD[k]['hi']; c, s_ = np.cos(a), np.sin(a); U = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)] if not n else [(u, w) for u in np.linspace(x0, x1, n) for w in np.linspace(z0, z1, 2 * n + 1)]
+    return np.array([(x + (u * c + w * s_) * sc, z + (w * c - u * s_) * sc) for u, w in U])
+rows = [[k, i, *map(float, v[:5])] for k, l in out.items() if (k == 'parked' or k.startswith('k_')) and k in KD and KD[k]['hi'][1] > .3 and not k.startswith(('k_drive', 'k_rock', 'k_litter')) for i, v in enumerate(l)]
+C_ = np.array([(q[2], q[4]) for q in rows]); Y_ = np.array([q[3] for q in rows]); RAD = np.array([np.hypot(max(-KD[q[0]]['lo'][0], KD[q[0]]['hi'][0]), max(-KD[q[0]]['lo'][2], KD[q[0]]['hi'][2])) * q[6] for q in rows]); PG = [Polygon(outline(q[0], q[2], q[4], q[5], q[6])) for q in rows]; alive = np.ones(len(rows), bool)
+CAR, LG = np.array([q[0] == 'parked' for q in rows]), np.array([q[0] in LONG for q in rows]); FX = np.array([q[0].startswith(FIX) for q in rows]); FLAT = np.array([KD[q[0]]['hi'][1] < .5 for q in rows])
+def through(i, pg, c, area, strict=False):
+    """what the outline pg of thing i stands in; strict: anything at all, else only what matters (a car, or something long)"""
+    n = np.where(alive & (np.hypot(*(C_ - c).T) < RAD + RAD[i]) & (np.abs(Y_ - Y_[i]) < 1.8))[0]
+    return [j for j in n if j != i and (strict or CAR[i] or CAR[j] or ((LG[i] or LG[j]) and not (FLAT[i] or FLAT[j]))) and pg.intersection(PG[j]).area > area]
+def paved(q, c): g = outline(q[0], *c, q[5], q[6], 3); return bool((W.at(g[:, 0], g[:, 1], np.full(len(g), q[3] + .3))[1] == 13).any())
+def fits(i, c):
+    q = rows[i]; pg = Polygon(outline(q[0], *c, q[5], q[6])); g = outline(q[0], *c, q[5], q[6], 3); h, k, _ = W.at(g[:, 0], g[:, 1], np.full(len(g), q[3] + .3))
+    if not np.isfinite(h).all() or not np.isin(k, (4, 5, 7, 9, 14, 6)).all() or np.ptp(h) > .35 or abs(h.mean() - q[3]) > .6 or min(road(*w)[0] for w in g[::3]) < .9: return None
+    if len(houses.query(pg, predicate='dwithin', distance=.3)) or LOT.intersects(pg) or not open_floor(*c, 2.5 if CAR[i] else 1.) or starts.query(c)[0] < 7 or min(min(taken.query(w)[0], trunks.query(w)[0]) for w in g) < .7 or through(i, pg, c, 0, True): return None
+    return pg, float(h[len(h) // 2])
+moved, gone = {}, {}
+for i in sorted(range(len(rows)), key=lambda i: (not CAR[i], RAD[i])):   # the cars first, then the small before the long
+    q = rows[i]; hits = through(i, PG[i], C_[i], .04 if CAR[i] else .12)
+    if CAR[i]: hits = [j for j in hits if CAR[j] or FX[j]]   # (all else gets out of the way of a car)
+    elif FX[i]: continue
+    elif not any(CAR[j] for j in hits): hits = [j for j in hits if FX[j] or RAD[j] >= RAD[i]]
+    if not hits and not (paved(q, C_[i]) and not (q[0].startswith('k_sign') and KD[q[0]]['hi'][1] > 6)): continue
+    s_, c_ = np.sin(q[5]), np.cos(q[5]); steps = sorted(((u, w) for w in np.arange(-7, 7.1, .5) for u in (np.arange(-3, 3.1, .5) if CAR[i] else np.arange(-5, 5.1, .5))), key=lambda t: np.hypot(t[0] * (1.4 if CAR[i] else 1), t[1]))
+    for u, w in steps:
+        c = np.array([q[2] + u * c_ + w * s_, q[4] - u * s_ + w * c_]); f_ = fits(i, c) if u or w else None
+        if f_: PG[i], y_ = f_; C_[i] = c; Y_[i] = y_; l = out[q[0]]; l[q[1]] = (c[0], y_, c[1], *l[q[1]][3:]); moved[q[0]] = moved.get(q[0], 0) + 1; break
+    else: alive[i] = False; gone[q[0]] = gone.get(q[0], 0) + 1
+for k in gone: bad = {rows[i][1] for i in np.where(~alive)[0] if rows[i][0] == k}; out[k] = [v for i, v in enumerate(out[k]) if i not in bad]
+out = {k: v for k, v in out.items() if len(v)}; print('moved', moved, '\ngone', gone)
 GRAIN = np.array([32, 128, 32, 64, 32, 32.]); o = {}
 for k, v in out.items(): v = np.array(v); v = np.round(v[np.lexsort((v[:, 2], v[:, 0] // 64))] * GRAIN) / GRAIN; v[:, 5] = np.minimum(v[:, 5], 31 / 32); o[k] = v.astype('f4')
 # nothing grows out of asphalt or a car park and no rock is laid on the asphalt: asked once more of what is about to be written
@@ -688,6 +721,6 @@ for k, v in o.items():
     if k.startswith(('bush_', 'plant_', 'palm_', 'k_drive')) and len(v):
         x, y, z, a, sc = (v[:, c].astype(float) for c in range(5)); drive = k.startswith('k_drive'); bad = np.zeros(len(v), bool)
         for lx, lz in ([(i, j) for i in (-1.75, -.9, 0, .9, 1.75) for j in (-2.25, -1.1, 0, 1.1, 2.25)] if drive else [(0, 0)]):   # a drive is 3.5 by 4.5 m with its tufts: the whole of it, not its middle
-            bad |= np.isin(W.at(x + (lx * np.cos(a) + lz * np.sin(a)) * sc, z + (lz * np.cos(a) - lx * np.sin(a)) * sc, y + .2)[1], (0, 8) if drive else (0, 6, 8))
+            bad |= np.isin(W.at(x + (lx * np.cos(a) + lz * np.sin(a)) * sc, z + (lz * np.cos(a) - lx * np.sin(a)) * sc, y + .2)[1], (0, 8) if drive else (0, 6, 8, 13))
         o[k] = v[~bad]
 o['wire'] = np.array(wires, 'f4').reshape(-1, 6); f = os.environ.get('PROPS_OUT', P_ + 'props/') + 'keys.binz'; bx.write(f, o, {}); print({k: len(v) for k, v in o.items()}, os.path.getsize(f) // 1024, 'KB')

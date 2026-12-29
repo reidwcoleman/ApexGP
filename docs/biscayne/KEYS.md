@@ -60,6 +60,7 @@ A lane's own point: `x, y, z`, yaw = the way it is driven. Two lanes of 3.5 m ea
 * **The grounded sloop** lies south-west of the house's lot, seen from the porch.
 * The street sign pictures used by the Keys are aged in `signs_keys.py` (`years()`); repaint from a clean sheet, or the ageing is applied twice.
 * **The two shops of the story** have their things set out by hand in `keys.py` (racks, ice chest, crates, chairs), and the name board of the Mercado hangs over its door.
+* **What stands in what is asked at the end** of `keys.py`, with true outlines from `kinds.json` (the circles of `free` are too coarse for a car or a kayak rack): nothing through a parked car, nothing long through another thing, nothing on the pavement. It moves what is wrong to the nearest right place without using the random row, so all else stays where it was; it prints `moved` and `gone`.
 * `onroad.py` checks `keys.binz` too (boats afloat and on racks are meant to be off the ground). Gas pumps stand on forecourt asphalt.
 * Traffic in the zones `key_largo` and `overseas` has its own mix (`cars/fleet.ts`, `pick`): pickups, vans, old saloons; next to no sports cars.
 * Cars that stand or drive there take dull work colours (`KEYS`, `KEYS_OLD` in `cars/fleet.ts`), dirtier than the city's. Pots in front of the houses hold blades of leaf (`blades()` in `keys_home.ts`), the map's round seagrape hedges are broken up (`ragged()` in `props/place.ts`).
