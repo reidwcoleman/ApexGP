@@ -22,11 +22,14 @@ def flat(x, s):
     return x if not s else x / np.maximum(nd.gaussian_filter(x, (s, s, 0) if x.ndim == 3 else s, mode='wrap'), 1e-4) * x.mean((0, 1))
 # name, how much of the hue differences stay, blur for flattening (0 = keep as it is), contrast of the colour
 LAYERS = [('Asphalt015', .8, 60, 1.), ('tarred_gravel', .8, 60, 1.), ('Concrete047A', .35, 90, .9), ('dirty_concrete', .7, 0, .9), ('Ground054', .8, 120, 1.1), ('Ground055S', .8, 120, 1.), ('damp_beach_sand', .6, 100, .8),
-          ('Grass004', 1., 100, 1.), ('withered_grass', .9, 140, 1.), ('red_brick_pavers', .9, 120, 1.), ('concrete_pavement_02', .6, 0, .8), ('brown_planks_09', .9, 0, 1.)]
+          ('Grass004', 1., 100, 1.), ('withered_grass', .9, 140, 1.), ('red_brick_pavers', .9, 120, 1.), ('concrete_pavement_02', .6, 0, .8), ('brown_planks_09', .9, 0, 1.),
+          # 12 crushed limerock on grey fines (the shoulders and yards of the Keys), 13 dry broad leaves and twigs on dark soil (under the woods)
+          ('rocks_ground_01', .35, 110, 1.), ('leaves_forest_ground', .55, 140, .9)]
 def layer(i, d, hue, s, k):
     c = lin(arr(pic(d, '_Color', 'Diffuse'))); n = arr(pic(d, 'NormalGL', 'nor_gl')) * 2 - 1; r = arr(pic(d, 'Rough', mode='L')); h = arr(pic(d, 'Displacement', mode='L')); ao = pic(d, 'AmbientOcclusion', '/AO', mode='L'); c = flat(c, s)
     m = c.mean((0, 1)); g = c / m; l = (g * [.3, .59, .11]).sum(2, keepdims=True); g = l + (g - l) * hue; g = np.clip(1 + (g - 1) * k, .03, 4.4)
     if ao: g *= (arr(ao)[..., None] * .6 + .4) / (arr(ao).mean() * .6 + .4)
+    if i in (12, 13): r = nd.gaussian_filter(r, 5, mode='wrap'); n = nd.gaussian_filter(n, (1.2, 1.2, 0), mode='wrap')   # (these two come with every start in the Keys: grain that nobody sees costs bytes)
     h = h - nd.gaussian_filter(h, 80, mode='wrap'); lo, hi = np.percentile(h, [1, 99]); h = np.clip((h - lo) / max(hi - lo, 1e-4), 0, 1); nx, nz = n[..., 0], -n[..., 1]; nx -= nx.mean(); nz -= nz.mean()
     save(('s', i, 'n'), g * MID, h, nx, nz, r, (62, 52) if i < 1 else (34, 26) if i in (7, 8) else (48, 38))
 
@@ -66,9 +69,10 @@ def spare(i):
     """a surface no look asks for any more (1 tar: repairs take the grain of the road; 10 pavers: every stone is worked out in roads.ts)"""
     Image.new('RGB', (N, N), (127, 127, 127)).save(f'{OUT}s_{i}.webp', quality=40, method=6); Image.new('L', (N, N * 4), 128).save(f'{OUT}n_{i}.webp', quality=40, method=6)
 def main():
-    os.makedirs(OUT, exist_ok=True); w = sys.argv[1:] or ['s', 'd', 'f']
+    os.makedirs(OUT, exist_ok=True); w = sys.argv[1:] or ['s', 'd', 'f']; only = [int(a) for a in w if a.isdigit()]  # (e.g. `s 12 13`: those layers alone)
     if 's' in w:
-        for i, l in enumerate(LAYERS): spare(i) if i in (1, 10) else layer(i, *l)
+        for i, l in enumerate(LAYERS):
+            if not only or i in only: spare(i) if i in (1, 10) else layer(i, *l)
     if 'f' in w: foam()
     if 'd' in w: cover(0, 0); cover(1, 1); scan(2, 'ManholeCover005', tint=.7); scan(3, 'ManholeCover011', tint=.8); grate(4); scan(10, 'ManholeCover007', (0, 0, 1024, 1024), .85); [blank(i) for i in (5, 6, 7, 8, 9, 11)]
 if __name__ == '__main__': main()

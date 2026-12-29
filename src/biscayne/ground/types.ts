@@ -5,3 +5,4 @@ export interface Piece { pos: Float32Array; idx: Uint32Array | Uint16Array; nk?:
 export interface TileOut { road?: Piece; hard?: Piece; soft?: Piece; paint?: Piece; decals?: Piece; shade?: Piece; ground: { pos: Float32Array; idx: Uint32Array; kind: Uint8Array; start: Uint32Array; list: Uint32Array }; ms: number }
 export interface MapsOut { /** half floats: metres to the road's edge (+ = on the road), metres to the middle of the nearest lane */ a: Uint16Array; /** distance hard/soft, braking, direction of the street, turning lane */ b: Uint8Array; ms: number }
 /** drawn like KIND.curb but not a kerb: parapets, columns, walls */ export const WALL = 16;
+/** the Keys: where the ground is cut through (no kerbs there): crushed rock and marl */ export const BROKEN = 15;
