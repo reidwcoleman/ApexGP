@@ -1,9 +1,10 @@
-"""Pictures of the house: scanned surfaces that repeat (layers 0..10), sheets with the skins of the furniture, one painted sheet of our own (posters, calendar, labels).
+"""Pictures of the house: scanned surfaces that repeat (layers 0..11), sheets with the skins of the furniture, one painted sheet of our own (posters, calendar, labels).
  -> assets-src/biscayne/house/build/{cells.json, alb_*.png, nr_*.png}, public/biscayne/house/{a_*.webp, n_*.webp}.  python -I pics.py   (a: colour + how high the grain lies; n: normal x, y + roughness)"""
 import os, json, sys, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from scipy import ndimage
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../..')); S = R + '/assets-src/biscayne/house/'; B = S + 'build/'; O = R + '/public/biscayne/house/'; os.makedirs(B, exist_ok=True); N = 1024
-TILES = ['rough_wood', 'blue_painted_planks', 'wood_floor_worn', 'old_linoleum_flooring_01', 'rusty_metal_sheet', 'concrete_wall_008', 'plywood', 'long_white_tiles', 'rough_linen', 'distressed_painted_planks', 'wood_table_worn']
+TILES = ['rough_wood', 'wood_peeling_paint_weathered', 'wood_floor_worn', 'old_linoleum_flooring_01', 'rusty_metal_sheet', 'concrete_wall_008', 'plywood', 'long_white_tiles', 'rough_linen', 'distressed_painted_planks', 'wood_table_worn', 'coral_ground_02']
 CELL = {512: 'television_02 sofa_03 boombox electric_stove painted_wooden_cabinet painted_wooden_cabinet_02 metal_tool_chest'.split(),
  256: 'plastic_monobloc_chair_01 stone_fire_pit cardboard_box_01 propane_tank lifebuoy life_jacket rubber_boots fishermans_hat plastic_crate_02 vintage_microwave trashbag power_box_01 metal_jerrycan old_tyre garden_hose_wall_mounted_01 painted_wooden_chair_02 painted_wooden_nightstand painted_wooden_bench wooden_table_02 pot_enamel_01 potted_plant_04 rusted_wheel_rim_01 desk_lamp_arm_01 alarm_clock_01 Ukulele_01 vintage_suitcase throw_pillows_01 wooden_bucket_01 wooden_crate_01 old_bed_frame barrel_03 wooden_ladder ocean_buoy electric_stove#1 painted_wooden_stool ceiling_fan'.split(),
  128: 'baseball_bat bleach_bottle plunger plastic_broom brass_pan_01 can_rusted wicker_basket_01 bananas plastic_bottle_gallon modified_thermos Lantern_01 binoculars machete'.split()}
@@ -16,7 +17,14 @@ for t in TILES:
     if t == 'wood_floor_worn': g = c.mean(2, keepdims=True); c = np.clip((c * .45 + g * .55) * .82, 0, 255)          # (varnish long gone)
     if t == 'concrete_wall_008': c = c * np.array([1.0, .99, .95])
     h = np.argsort(np.argsort(h.ravel())).reshape(N, N) / (N * N) * 255                                               # (evenly spread: a limit of .3 takes three tenths of the wood)
-    if t == 'blue_painted_planks': k = np.abs(c - low(c)).mean(2) - (c[..., 2] - c[..., 0]); g = c.mean(2, keepdims=True); f = np.clip((c[..., 2:] - c[..., :1]) / 26, 0, 1); c = c * (1 - f * .82) + g * np.array([.985, 1.01, 1.0]) * f * .82; h = np.argsort(np.argsort((-k).ravel())).reshape(N, N) / (N * N) * 255   # (how sound the paint is there)
+    if t == 'wood_peeling_paint_weathered':      # the siding: the flakes of a real peeling board say where paint goes first; the paint itself is neutral, the colour is the shader's
+        bare = ndimage.gaussian_filter(c[..., 0] - c[..., 2], 1.2) > 22; d = np.where(bare, -ndimage.distance_transform_edt(bare, sampling=(2.6, 1)), ndimage.distance_transform_edt(~bare, sampling=(2.6, 1))); nz = lambda s, seed: (lambda q: q / q.std())(ndimage.gaussian_filter(np.random.default_rng(seed).normal(0, 1, (N, N)), s, mode='wrap'))
+        d = d + 7 * nz((1.2, 9), 1) + 9 * nz((8, 45), 2) + 3 * nz((.8, 3), 4); h = np.argsort(np.argsort(d.ravel())).reshape(N, N) / (N * N) * 255
+        lum = c.mean(2); lum = np.where(bare, np.median(lum[~bare]), lum); pv = lum - ndimage.gaussian_filter(lum, 14, mode='wrap'); wd = np.rot90(np.asarray(im(f'{S}tex/rough_wood_c.jpg', N, 'L'), float)); gr = wd - ndimage.gaussian_filter(wd, 7, mode='wrap')
+        g = 186 * (1 + .060 * pv / pv.std() + .055 * gr / gr.std() + .020 * nz(30, 3) + .030 * nz((1, 22), 5)) - 40 * np.clip(-gr / gr.std() - 2.0, 0, 1); c = np.dstack([g, g, g]).clip(0, 255)
+    if t == 'distressed_painted_planks':           # the boards inside: their grooves and grain stay, the orange patches go (what wear there is, the corners say: at hands, frames, the chair)
+        spot = ndimage.binary_dilation(ndimage.gaussian_filter(c[..., 0] - c[..., 2], 2) > 30, iterations=5); lum = c.mean(2); lum = np.where(spot, ndimage.median_filter(np.where(spot, np.median(lum[~spot]), lum), 9), lum); lum = lum * (1 + .03 * (lambda q: q / q.std())(ndimage.gaussian_filter(np.random.default_rng(8).normal(0, 1, (N, N)), (30, 3), mode='wrap'))); c = np.clip(lum[..., None] * np.array([1.0, .985, .95]), 0, 255)
+    if t == 'coral_ground_02': g = c.mean(2, keepdims=True); c = np.clip((c * .35 + g * .65) * 1.05, 0, 255)      # (coral and shell, greyed: what the lot is made of)
     alb.append(np.dstack([c, h]).astype('u1')); nr.append(np.dstack([n[..., :2], r]).astype('u1')); mean.append([float(x) for x in ((c / 255) ** 2.2).mean((0, 1))])
 # the furniture
 cells, sheet, X, Y, H = {}, None, 0, 0, 0
@@ -66,14 +74,25 @@ x, y = cell('stain', 600, 540, 160, 160, (230, 230, 230));
 x, y = cell('rug', 0, 700, 400, 260, (150, 60, 50))
 for k, c in enumerate([(196, 164, 120), (60, 80, 96), (206, 180, 140), (150, 60, 50), (70, 88, 100), (190, 150, 100)]): d.rectangle([14 + k * 14, 714 + k * 14, 386 - k * 14, 946 - k * 14], fill=c)
 x, y = cell('flag', 400, 700, 300, 180, (250, 246, 236)); [d.rectangle([400, 700 + i * 30, 700, 715 + i * 30], fill=(190, 70, 60)) for i in range(6)]; d.rectangle([400, 700, 520, 790], fill=(60, 96, 130)); mid(460, 745, 'fish on', G(24), (250, 240, 220))
-x, y = cell('towel', 700, 600, 324, 220, (90, 180, 190)); [d.rectangle([700, 600 + i * 44, 1024, 622 + i * 44], fill=(246, 214, 120) if i % 2 else (240, 130, 100)) for i in range(5)]
+x, y = cell('towel', 700, 600, 324, 220, (128, 140, 136)); [d.rectangle([700, 600 + i * 44, 1024, 614 + i * 44], fill=(166, 154, 128) if i % 2 else (142, 112, 98)) for i in range(5)]
 x, y = cell('books', 400, 880, 624, 144, (90, 60, 40)); bx = 400
 while bx < 1016: w = int(rg.integers(16, 34)); c = rg.integers(40, 170); c = tuple(int(c * k) for k in [(1, .82, .62), (1, .45, .38), (.55, .72, .62), (.5, .62, .8), (.95, .9, .78), (.5, .42, .38)][rg.integers(6)]); d.rectangle([bx, 880, bx + w - 2, 1023], fill=c); d.rectangle([bx + 3, 900, bx + w - 5, 912], fill=(220, 200, 140)); bx += w
 for i in range(4): x, y, w, h = (int(v * N) for v in art[f'photo{i}']); q = A.crop((x + 8, y + 8, x + 120, y + 104)).filter(ImageFilter.GaussianBlur(1.6)); A.paste(Image.blend(q, Image.new('RGB', q.size, (196, 164, 128)), .34), (x + 8, y + 8))      # (old colour prints, seen through dusty glass)
 a = np.asarray(A.filter(ImageFilter.GaussianBlur(.6)), float); g = rg.normal(0, 1, (N, N)); g = np.asarray(Image.fromarray((g * 30 + 128).clip(0, 255).astype('u1')).filter(ImageFilter.GaussianBlur(9)), float); a = (a * (.90 + (g - 128)[..., None] / 90 * .5) * np.array([1, .985, .93])).clip(0, 255)      # (yellowed, handled)
 alb.append(np.dstack([a, np.full((N, N), 200)]).astype('u1')); nr.append(np.dstack([np.full((N, N), 128), np.full((N, N), 128), np.full((N, N), 190)]).astype('u1')); mean.append([1, 1, 1])
+# the words sprayed on the lane gable after the water: a mask of 1.9 x .36 m for the boards' corners (shell.py)
+sw, sh = 760, 144; M = Image.new('L', (sw, sh), 0); md = ImageDraw.Draw(M); fnt = ImageFont.truetype('/System/Library/Fonts/MarkerFelt.ttc', 92, index=1); wx = 12; rs = np.random.default_rng(11)
+for ch in '5769 STILL HERE':
+    w_ = md.textlength(ch, font=fnt); G_ = Image.new('L', (int(w_) + 30, sh), 0); dy = rs.integers(-6, 7); gd = ImageDraw.Draw(G_)
+    if ch == '9':      # (by hand, round head and straight leg: the font's 9 reads as an a on boards)
+        t = 27 + dy; gd.ellipse((13, t, 59, t + 45), outline=255, width=12); gd.line([(54, t + 20), (53, t + 52), (50, t + 73)], fill=255, width=13, joint='curve')
+    else: gd.text((15, 18 + dy), ch, font=fnt, fill=255)
+    M.paste(255, (int(wx) - 15, 0), G_.rotate(rs.uniform(-7, 5), resample=Image.BICUBIC)); wx += w_ * 1.02 if ch != ' ' else 30
+md = ImageDraw.Draw(M)
+for dx in (58, 236, 391, 590): md.line([(dx, 92), (dx + rs.integers(-2, 3), 100 + rs.integers(14, 40))], fill=190, width=4)      # (it ran)
+mk = np.asarray(M.filter(ImageFilter.GaussianBlur(2.2)), float) / 255; fade = ndimage.gaussian_filter(rs.normal(0, 1, (sh, sw)), 10); fade = fade / fade.std(); np.save(B + 'spray.npy', (mk * np.clip(.82 + .18 * fade, .35, 1)).astype('f4'))
 if __name__ == '__main__':
-    SIZE = {3: 768, 4: 768, 5: 512, 6: 512, 7: 768, 8: 512, 10: 640}      # (soft pictures need no more; the game brings all to 1024. Alpha from 96 up: a canvas forgets the colour of clear dots)
+    SIZE = {3: 768, 4: 768, 5: 512, 6: 512, 7: 768, 8: 512, 10: 640, 11: 512}      # (soft pictures need no more; the game brings all to 1024. Alpha from 96 up: a canvas forgets the colour of clear dots)
     q = int(sys.argv[1]) if len(sys.argv) > 1 else 80; tot = 0
     for i, (a, n) in enumerate(zip(alb, nr)):
         f, g = f'{O}a_{i}.webp', f'{O}n_{i}.webp'; a = a.copy(); a[..., 3] = 96 + (a[..., 3] * (159 / 255)).astype('u1') if i < len(TILES) else 255; z = SIZE.get(i, N); Image.fromarray(a, 'RGBA').resize((z, z), Image.LANCZOS).save(f, quality=q, alpha_quality=30, method=6, exact=True); Image.fromarray(n, 'RGB').resize((512, 512), Image.LANCZOS).save(g, quality=82, method=6); Image.fromarray(a[..., :3]).resize((512, 512)).save(f'{B}see_{i}.jpg'); tot += os.path.getsize(f) + os.path.getsize(g); print(i, os.path.getsize(f) >> 10, os.path.getsize(g) >> 10)

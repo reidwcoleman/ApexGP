@@ -5,7 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(HERE +
 import kit, bx
 from kit import V, unit, rot, RX, RY, RZ
 SRC = ROOT + '/assets-src/biscayne/house/'; L = json.load(open(ROOT + '/src/biscayne/house/layout.json')); PIC = json.load(open(SRC + 'build/cells.json')); MEAN = np.array(PIC['mean'])
-WOOD, SIDING, FLOOR, LINO, TIN, CONC, PLY, TILE, CLOTH, PANEL, TABLE = range(11); ART = PIC['artLayer']; SIZE = [1.15, 1.02, 2.0, 1.25, 1.5, 2.2, 1.2, 1.35, .45, 1.9, .9]
+WOOD, SIDING, FLOOR, LINO, TIN, CONC, PLY, TILE, CLOTH, PANEL, TABLE, SAND = range(12); ART = PIC['artLayer']; SIZE = [1.15, 1.6, 2.0, 1.25, 1.5, 2.2, 1.2, 1.35, .45, 1.9, .9, 1.4]
 KIND = dict(plain=0, cloth=1, screen=2, glass=3, glow=4, tv=5, paint=6, tarp=7, line=8, rust=9, curtain=10, plaid=11)
 lin = lambda c: ((np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)]) / 255 + .055) / 1.055) ** 2.4
 rng = np.random.default_rng(7)
@@ -26,15 +26,18 @@ class H(kit.Mesh):
     def board(s, a, b, w, t, up=(0, 1, 0), ch=.003, seg=1, sag=0., ends=True, along=True):
         """a sawn timber from a to b, w across, t thick along `up`; the grain runs along it, every board from another place of the scan"""
         a, b = np.asarray(a, float), np.asarray(b, float); d = b - a; l = np.linalg.norm(d); d = d / l; u = np.asarray(up, float); u = unit(u - d * (u @ d)); v = np.cross(d, u); h, k = w / 2, t / 2; c = min(ch, k * .5, h * .5); o = rng.random(2) * 3
-        ring = [(-h + c, k, 0, 1), (h - c, k, 0, 1), (h, k - c, 1, 0), (h, -k + c, 1, 0), (h - c, -k, 0, -1), (-h + c, -k, 0, -1), (-h, -k + c, -1, 0), (-h, k - c, -1, 0)]; per = np.r_[0, np.cumsum([math.hypot(ring[(i + 1) % 8][0] - ring[i][0], ring[(i + 1) % 8][1] - ring[i][1]) for i in range(8)])]; P, N, T, F = [], [], [], []
+        # a slat or a plank under 5 cm thick is four flat faces; a timber has its corners taken off
+        ring = [(-h, k, 0, 1), (h, k, 0, 1), (h, k, 1, 0), (h, -k, 1, 0), (h, -k, 0, -1), (-h, -k, 0, -1), (-h, -k, -1, 0), (-h, k, -1, 0)] if min(w, t) <= .05 else [(-h + c, k, 0, 1), (h - c, k, 0, 1), (h, k - c, 1, 0), (h, -k + c, 1, 0), (h - c, -k, 0, -1), (-h + c, -k, 0, -1), (-h, -k + c, -1, 0), (-h, k - c, -1, 0)]
+        sides = [i for i in range(8) if math.hypot(ring[(i + 1) % 8][0] - ring[i][0], ring[(i + 1) % 8][1] - ring[i][1]) > 1e-6]
+        per = np.r_[0, np.cumsum([math.hypot(ring[(i + 1) % 8][0] - ring[i][0], ring[(i + 1) % 8][1] - ring[i][1]) for i in range(8)])]; P, N, T, F = [], [], [], []
         for q in range(seg + 1):
             f = q / seg; m = a + d * l * f - V(0, 1, 0) * sag * 4 * f * (1 - f)
             for i in range(9): x, y, nx, ny = ring[i % 8]; P.append(m + v * x + u * y); N.append(v * nx + u * ny); T.append((per[i] + o[0], l * f + o[1]) if along else (l * f + o[1], per[i] + o[0]))
-            if q: F += [f_ for i in range(8) for f_ in ((q * 9 - 9 + i, q * 9 - 8 + i, q * 9 + i), (q * 9 - 8 + i, q * 9 + 1 + i, q * 9 + i))]
+            if q: F += [f_ for i in sides for f_ in ((q * 9 - 9 + i, q * 9 - 8 + i, q * 9 + i), (q * 9 - 8 + i, q * 9 + 1 + i, q * 9 + i))]
         P, F = np.array(P), np.array(F); n0 = np.cross(P[F[0][1]] - P[F[0][0]], P[F[0][2]] - P[F[0][0]]); F = F if n0 @ N[0] > 0 else F[:, ::-1]; s.raw(P, N, T, F)
         if ends:
             for q, sg in ((0, -1), (seg, 1)):
-                r = P[q * 9:q * 9 + 8]; f = np.array([(0, i, i + 1) for i in range(1, 7)]); n0 = np.cross(r[1] - r[0], r[2] - r[0]); f = f if (n0 @ d) * sg > 0 else f[:, ::-1]; s.raw(r, np.repeat([d * sg], 8, 0), [(x * .3 + o[0], y * .3) for x, y, *_ in ring], f)
+                keep_ = [0, 1, 3, 5] if min(w, t) <= .05 else list(range(8)); r = P[q * 9:q * 9 + 8][keep_]; f = np.array([(0, i, i + 1) for i in range(1, len(keep_) - 1)]); n0 = np.cross(r[1] - r[0], r[2] - r[0]); f = f if (n0 @ d) * sg > 0 else f[:, ::-1]; s.raw(r, np.repeat([d * sg], len(keep_), 0), [(ring[i_][0] * .3 + o[0], ring[i_][1] * .3) for i_ in keep_], f)
         return s
     def rect(s, o, u, v, nu=1, nv=1, uv0=(0, 0), swap=False, f=None):
         """a flat piece from corner o along u and v, looking along u x v; f(P) may bend it"""
@@ -52,7 +55,7 @@ class H(kit.Mesh):
         return s
     def model(s, name, at, yaw=0., k=1., tris=None, tint=(1, 1, 1), R=None, only=None, skip=(), rough=1., wear=0.):
         """something from Poly Haven, brought down to `tris`; its skin lies in one of our sheets"""
-        d = load(name, tris, only, skip); A = RY(math.degrees(yaw)) if R is None else R; k = np.broadcast_to(np.asarray(k, float), (3,)); s.push(at, None); P = d['p'] * k @ A.T; N = unit(d['n'] / k) @ A.T
+        d = load(name, int(tris * .72) if s.room and tris else tris, only, skip); A = RY(math.degrees(yaw)) if R is None else R; k = np.broadcast_to(np.asarray(k, float), (3,)); s.push(at, None); P = d['p'] * k @ A.T; N = unit(d['n'] / k) @ A.T
         for q, f in d['f'].items():
             c = PIC['cells'].get(name + ('' if q == 0 else f'#{q}'))
             if c is None: s.m(10, '#202428', .4)
@@ -113,12 +116,12 @@ def quant(parts, file, meta):
     """all parts in one file; numbers in steps, differences (see bx.py)"""
     a = {}; info = {}; v = f = 0; A = {k: [] for k in ('p', 'n', 't', 'c', 'm', 'l', 'k')}; I = []
     for name, d in parts.items():
-        F = d['f']; cl = []; size = {'stuff': 1.3, 'room': 2.1, 'ext': 2.6, 'junk': 1.6, 'roof': 3, 'dock': 5, 'porch0': 2.6, 'porch1': 2.6, 'yard': 3}.get(name)
+        F = d['f']; cl = []; size = {'stuff': 1.3, 'room': 2.1, 'ext': 2.6, 'junk': 1.6, 'litter': 4, 'shore': 3, 'roof': 3, 'dock': 5, 'porch0': 2.6, 'porch1': 2.6, 'yard': 3}.get(name)
         if size:          # squares of the floor, two storeys: only those in view are drawn (gfx/parts.ts)
             P = d['p'][F]; c = P.mean(1); k = np.floor(c[:, 0] / size) * 10000 + np.floor(c[:, 2] / size) * 10 + (c[:, 1] > L['floor'] + 1.3); o = np.argsort(k, kind='stable'); F, k, P = F[o], k[o], P[o]; st = np.flatnonzero(np.r_[True, k[1:] != k[:-1]]); en = np.r_[st[1:], len(k)]
             for a_, b_ in zip(st, en): q = P[a_:b_].reshape(-1, 3); cl.append([int(a_) * 3, int(b_ - a_) * 3, *np.floor(q.min(0) * 100).astype(int).tolist(), *np.ceil(q.max(0) * 100).astype(int).tolist()])
         u, first, inv = np.unique(F.ravel(), return_index=True, return_inverse=True); order = np.argsort(first); rank = np.empty(len(u), int); rank[order] = np.arange(len(u)); w = u[order]; F = rank[inv.ravel()].reshape(-1, 3)
-        A['p'].append(np.round(d['p'][w] * 2000).astype('i4')); A['n'].append(np.round(unit(d['n'][w]) * 126).astype('i1')); lay = d['c'][w, 3].round(); T = d['t'][w].copy(); A['t'].append(np.round(T * 1024 * np.where(lay[:, None] >= len(SIZE), 4, .5)).astype('i4')); A['c'].append(np.c_[np.round(np.sqrt(np.clip(d['c'][w, :3] / 4, 0, 1)) * 255), lay].astype('u1')); P = d['par'][w]; A['m'].append(np.c_[np.round(P[:, 0].clip(0, 2) * 127), np.round(P[:, 1:3].clip(0, 1) * 255), P[:, 3].round()].astype('u1'))
+        A['p'].append(np.round(d['p'][w] * 1000).astype('i4')); A['n'].append(np.round(unit(d['n'][w]) * 63).astype('i1')); lay = d['c'][w, 3].round(); T = d['t'][w].copy(); A['t'].append(np.round(T * 1024 * np.where(lay[:, None] >= len(SIZE), 4, .5)).astype('i4')); A['c'].append(np.c_[np.round(np.sqrt(np.clip(d['c'][w, :3] / 4, 0, 1)) * 255), lay].astype('u1')); P = d['par'][w]; A['m'].append(np.c_[np.round(P[:, 0].clip(0, 2) * 127), np.round(P[:, 1:3].clip(0, 1) * 255), P[:, 3].round()].astype('u1'))
         l = d.get('light', np.ones((len(d['p']), 8)))[w]; q = np.round(np.sqrt(np.clip(l, 0, 1)) * 255).astype('u1'); A['l'].append(q[:, :4]); A['k'].append(q[:, 4:]); I.append(F.ravel().astype('u4') + v); info[name] = {'v': v, 'nv': len(w), 'i': f, 'ni': F.size, 'at': d.get('at', [0, 0, 0]), 'room': bool(d.get('room')), **({'cl': cl} if cl else {})}; v += len(w); f += F.size
     arr = {k: np.concatenate(x) for k, x in A.items()}; arr['p'] = arr['p'].astype('i4'); arr['i'] = np.concatenate(I)[:, None]
     small = {**{k: 'delta' for k in A}, 'i': 'mesh'}; bx.write(file, arr, {**meta, 'parts': info}, small=small); return v, f // 3, os.path.getsize(file) >> 10

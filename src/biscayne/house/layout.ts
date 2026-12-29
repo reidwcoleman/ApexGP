@@ -20,4 +20,10 @@ export function walls(): number[][] {
 /** round things: stilts, dock posts */
 export function posts(dock: number[][]): number[][] { const o: number[][] = []; for (const x of L.stilts.x) for (const z of L.stilts.z) o.push([x, z, L.stilts.half * 1.1, -.3, FL - .3]); for (const z of [-6.55, -5.45]) o.push([4.35, z, .09, -.3, FL - .3]); for (const p of dock) o.push([p[0], p[2], .11, p[1] - 3, p[1]]); return o; }
 /** what stands under the house and on the lot: x0,z0,x1,z1,height, own metres */
-export const CLUTTER: [number, number, number, number, number, boolean?][] = [[-2.7, -1.0, -2.0, .3, .9], [-2.8, .8, -1.85, 1.8, .9], [1.55, 3.5, 2.95, 4.05, 1.2], [-2.8, 3.25, -2.1, 3.95, .95], [-.9, -5.55, .2, -4.45, .7], [3.32, 2.68, 3.78, 3.12, 1.2], [1.05, 1.6, 1.65, 2.3, 1.4], [-6.65, -.95, -4.85, 3.75, 1.1, true], [4.95, 2.9, 5.6, 4.25, .85, true], [1.85, -9.3, 2.85, -8.75, .6, true]];
+export const CLUTTER: [number, number, number, number, number, boolean?][] = [
+  /* under the house: the store room, what leans on it, traps, barrel, the tool bench, what stands along the lane face (and its crossed braces), tyres, the gas, the table */
+  [-3.14, -4.06, -.27, -1.47, 2.1], [-.27, -3.75, -.02, -3.15, 1.9], [-2.82, 1.75, -2.0, 2.68, .95], [-2.8, 3.25, -2.1, 3.95, .95], [1.9, 3.35, 2.98, 3.95, 1.2], [-1.0, 3.6, 1.2, 4.0, 1.0], [-3.0, 4.08, -.05, 4.22, 2.0], [2.35, 2.3, 2.85, 2.8, .7], [3.2, 3.6, 3.66, 4.04, 1.2], [-.9, -5.55, .2, -4.45, .7],
+  /* what stays in the yard: rain barrel, washing post, pole, the fire, the fence and its hanging gate */
+  [3.72, 4.45, 4.36, 5.08, .95], [-7.45, -8.72, -7.2, -8.5, 2.2], [-6.56, 14.85, -6.25, 15.15, 3], [-.2, -11.4, .8, -10.4, .4], [-8.52, 13.55, 5.5, 13.65, 1.3], [9.45, 13.55, 11.4, 13.65, 1.3], [-8.52, -7.4, -8.4, 13.6, 1.3], [9.2, 13.05, 9.34, 13.55, 1.1], [8.97, 12.5, 9.11, 13.0, 1.1], [8.66, 11.75, 8.86, 12.4, 1.1],
+  /* what a tidy man would clear away */
+  [-6.75, -1.3, -4.75, 4.75, 1.1, true], [-7.78, 5.65, -6.0, 6.95, 1.0, true], [-6.9, 8.0, -5.75, 9.2, .3, true], [-4.98, 11.42, -4.42, 11.98, .85, true], [-3.98, 9.65, -3.15, 10.35, .55, true], [-1.2, 4.3, .12, 4.72, 1.0, true], [4.45, 6.3, 5.12, 7.2, .4, true], [-4.65, 4.25, -3.95, 4.95, .9, true], [-4.95, -1.85, -4.0, -.6, .6, true], [-1.85, -11.3, -1.25, -10.7, .85, true]];

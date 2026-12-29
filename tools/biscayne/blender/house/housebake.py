@@ -6,18 +6,25 @@ FL = L['floor']; SUN = [(8, (1, .30, .10)), (11, (.35, 1, .55)), (14, (-.50, 1, 
 yaw = L['yaw']; loc = lambda d: V(d[0] * math.cos(yaw) - d[2] * math.sin(yaw), d[1], d[0] * math.sin(yaw) + d[2] * math.cos(yaw))      # world -> the house's axes
 bl = lambda p: (p[0], -p[2], p[1])
 LAMPS = {8: ((1.95, FL + 2.0, 1.86), .03), 5: ((.42, FL + 2.30, 1.20), .035), 6: ((-1.35, FL + 1.10, 3.85), .03), 7: ((-2.28, FL + .82, -3.68), .16)}
+def nudge(d):
+    """light is counted a little way in from every corner: a corner where one timber is let into another lies inside it, and would be black"""
+    P, F = d['p'], d['f']; c = P[F].mean(1); a = np.zeros_like(P); n = np.zeros(len(P))
+    for i in range(3): np.add.at(a, F[:, i], c); np.add.at(n, F[:, i], 1)
+    to = np.where(n[:, None] > 0, a / np.maximum(n, 1)[:, None], P) - P; l = np.linalg.norm(to, axis=1); return P + to * (np.minimum(.05, .3 * l) / np.maximum(l, 1e-9))[:, None]
 def run(parts, sp):
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; c = sc.cycles; c.samples = max(sp, 1); c.use_denoising = False; c.max_bounces = 8; c.diffuse_bounces = 7; c.transparent_max_bounces = 12; c.sample_clamp_indirect = 4
     try: P = bpy.context.preferences.addons['cycles'].preferences; P.compute_device_type = 'METAL'; P.get_devices(); [setattr(d, 'use', d.type == 'METAL') for d in P.devices]; c.device = 'GPU'
     except Exception as e: print('no metal', e)
     mt = bpy.data.materials.new('w'); mt.use_nodes = True; n = mt.node_tree; b = n.nodes['Principled BSDF']; a = n.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'alb'; n.links.new(a.outputs[0], b.inputs['Base Color']); b.inputs['Roughness'].default_value = 1; b.inputs['Specular IOR Level'].default_value = 0; mt.use_backface_culling = False
-    ob = {}; leave = {'far', 'porch1', 'glass', 'door_glass', 'door_mesh'}
+    ob = {}; leave = {'far', 'porch1', 'glass', 'door_glass', 'door_mesh', 'fence', 'decal'}
     for k, d in parts.items():
         d['light'] = np.ones((len(d['p']), 8)) * [[.7] + [0] * 7]
+        if k == 'decal':          # (flat marks lie on one another: baked they would shade each other black. Open sky, less under the house)
+            P = d['p']; u = (np.abs(P[:, 0] - .1) < 3.4) & (P[:, 2] > -6.4) & (P[:, 2] < 4.3); d['light'][:, 0] = np.where(u, .42, .95)
         if k in leave: continue
-        e = dict(d); e['p'] = d['p'] + np.array(d['at']); o = to_blender(k, e); o.data.materials.append(mt); ob[k] = o
+        e = dict(d); e['p'] = nudge(d) + np.array(d['at']); o = to_blender(k, e); o.data.materials.append(mt); ob[k] = o
     if not sp: return
-    gm = bpy.data.materials.new('g'); gm.use_nodes = True; gm.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.32, .30, .25, 1); gm.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = 0; bpy.ops.mesh.primitive_plane_add(size=300, location=(0, 0, -.02)); gr = bpy.context.object; gr.data.materials.append(gm)
+    gm = bpy.data.materials.new('g'); gm.use_nodes = True; gm.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.46, .42, .34, 1); gm.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = 0; bpy.ops.mesh.primitive_plane_add(size=300, location=(0, 0, -.02)); gr = bpy.context.object; gr.data.materials.append(gm)
     w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = (1, 1, 1, 1)
     def bake(names, i, scale, passes, div=False, add=False):
         bpy.ops.object.select_all(action='DESELECT'); 
@@ -25,7 +32,7 @@ def run(parts, sp):
         t = time.time(); bpy.ops.object.bake(type='DIFFUSE', pass_filter=passes, target='VERTEX_COLORS')
         for k in names:
             a = ob[k].data.color_attributes['bake']; v = np.empty(len(a.data) * 4); a.data.foreach_get('color', v); v = v.reshape(-1, 4)[:, :3].mean(1) * scale
-            if div: ny = parts[k]['n'][:, 1]; v = v / ((1 + ny) / 2 + .31 * (1 - ny) / 2)
+            if div: ny = parts[k]['n'][:, 1]; v = v / ((1 + ny) / 2 + .44 * (1 - ny) / 2); v = np.clip(v, 0, None) ** .84      # (an eye under a porch at noon sees more than the sum says)
             parts[k]['light'][:, i] = v if not add else parts[k]['light'][:, i] + v
         print(i, names[:3], '%.1f s' % (time.time() - t), 'mean %.3f most %.3f' % (np.mean(np.concatenate([parts[k]['light'][:, i] for k in names])), np.percentile(np.concatenate([parts[k]['light'][:, i] for k in names]), 99)), flush=True)
     import time; rooms = [k for k in ob if parts[k]['room']]; outs = [k for k in ob if not parts[k]['room']]
