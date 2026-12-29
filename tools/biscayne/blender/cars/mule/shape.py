@@ -118,9 +118,9 @@ def turned(part, poly, prof, fr, m, first=False, last=True, ang=40, door=0, uv=N
     if first: F.append(tuple(range(n))[::-1])
     if last: F.append(tuple((len(L) - 1) * n + j for j in range(n)))
     put(part, V, F, m, ang, 0, door=door, uv=uv, out=False)
-def words(part, s, h, deep, fr, m, bev=.0006, font=None, door=0, gap=1.):
+def words(part, s, h, deep, fr, m, bev=.0006, font=None, door=0, gap=1., bold=0.):
     """raised letters on a board"""
-    c = bpy.data.curves.new('t', 'FONT'); c.body = s; c.size = h * 1.37; c.extrude = deep / 2; c.bevel_depth = bev; c.bevel_resolution = 1; c.align_x = 'CENTER'; c.align_y = 'CENTER'; c.space_character = gap; c.resolution_u = 5
+    c = bpy.data.curves.new('t', 'FONT'); c.body = s; c.size = h * 1.37; c.offset = bold; c.extrude = deep / 2; c.bevel_depth = bev; c.bevel_resolution = 1; c.align_x = 'CENTER'; c.align_y = 'CENTER'; c.space_character = gap; c.resolution_u = 5
     if font: c.font = bpy.data.fonts.load(font)
     o = bpy.data.objects.new('t', c); bpy.context.scene.collection.objects.link(o); me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); O, a, b, n = fr(A([[0., 0]]))[0], fr(A([[1., 0]]))[0], fr(A([[0., 1]]))[0], fr(A([[0., 0]]), 1.)[0]; R = np.stack([a - O, b - O, n - O], 1); grab(part, me, m, door, None, (R.astype(np.float32), (O + (n - O) * deep / 2).astype(np.float32))); bpy.data.objects.remove(o)
 def save(path):

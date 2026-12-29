@@ -27,8 +27,8 @@ function middle(p: Paint) {
   g.save(); g.scale(1, 1.0); const ink = '#efe3c2'; for (const [i, s] of ['55', '65', '80', '100', '130', '160'].entries()) say(g, s, x0 + 50 + i * (X - 100) / 5, y0 + Y * .52, 62, ink, 'center', 600); g.strokeStyle = ink; g.lineWidth = 4; for (let i = 0; i <= 50; i++) { const x = x0 + 50 + i * (X - 100) / 50; g.beginPath(); g.moveTo(x, y0 + Y * .95); g.lineTo(x, y0 + Y * (i % 10 ? .80 : .66)); g.stroke(); } let q = 0; for (const c of info.song) q = (q * 31 + c.charCodeAt(0)) % 997; g.fillStyle = '#ff5a2a'; g.fillRect(x0 + 50 + (X - 100) * (.12 + .76 * q / 997), y0, 7, Y); g.restore();
 }
 export const MULE: Cabin = {
-  path: 'cars/cabin_mule.binz', fit: { at: [0, .40, 0], wide: 1, mirror: [0, 1.605, .435], hung: [0, 1.605, .435], seat: [0, 0, .0], roof: 0, trim: 0x2a241f, second: 0x6d4b30, stitch: 0x9e875f, hue: '#ffbf73' },
-  /** (its own doors and posts shut it: the dark lining is only a hair under the bench) */ sill: [[.001, .5, .30], [0, .5, .30]], cluster, middle, room: { k: [.84, .854, 1], o: [0, .173, -.12] },
+  path: 'cars/cabin_mule.binz', fit: { at: [0, .55, 0], wide: 1, mirror: [0, 1.575, .27], hung: [0, 1.575, .27], seat: [0, 0, .0], roof: 0, trim: 0x565e64, second: 0x646c72, stitch: 0x87909a, hue: '#ffbf73' },
+  /** (its own doors and posts shut it: the dark lining is only a hair under the bench) */ sill: [[.001, .5, .30], [0, .5, .30]], cluster, middle, room: { k: [.80, .43, 1.34], o: [0, .5255, -.27] },
   extra({ near, mesh, meta, inside, ctx }) {
     const v = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]), AT = v(MULE.fit.at), D = DOORS.mule, hinge = v(D.hinge).sub(AT), pivot = (at: THREE.Vector3, ...m: THREE.Object3D[]) => { const g = new THREE.Group(); g.position.copy(at); for (const x of m) { x.position.sub(at); g.add(x); } near.add(g); return g; };
     const left = pivot(hinge, mesh('doorL'), mesh('crankL')), right = pivot(hinge.clone().multiply(v([-1, 1, 1])), mesh('doorR'), mesh('crankR')), axis = v(D.axis).normalize(), axisR = axis.clone().multiply(v([1, -1, -1]));
@@ -36,8 +36,8 @@ export const MULE: Cabin = {
     const pins = (meta.dials as { at: number[]; n: number[]; up: number[] }[]).map((d, i) => { const g = new THREE.Group(), h = new THREE.Group(), x = mesh(i ? 'small' : 'needle', 2); x.receiveShadow = false; g.position.copy(v(d.at)); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(v(d.up).cross(v(d.n)), v(d.up), v(d.n))); h.add(x); g.add(h); near.add(g); return h; }), val = [0, .62, 0, 0, .5];
     // the lever goes toward the driver and down for forward, away and up for reverse; the stalk stays where the hand put it
     const col = v(meta.column), ax = v(meta.axis), lever = pivot(col, mesh('lever')), stalk = pivot(col, mesh('stalk')), q = new THREE.Quaternion(), toMe = new THREE.Vector3(1, 0, 0).cross(ax).normalize(); let sel = 0, ind = 0;
-    // a lure on a string under the mirror: a pendulum of 14 cm, pushed about by everything the truck does
-    const lure = new THREE.Group(); lure.add(mesh('charm', 2)); lure.position.set(.02, 1.572 - AT.y, .425); near.add(lure); const s = { x: 0, z: 0, vx: 0, vz: 0, was: 0, warm: .15 };
+    // a cork net float on a line under the mirror: a pendulum of 14 cm, pushed about by everything the truck does
+    const lure = new THREE.Group(); lure.add(mesh('charm', 2)); lure.position.set(.02, 1.543 - AT.y, .268); near.add(lure); const s = { x: 0, z: 0, vx: 0, vz: 0, was: 0, warm: .15 };
     return (dt, st: CarState) => {
       left.quaternion.setFromAxisAngle(axis, D.open * Math.max(0, Math.min(1, st.doors[0] || 0))); right.quaternion.setFromAxisAngle(axisR, D.open * Math.max(0, Math.min(1, st.doors[1] || 0))); left.position.copy(hinge);
       const t = performance.now() / 1000, sim = ctx.sys.player?.sim, run = st.rpm > 250 ? 1 : 0, mph = Math.abs(st.speed) * 2.23694, shiver = mph > 4 ? Math.sin(t * 17) * .006 + Math.sin(t * 29.3) * .004 : 0, e = (i: number, to: number, r: number) => (val[i] += (to - val[i]) * (1 - Math.exp(-dt * r))), ay = sim?.ay ?? 0, axl = sim?.ax ?? 0; s.warm = Math.min(1, Math.max(.05, s.warm + dt * (run ? .006 : -.002)));

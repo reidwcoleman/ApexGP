@@ -20,7 +20,7 @@ export class GaragePage implements Page {
     sheet('garage', CSS); this.root = screen('g-gar', into); const w = el('div', 'g-in', '', this.root); w.style.cssText = 'position:absolute;inset:0'; const P = el('div', 'p-panel', '', w); el('div', 's-title g-h', 'Garage', w); this.box = el('div', 'r-in', '', P); this.tabs = new Tabs(w, IDS.map((k) => SPECS[k].name), (i) => { p.setCar(IDS[i], undefined, owns(IDS[i])); this.show(); }); this.prompts = new Prompts(w, (k) => this.nav(k));
   }
   /** the car that is asked for: it may still be on its way */ private want(): HeroId { return this.p.wish || this.p.id; }
-  private now() { const id = this.want(); return saved.paint[id] ?? ({ fulgor: 'arancio', marea: 'blu', brisa: 'celeste', mule: 'laguna' } as any)[id]; }
+  private now() { const id = this.want(); return saved.paint[id] ?? ({ fulgor: 'arancio', marea: 'blu', brisa: 'celeste', mule: 'harbour' } as any)[id]; }
   begin() { const g = this.p.showcase as HeroId | undefined; if (g) { /* (the phone sent him here for this one) */ this.p.showcase = undefined; this.p.setCar(g, undefined, owns(g)); } this.tabs.set(Math.max(0, IDS.indexOf(this.want()))); this.show(); }
   /** the car can also be changed from elsewhere */ update() { if (this.want() !== IDS[this.tabs.at]) this.begin(); }
   private show() {

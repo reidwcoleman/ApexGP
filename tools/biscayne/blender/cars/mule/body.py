@@ -1,282 +1,532 @@
-"""The old pickup ("Mule", maker Drayton, both invented): sheet metal, chassis, wheels and what lies in the bed, built from nothing. No real maker's face, badge or lettering.
+"""The old pickup ("Mule", maker Drayton, both invented): sheet metal, chassis, wheels and what lies in the bed, built from nothing. A full-size regular cab with the eight-foot bed, as they were made about 1989.
+No real maker's face, badge or lettering.
     heavy.sh blender blender -b --factory-startup --python-exit-code 3 --python body.py      -> assets-src/biscayne/cars/mule_body.npz, then pack.py
-Measures: tyres .365 m, axles 3.10 m apart, 5.27 m long, 1.96 m wide, 1.80 m high: a half-ton long bed of about 1970."""
+Measures: 5.40 m long, 2.00 m wide without mirrors, roof 1.79 m, axles 3.36 m apart at z = +-1.68, tyres 235/75R15 (.365 m).
+Every side panel is cut from ONE surface, flank(side, z, y): that is why a reflection runs straight from lamp to lamp."""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import shape as s_; from shape import *
 bpy.ops.wm.read_factory_settings(use_empty=True); ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), *['..'] * 5))
-ZF, ZR, R, YW, RA = 1.55, -1.55, .365, .385, .452 # axles, tyre, middle and radius of the wheel arches
-# materials. painted sheet: (rust, bare, own tone) on top of the patina picture. steel with paint on it ('texpaint'): colour + how rusty. chrome, satin: a = how pitted
-PA, CR = ('paint', (0, 0, 0, 1)), ('paint2', (0, 0, 0, 1)); pa = lambda r=0., b=0., t=0.: ('paint', (r, b, t, 1)); cr2 = lambda r=0., b=0., t=0.: ('paint2', (r, b, t, 1))
-chrome = lambda w=.35: ('chrome', (0, 0, 0, w)); steel = lambda c, w=.5: ('texpaint', (*c, w)); gen = lambda r, g, b, ro=.6: ('gen', (r, g, b, ro)); genm = lambda r, g, b, ro=.4: ('genm', (r, g, b, ro))
-RUB, UND, BLK, FRAME = ('rubber', (0, 0, 0, 1)), ('under', (0, 0, 0, 1)), gen(.05, .05, .05, .85), steel((.13, .12, .115), .62)
-IVORY = (.80, .765, .66)
+ZF, ZR, R, TW = 1.68, -1.68, .365, .235
+NOSE, TAIL = 2.455, -2.735 # the face of the nose, the face of the tail
+HX = .876 # half the hood
+# materials. painted sheet: (rust, bare, own tone) on top of the patina picture. 'paint2' is the wing from the junk yard. steel with paint on it ('texpaint'): colour + how rusty. chrome, satin: a = how pitted
+pa = lambda r=0., b=0., t=0.: ('paint', (r, b, t, 1)); PA = pa(); CR = ('paint2', (0, 0, 0, 1))
+chrome = lambda w=.45: ('chrome', (0, 0, 0, w)); satin = lambda w=.6: ('satin', (0, 0, 0, w)); steel = lambda c, w=.5: ('texpaint', (*c, w)); gen = lambda r, g, b, ro=.6: ('gen', (r, g, b, ro)); genm = lambda r, g, b, ro=.4: ('genm', (r, g, b, ro))
+RUB, UND, BLK = ('rubber', (0, 0, 0, 1)), ('under', (0, 0, 0, 1)), gen(.032, .032, .033, .55); FRAME = steel((.085, .078, .070), .66); RUSTY = steel((.20, .14, .10), 1.)
+GL, PLA = ('glass', (0, 0, 0, 1)), ('plastic', (0, 0, 0, 1))
+V3 = lambda *a: np.stack(np.broadcast_arrays(*[np.asarray(x, float) for x in a]), -1)
+mark = lambda part='body': len(PARTS.get(part, []))
+def gsheet(part, m, fn, nu, nv, out, **k): sheet(part, m, lambda u, v: fn(*np.meshgrid(u, v, indexing='ij')), nu, nv, out, **k) # (fn gets the whole net)
 def warp(part, k0, f): # what was put into `part` since k0 goes somewhere else
     L = PARTS[part]
-    for i in range(k0, len(L)): P, N, *r = L[i]; Q = f(P.reshape(-1, 3).astype(float)).reshape(P.shape); a = np.cross(Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0]); b = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); M = unit(a) - unit(b); L[i] = (Q.astype(np.float32), unit(N + M[:, None]).astype(np.float32), *r)
-V3 = lambda *a: np.stack(np.broadcast_arrays(*[np.asarray(x, float) for x in a]), 1)
-mark = lambda part='body': len(PARTS.setdefault(part, []))
-
-# ================================================================ the section of the body, from the sill up and over the shoulder: s = metres along it
-_lo = cr(A([(.898, .425), (.925, .50), (.943, .58), (.954, .655), (.957, .702)]), lin(0, 1, 60)); _up = cr(A([(.9695, .7165), (.9745, .765), (.9795, .86), (.9785, .955), (.971, 1.035), (.953, 1.102), (.922, 1.149), (.880, 1.178), (.800, 1.194), (.660, 1.203)]), lin(0, 1, 140)); _p = even(np.concatenate([_lo, _up]), .0015)
-for _ in range(9): _p = np.concatenate([_p[:1], (_p[:-2] + 2 * _p[1:-1] + _p[2:]) / 4, _p[-1:]])
-_s = cum(_p); _n = np.gradient(_p, axis=0); _n = unit(np.stack([_n[:, 1], -_n[:, 0]], 1)); SX, SY, NXs, NYs = (lambda s, c=c: np.interp(s, _s, c) for c in (_p[:, 0], _p[:, 1], _n[:, 0], _n[:, 1]))
-at_y = lambda y: np.interp(y, _p[:, 1], _s); at_x = lambda x: float(np.interp(-x, -_p[len(_p) // 2:, 0], _s[len(_p) // 2:])); top_y = lambda x: np.interp(-np.abs(x), -_p[len(_p) // 2:, 0], _p[len(_p) // 2:, 1])
-fall = lambda z, y: .040 * smooth(.95, 2.36, z) ** 1.3 * smooth(.90, 1.17, y) # the nose drops a little
-NOSE, TAIL = 2.318, -2.664; round_ = lambda t: 1 - np.sqrt(1 - np.clip(t, 0, 1) ** 2 * .999)
-DENTS = {1: [(-2.38, .83, .20, .13, .024), (-.98, .93, .26, .12, .012), (1.02, .60, .12, .10, .010), (.30, .90, .20, .20, .008), (-2.05, 1.12, .12, .05, .010)], -1: [(-2.12, .80, .26, .15, .034), (-1.02, .62, .20, .11, .016), (1.98, .70, .20, .15, .026), (.15, .585, .42, .05, .013), (-.10, .95, .16, .14, .009), (-2.45, 1.10, .15, .07, .014)]}
-def dent(z, y, L):
-    o = np.zeros_like(z)
-    for a, b, ra, rb, d in L: u, v = (z - a) / ra, (y - b) / rb; h = np.arctan2(v, u); q = np.sqrt(u * u + v * v + .3 * u * v) * (1 + .17 * np.sin(2 * h + a * 9) + .11 * np.sin(3 * h + b * 17) + .05 * np.sin(5 * h + a * 31)); w = np.clip(1 - q * q, 0, 1); o -= d * (w ** 1.6 * .7 + .3 * np.clip(1 - q * 1.5, 0, 1)); o += .07 * d * np.exp(-((q - 1.10) / .20) ** 2)
-    return o
-def side(sg, sink=0.):
-    def S(q):
-        z, s = q[:, 0], q[:, 1]; x, y, nx, ny = SX(s), SY(s), NXs(s), NYs(s); o = -.0045 * np.exp(-((y - 1.046) / .0055) ** 2) + dent(z, y, DENTS[sg]) - sink
-        for zw in (ZF, ZR): r = np.hypot(z - zw, y - YW); o += (.0135 * smooth(.532, .502, r) - .0065 * smooth(.476, .452, r)) * smooth(1.10, .98, y)
-        o -= .078 * round_((z - NOSE + .088) / .088) + .030 * round_((TAIL + .050 - z) / .050) + .035 * round_((-.50 - z) / .048) * (z > -.58)
-        x = x - (.046 * smooth(1.55, 2.36, z) ** 1.4 + .014 * smooth(-1.9, -2.66, z)) * smooth(.69, .90, x); return np.stack([sg * (x + nx * o), y + ny * o - fall(z, y), z], 1)
-    return S
-arc = lambda zw, a0, a1, n=46: [(zw + RA * math.cos(a), YW + RA * math.sin(a)) for a in lin(a0, a1, n)]; ang = lambda y: math.asin((y - YW) / RA)
-zs = lambda P: A([(z, y if y < 0 else at_y(y)) for z, y in P]); ST = lambda x: at_x(x) # (points as z, y) -> (z, s)
-creases = lambda z0, z1: [np.stack([lin(z0, z1, int(abs(z1 - z0) / .035)), np.full(int(abs(z1 - z0) / .035), at_y(y) + d)], 1) for y, D in ((.709, (-.0075, -.0025, .0025, .0075)), (1.046, (-.011, -.005, 0, .005, .011))) for d in D]
-rings = lambda zw: [A([(z, at_y(y)) for z, y in ((zw + r * math.cos(a), YW + r * math.sin(a)) for a in lin(.02, math.pi - .02, 58)) if y < 1.09]) for r in (.464, .476, .500, .510, .521, .532)]
-far = lambda P, Y0: P[(np.abs(Y0 - .709) > .022) & (np.abs(Y0 - 1.046) > .022)]
-dentnet = lambda sg, z0, z1: [far(np.stack([a + ra * r * np.cos(t), at_y(b + rb * r * np.sin(t))], 1), b + rb * r * np.sin(t)) for a, b, ra, rb, d in DENTS[sg] if z0 < a < z1 for r in (.15, .45, .75, .95, 1.1) for t in [lin(0, 6.283, int(6 + 26 * r))[:-1]]]
-out_ = lambda sg: (lambda P: np.stack([np.full(len(P), sg * 1.), np.where(P[:, 1] > 1.12, 2., 0), np.zeros(len(P))], 1))
-IN = ST(.672); BELT = ST(.884)
-for sg in (1, -1):
-    d = 1 if sg > 0 else 2
-    # front wing: round its arch, over the shoulder to the bonnet
-    fa = arc(ZF, math.pi - ang(.447), ang(.575)); top = [(NOSE, IN), (.866, IN)]
-    panel('body', PA, side(sg), np.concatenate([zs([(.866, .447)] + fa + [(NOSE - .05, .585), (NOSE, .605)]), A(top)]), out=out_(sg), lines=creases(.88, 2.30) + rings(ZF) + dentnet(sg, .87, 2.3) + [np.stack([np.full(24, z), lin(at_y(.56), IN, 24)], 1) for z in (2.235, 2.255, 2.272, 2.286, 2.297, 2.306, 2.3125)], lip=.018)
-    # the door's skin up to the belt; the window's frame stands on it
-    k0 = mark(); panel('body', PA, side(sg), np.concatenate([zs([(.858, .474), (-.345, .474)]), A([(-.345, BELT), (.858, BELT)])]), out=out_(sg), lines=creases(-.33, .84) + dentnet(sg, -.34, .85), lip=.016, door=d)
-    # corner of the cab behind it, sill below
-    panel('body', PA, side(sg), np.concatenate([zs([(-.351, .447), (-.548, .447)]), A([(-.548, BELT), (-.351, BELT)])]), out=out_(sg), lines=creases(-.36, -.54) + [np.stack([np.full(24, z), lin(at_y(.45), BELT, 24)], 1) for z in (-.505, -.515, -.525, -.534, -.542, -.546)], lip=.016)
-    sweep('body', [(sg * .888, .436, .862), (sg * .888, .436, -.548)], rounded(rect(.050, .040), .010, 3), pa(.25), Y, dense=30)
-    # side of the bed
-    ra = arc(ZR, math.pi - ang(.50), ang(.50)); pockets = [A([(z - .030, ST(.866)), (z + .030, ST(.866)), (z + .030, ST(.826)), (z - .030, ST(.826))]) for z in (-.80, -1.62, -2.46)]
-    panel('body', PA, side(sg), np.concatenate([zs([(TAIL, .512)] + ra + [(-.606, .474)]), A([(-.606, ST(.800)), (TAIL, ST(.800))])]), pockets, out=out_(sg), lines=creases(-.62, -2.65) + rings(ZR) + dentnet(sg, -2.65, -.6) + [np.stack([np.full(24, z), lin(at_y(.52), ST(.80), 24)], 1) for z in (-2.618, -2.63, -2.64, -2.648, -2.655, -2.660)], lip=.022, holelip=.03)
-    for z in (-.80, -1.62, -2.46): box('body', (sg * .846, 1.150, z), (.05, .004, .07), BLK, 0)
-ytail = lambda x: top_y(x)
-# ================================================================ bonnet, scuttle, the mask round the grille
-HD = [(-.22, 1.78, .26, .20, .012), (.30, 2.06, .16, .13, .009)]
-def hood(q):
-    x, z = q[:, 0], q[:, 1]; a = np.abs(x); y = top_y(.672) + .013 * (1 - (a / .664) ** 2) + .021 * smooth(.415, .355, a) * smooth(2.36, 2.02, z) * smooth(.996, 1.12, z) + dent(z, x, [(b, c, r2, r1, d) for c, b, r1, r2, d in HD]) - .0035 * np.exp(-(x / .010) ** 2) * smooth(2.3, 2.1, z)
-    y = y - fall(z, np.full_like(x, 1.2)) - .078 * round_((z - NOSE + .088) / .088); return np.stack([x, y, z], 1)
-rowz = lambda a, b, xs: [np.stack([np.full(40, x), lin(a, b, 40)], 1) for x in xs]
-panel('body', PA, hood, A([(-.664, .996), (.664, .996), (.664, NOSE), (-.664, NOSE)]), out=Y, lines=rowz(1.01, 2.30, [s * v for s in (1, -1) for v in (.355, .370, .385, .400, .415)] + [-.02, -.01, 0, .01, .02]) + [np.stack([lin(-.655, .655, 44), np.full(44, z)], 1) for z in (2.235, 2.255, 2.272, 2.286, 2.297, 2.306, 2.3125)] + [np.stack([c + r1 * r * np.cos(t), b + r2 * r * np.sin(t)], 1) for c, b, r1, r2, d in HD for r in (.2, .6, .95, 1.1) for t in [lin(0, 6.283, 20)[:-1]]], lip=.022)
-WB = lambda x: .902 - .125 * (np.abs(x) / .74) ** 2.2 # foot of the windscreen, seen from above
-def scuttle(q): x, z = q[:, 0], q[:, 1]; return np.stack([x, top_y(np.clip(np.abs(x), .66, .9)) + .013 * np.clip(1 - (np.abs(x) / .664) ** 2, 0, 1) + .010 * smooth(.99, .91, z) * smooth(.80, .70, np.abs(x)) - .002, z], 1)
-xb = lin(-.872, .872, 60); slots = [rounded(A([(x - .032, .936), (x + .032, .936), (x + .032, .944), (x - .032, .944)]), .0035, 3) for x in [s * v for s in (1, -1) for v in (.12, .21, .30, .39, .48)]]
-panel('body', PA, scuttle, np.concatenate([A([(.872, .861), (.668, .861), (.668, .988), (-.668, .988), (-.668, .861), (-.872, .861)]), np.stack([xb, WB(xb) - .012], 1)]), slots, out=Y, grid=.04, lip=.02, holelip=.008); box('body', (0, 1.190, .940), (1.2, .004, .05), BLK, 0)
-# the mask: a flat face between the wings, one long opening with round ends in it
-def mask(q): x, y = q[:, 0], q[:, 1]; return np.stack([x, y, NOSE + .004 + .016 * (1 - (x / .93) ** 2) + .010 * smooth(1.06, 1.10, y)], 1)
-e = lin(at_y(.665), IN, 40); el = side(1)(np.stack([np.full(40, NOSE), e], 1))[:, :2]; hx = lin(.655, -.655, 40); eh = hood(np.stack([hx, np.full(40, NOSE)], 1))[:, :2]; er = el[::-1] * A([-1, 1]); rim = inset(even(np.concatenate([el[el[:, 0] > .70], eh, er[er[:, 0] < -.70]]), .02), .005)
-GY, GH, GX = .886, .133, .846; stadium = A([(GX - GH + GH * math.cos(a), GY + GH * math.sin(a)) for a in lin(-math.pi / 2, math.pi / 2, 26)] + [(-GX + GH - GH * math.cos(a), GY - GH * math.sin(a)) for a in lin(-math.pi / 2, math.pi / 2, 26)])
-lampholes = [A([(s * .655 + .037 * math.cos(a), .7055 + .037 * math.sin(a)) for a in lin(0, 2 * math.pi, 25)[:-1]]) for s in (1, -1)]
-panel('body', CR, mask, rim, [stadium, *lampholes], out=Z, lip=.014, holelip=.070, roll=.006)
-# a second, thinner lip round the opening in dull bright metal
-q = stadium; sweep('body', mask(q) + Z * .0015, rounded(rect(.009, .008), .003, 2), chrome(.5), Z, closed=True)
-# floor of the opening: dark, five pressed bars that sag on one side, upright ribs, the housings of the lamps
-sheet('body', ('grille', (0, 0, 0, 1)), lambda u, v: np.stack([V3(-.58 + 1.16 * u, np.full(len(u), .755 + .262 * w), np.full(len(u), 2.246)) for w in v], 1), 8, 4, Z); sheet('body', UND, lambda u, v: np.stack([V3(-.86 + 1.72 * u, np.full(len(u), .60 + .52 * w), np.full(len(u), 2.19)) for w in v], 1), 8, 4, Z)
-k0 = mark()
-for i, y in enumerate((.786, .836, .886, .936, .986)): P = np.stack([lin(-.592, .592, 40), np.full(40, y), 2.300 + .012 * (1 - (lin(-1, 1, 40)) ** 2)], 1); sweep('body', P, A([(-.013, -.026), (.013, -.026), (.0125, -.003), (.0085, .002), (-.0085, .002), (-.0125, -.003)]) [:, ::1], cr2(.12), Z, bev=0, ang=30)
-for x in (-.40, -.20, 0, .20, .40): sweep('body', [(x, .757, 2.284), (x, 1.015, 2.284)], rounded(rect(.010, .030), .003, 2), cr2(.18), Z)
-warp('body', k0, lambda P: P - np.outer(.020 * np.exp(-((P[:, 0] + .34) / .10) ** 2) * smooth(.80, .95, P[:, 1]), A([0, .35, 1.])))
-def house(s): # the pan each headlamp sits in
-    c = A([s * .714, GY]); o = A([(c[0] + s * (.1305 * math.cos(a)), c[1] + .1305 * math.sin(a)) for a in lin(-math.pi / 2, math.pi / 2, 24)] + [(s * .588, GY + .1305), (s * .588, GY - .1305)]); S = lambda q: np.stack([q[:, 0], q[:, 1], np.full(len(q), 2.276)], 1); panel('body', CR, S, o, [A([(c[0] + .1005 * math.cos(a), c[1] + .1005 * math.sin(a)) for a in lin(0, 2 * math.pi, 41)[:-1]])], out=Z, lip=.02, holelip=.01)
-    at = (c[0], c[1], 2.276); lathe('body', [(.120, -.004), (.1195, .010), (.116, .0165), (.108, .0185), (.099, .015), (.0925, .005), (.0905, -.004)], chrome(.55 if s > 0 else .8), at, Z, 56) # chromed ring
-    lathe('body', [(0, .0265), (.030, .0255), (.058, .0205), (.076, .0125), (.087, .002), (.0895, -.010)], ('clear', (0, 0, 0, 1)), at, Z, 48); lathe('body', [(.0885, -.004), (.078, -.026), (.058, -.044), (.034, -.054), (.0, -.057)], ('reflector', (0, 0, 0, 1)), at, Z, 40); lathe('body', [(.030, -.045), (.028, -.030), (.018, -.022), (0, -.020)], ('low', (0, 0, 0, 1)), at, Z, 24)
-    for a in (40, 160, 280): q = math.radians(a); lathe('body', [(.0048, .016), (.0044, .0198), (0, .0205)], chrome(.7), (at[0] + .1085 * math.cos(q), at[1] + .1085 * math.sin(q), at[2]), Z, 8)
-    # turning lamp under it, round and amber: the one on the right has lost a wedge of its glass
-    a2 = (s * .655, .7055, 2.330); lathe('body', [(.0365, -.012), (.0365, .002), (.0345, .0045), (.0325, .003), (.0325, -.012)], chrome(.6), a2, Z, 32); lathe('body', [(.033, -.022), (.0, -.024)], ('satin', (0, 0, 0, .8)), a2, Z, 24); lathe('body', [(.0085, -.02), (.0085, -.006), (.005, .0005), (0, .002)], gen(.55, .52, .45, .15), a2, Z, 12)
-    lathe('body', [(0, .0125), (.012, .0118), (.023, .0088), (.031, .003), (.0325, -.004)], ('left' if s > 0 else 'right', (0, 0, 0, 1)), a2, Z, 30, a0=0 if s > 0 else .75, a1=2 * math.pi if s > 0 else 5.35)
-for s in (1, -1): house(s)
-# apron between mask and bumper
-sheet('body', pa(.35), lambda u, v: np.stack([V3(-.83 + 1.66 * u, np.full(len(u), .652 - .15 * w), 2.312 + .012 * (1 - (2 * u - 1) ** 2) - .075 * w ** 1.6) for w in v], 1), 24, 8, Z)
-# ================================================================ cab above the belt
-gx = lambda y: .882 - .262 * (y - 1.188) - .055 * (y - 1.188) ** 2
-def flank(sg, o=0.): return lambda q: np.stack([sg * (gx(q[:, 1]) + o), q[:, 1], q[:, 0]], 1)
-WIN = rounded(A([(.735, 1.216), (-.300, 1.216), (-.300, 1.640), (.365, 1.640)]), [.022, .035, .055, .040], 6); FR = rounded(A([(.805, 1.190), (-.338, 1.190), (-.338, 1.678), (.3825, 1.678)]), [.004, .004, .075, .050], 6)
-def screen(u, v, o=0.): # u -1..1 across, v 0..1 from the foot up; o = metres off the glass
-    u, v = np.asarray(u, float), np.asarray(v, float); hw = .742 - .098 * v; x = u * hw; y = 1.214 + .474 * v - .014 * u * u * (1 - v) - .013 * u * u * v; z = .905 - .432 * v - .118 * np.abs(u) ** 2.2 * (1 - .28 * v) + .016 * v * (1 - v) * 4 * .5; return np.stack([x, y + .72 * o, z + .69 * o], -1)
-GL = ('glass', (0, 0, 0, 1)); g_uv = rounded(A([(-.985, .02), (.985, .02), (.975, .975), (-.975, .975)]) * A([.70, .64]), .055, 7) # (measured in metres along the glass, about)
-wsS = lambda q: screen(q[:, 0] / .70, q[:, 1] / .64); panel('body', GL, wsS, g_uv, out=Z, grid=.05, roll=.001, lip=0, edge=.03)
-rimw = inset(even(g_uv, .03, True), -.004); sweep('body', screen(rimw[:, 0] / .70, rimw[:, 1] / .64), rounded(rect(.030, .017), .006, 3), RUB, A([0, .72, .69]), closed=True); sweep('body', screen(inset(rimw, -.0035)[:, 0] / .70, inset(rimw, -.0035)[:, 1] / .64, .0075), rounded(rect(.0075, .005), .002, 2), chrome(.45), A([0, .72, .69]), closed=True)
-ws_edge = lambda v: screen(np.full(len(v), 1.0), v)
-for sg in (1, -1):
-    d = 1 if sg > 0 else 2; O = A([sg, 0, 0.])
-    panel('body', PA, flank(sg), FR, [WIN], out=O, grid=.03, roll=.005, lip=.020, holelip=.012, door=d)
-    # rubber in the frame, the upright bar of the little window that turns, its own frame, the glass
-    L = lambda P, o=0.: flank(sg, o)(A(P, float)); sweep('body', L(even(inset(WIN[::-1] if area(WIN) < 0 else WIN, .003), .03, True), -.012), rounded(rect(.010, .012), .003, 2), RUB, O, closed=True, door=d)
-    VT = A([(.478, 1.216), (.478, 1.512)]); sweep('body', L(even(VT, .06), -.010), rounded(rect(.017, .018), .005, 2), chrome(.4), O, door=d); tri = rounded(A([(.708, 1.228), (.490, 1.228), (.490, 1.482)]), .016, 4); sweep('body', L(even(tri, .03, True), -.008), rounded(rect(.008, .010), .0025, 2), chrome(.4), O, closed=True, door=d)
-    panel('body', GL, flank(sg, -.013), A([(.728, 1.212), (-.296, 1.212), (-.296, 1.638), (.362, 1.638)]), out=O, grid=.12, roll=.001, lip=0, edge=.1, door=d)
-    sweep('body', L([(.700, 1.2065), (-.330, 1.2065)], .001), rounded(rect(.012, .008), .003, 2), chrome(.55), O, dense=16, door=d) # strip at the belt
-    # front pillar: from the rubber of the windscreen back to the door
-    def pil(u, v, sg=sg): # u from the foot up, v from the glass to the door
-        y = 1.193 + .506 * u; a = screen(np.full(len(u), 1.018), (y - 1.200) / .474, .004); zb = .8125 - (y - 1.188) * (.427 / .4925) + .000; b = np.stack([gx(y) + .000, y, zb], 1); a[:, 1] = y; P = [a * (1 - w) + b * w + A([.55, .1, .5]) * (.016 * math.sin(math.pi * w) ** .8) for w in v]; return np.stack(P, 1) * A([sg, 1, 1])
-    sheet('body', PA, pil, 26, 9, A([sg * .6, .1, .6])); sheet('body', PA, lambda u, v, sg=sg: np.stack([pil(u, A([1.]), sg)[:, 0] + A([-sg * .030 * w, 0, -.002 * w]) for w in v], 1), 26, 3, A([0, 0, -1.])) # and the edge the door shuts against
-# back of the cab: round its corners, with the window in it. t = metres along the line seen from above, from the left door to the right one
-bk = [(.881, -.350), (.881, -.430)] + [(.781 + .100 * math.cos(a), -.446 - .100 * math.sin(a)) for a in lin(0, math.pi / 2, 14)] + [(.60, -.5525), (.30, -.5575), (0, -.559)]; bk = A(bk + [(-x, z) for x, z in bk[:-1]][::-1]); bt = cum(bk); BT = bt[-1]; bm_ = BT / 2
-def rear(q, o=0.): t, y = q[:, 0], q[:, 1]; x, z = np.interp(t, bt, bk[:, 0]), np.interp(t, bt, bk[:, 1]); k = (y - 1.188); back = smooth(-.40, -.54, z); return np.stack([x * gx(y) / .882, y, z + .105 * k * back + .02 * k * k * back + o], 1)
-rout = lambda P: np.stack([np.sign(P[:, 0]) * smooth(.70, .86, np.abs(P[:, 0]) + .3 * (P[:, 1] - 1.188)), np.zeros(len(P)), -1.3 * smooth(-.36, -.50, P[:, 2])], 1)
-RW = rounded(A([(bm_ - .580, 1.262), (bm_ + .580, 1.262), (bm_ + .545, 1.612), (bm_ - .545, 1.612)]), .075, 8); cols = [np.stack([np.full(18, t), lin(1.195, 1.68, 18)], 1) for t in [bt[i] for i in range(1, 16, 2)] + [BT - bt[i] for i in range(1, 16, 2)]]
-panel('body', PA, rear, A([(0, 1.188), (BT, 1.188), (BT, 1.698), (0, 1.698)]), [RW], out=rout, lip=.018, holelip=.010, lines=cols); rw = even(inset(RW, -.003), .03, True); sweep('body', rear(rw), rounded(rect(.028, .016), .006, 3), RUB, -Z, closed=True); panel('body', GL, lambda q: rear(q, .004), RW, out=-Z, grid=.1, roll=.001, lip=0, edge=.03)
-sheet('body', PA, lambda u, v: np.stack([V3(-.79 + 1.58 * u, np.full(len(u), .47 + .72 * w), np.full(len(u), -.553)) for w in v], 1), 16, 8, -Z)
-# roof
-RFZ = lambda x: .482 - .080 * (np.abs(x) / .74) ** 2.2; HWR, RRZ = .742, -.520
-def roof(q): x, z = q[:, 0], q[:, 1]; dx, f, b = HWR - np.abs(x), RFZ(x) - z, z - RRZ; r = .125; dz = np.minimum(f, b); d = np.clip(r - np.hypot(np.maximum(r - dx, 0), np.maximum(r - dz, 0)), 0, r) / r; return np.stack([x, 1.6935 + .074 * np.sqrt(np.clip(1 - (1 - d) ** 2, 0, 1)) ** .92 + .030 * (1 - (x / HWR) ** 2) * (1 - ((z + .02) / .55) ** 2) * d + .006 * np.exp(-((np.abs(x) - .30) / .022) ** 2) * smooth(.30, .22, z) * smooth(-.36, -.28, z), z], 1)
-xr = lin(-.742, .742, 50); outl = rounded(np.concatenate([np.stack([xr, RFZ(xr)], 1), A([(.742, RRZ), (-.742, RRZ)])]), [.045] + [0] * 48 + [.045, .125, .125], 9); outl = outl if area(outl) > 0 else outl[::-1]
-panel('body', PA, roof, outl, out=Y, grid=.032, roll=.002, lip=.010, lines=[even(inset(even(outl, .03, True), d), .035, True) for d in (.006, .014, .026, .042, .062, .085)] + rowz(-.28, .24, [s * v for s in (1, -1) for v in (.27, .285, .30, .315, .33)]))
-rg = inset(even(outl, .04, True), .015); sweep('body', np.stack([rg[:, 0], np.full(len(rg), 1.690), rg[:, 1]], 1), rounded(rect(.014, .024), .003, 2), pa(.2), Y, closed=True); rail = lambda sg: A([(sg * (gx(y) + .012), y, z) for y, z in ((1.205, .822), (1.32, .722), (1.45, .609), (1.58, .496), (1.655, .431), (1.690, .385), (1.698, .32), (1.698, .10), (1.698, -.15), (1.698, -.30), (1.696, -.44))]) # the gutter over the doors, down the front pillars
-for sg in (1, -1): sweep('body', cr(rail(sg), lin(0, 1, 70)), A([(-.011, -.003), (.011, -.003), (.012, .009), (.0095, .009), (.008, .001), (-.011, .001)]) * A([-sg, 1]), pa(.32), Y, ang=30, size=np.r_[np.ones(62), lin(1, .25, 8)])
-# ================================================================ the bed: ribbed floor, inner walls, housings over the wheels, front wall
-def floor(u, v): x = -.795 + 1.59 * u; f = np.abs(((x / .159) % 1) - .5) * 2; y = .700 + .0135 * smooth(.42, .62, f); return np.stack([V3(x, y + .0, np.full(len(u), -.63 - 2.0 * w)) for w in v], 1)
-ub = np.unique(np.concatenate([(lin(0, 1, 11)[:, None] + A([-.031, -.021, .021, .031])[None]).ravel(), [0, 1]]).clip(0, 1)); sheet('body', pa(.80, .5), floor, ub, 26, Y); sheet('body', UND, lambda u, v: floor(u, v) - A([0, .02, 0]), 4, 4, -Y)
-for sg in (1, -1):
-    sheet('body', pa(.42, .25), lambda u, v: np.stack([V3(np.full(len(u), sg * (.796 - .006 * (w > 0) * (w < 1))), np.full(len(u), .702 + .486 * w), -.632 - 2.004 * u) for w in v], 1), 30, 10, (-sg, 0, 0)); sweep('body', [(sg * .790, .80, -.64), (sg * .790, .80, -2.62)], rounded(rect(.030, .012), .005, 2), pa(.5, .2), A([-sg, 0, 0]), dense=30)
-    hh = lambda t: .238 * np.maximum(1 - np.abs(t) ** 3.4, 0) ** (1 / 2.6); T = np.sin(lin(-math.pi / 2, math.pi / 2, 34)); W = A([(.80, 0), (.61, 0), (.590, -.004), (.575, -.016), (.569, -.034), (.568, -.052)]) # (x, height below the crown) of the housing
-    def hs(u, v): return np.stack([np.stack([np.full(len(u), sg * W[j][0]), np.maximum(.701 + hh(T) + W[j][1], .701), ZR + .47 * T], 1) for j in range(6)], 1)
-    sheet('body', pa(.62, .3), hs, 34, 6, lambda P: np.stack([np.full(P.shape[:2], -sg * .3), np.ones(P.shape[:2]), np.zeros(P.shape[:2])], -1)); sheet('body', pa(.66, .3), lambda u, v: np.stack([V3(np.full(len(u), sg * .568), .701 + np.maximum(hh(T) - .052, 0) * w, ZR + .47 * T) for w in v], 1), 34, 4, (-sg, 0, 0))
-bh = lambda q, o=0.: np.stack([q[:, 0], q[:, 1], -.612 - o - .010 * smooth(.030, .022, np.minimum(np.abs(((q[:, 0] + .795) % .53) - .265 - .0) * -1 + .20, np.minimum(q[:, 1] - .77, 1.10 - q[:, 1])).clip(0)) * 0], 1)
-panel('body', pa(.3, .1), lambda q: bh(q), A([(-.80, .66), (.80, .66), (.80, 1.176), (-.80, 1.176)]), out=Z, grid=.08, lip=.030); panel('body', pa(.45, .25), lambda q: bh(q, .030), A([(-.80, .70), (.80, .70), (.80, 1.176), (-.80, 1.176)]), out=-Z, grid=.08, lip=0); sweep('body', [(-.80, 1.180, -.627), (.80, 1.180, -.627)], rounded(rect(.036, .016), .006, 3), pa(.35, .3), Y, dense=20)
-for x in (-.53, 0, .53): sweep('body', [(x, .72, -.648), (x, 1.15, -.648)], rounded(rect(.05, .014), .005, 2), pa(.45, .25), -Z)
-# posts at its end with two round lamps on each, and the sill under the tailgate
-for sg in (1, -1):
-    e = side(sg)(np.stack([np.full(40, TAIL), lin(at_y(.53), ST(.812), 40)], 1))[:, :2]; po = np.concatenate([A([(sg * .762, .53)]), e, A([(sg * .762, 1.182)])]); po = po if area(po) > 0 else po[::-1]; pf = lambda q: np.stack([q[:, 0], q[:, 1], np.full(len(q), TAIL - .004)], 1); holes = [A([(sg * .856 + r * math.cos(a), y + r * math.sin(a)) for a in lin(0, 2 * math.pi, 33)[:-1]]) for y, r in ((.985, .056), (.858, .040))]
-    panel('body', PA, pf, inset(even(po, .02, True), .002), holes, out=-Z, grid=.05, lip=.012, holelip=.012); sheet('body', pa(.3, .1), lambda u, v: np.stack([V3(np.full(len(u), sg * .760), .53 + .66 * u, -2.668 + .09 * w) for w in v], 1), 12, 3, (-sg, 0, 0))
-    for y, r, mat in ((.985, .054, 'tail'), (.858, .038, 'reverse')):
-        c = (sg * .856, y, TAIL - .004); lathe('body', [(r + .009, 0), (r + .008, .007), (r + .003, .011), (r - .002, .008), (r - .003, 0)], chrome(.7), c, -Z, 44)
-        if mat == 'tail': lathe('body', [(0, .020), (r * .30, .0195), (r * .32, .0180), (r * .62, .0165, ('brake', (0, 0, 0, 1))), (r * .64, .0148), (r * .9, .0105), (r - .002, .004)], ('tail', (0, 0, 0, 1)), c, -Z, 40, sharp=12); lathe('body', [(0, .0225), (r * .22, .0222), (r * .26, .0195)], ('left' if sg > 0 else 'right', (0, 0, 0, 1)), c, -Z, 24)
-        else: lathe('body', [(0, .013), (r * .6, .011), (r - .002, .004)], ('reverse', (0, 0, 0, 1)), c, -Z, 32)
-        for a in (90, 270): q = math.radians(a); lathe('body', [(.004, .0085), (.0035, .012), (0, .0125)], chrome(.8), (c[0] + (r + .004) * math.cos(q), c[1] + (r + .004) * math.sin(q), c[2]), -Z, 8)
-panel('body', pa(.35), lambda q: np.stack([q[:, 0], q[:, 1], np.full(len(q), -2.646)], 1), A([(-.76, .535), (.76, .535), (.76, .652), (-.76, .652)]), out=-Z, grid=.08, lip=.05)
-# tailgate: pressed field, separate letters of which three are lost, handle, chains
-k0 = mark(); TG = (.752, .668, 1.170)
-def gate(q): x, y = q[:, 0], q[:, 1]; d = np.minimum(np.minimum(.655 - np.abs(x), y - .752), 1.092 - y); return np.stack([x, y, -2.650 + .013 * smooth(-.004, .010, d) + dent(x, y, [(-.18, .90, .30, .15, .022), (.52, 1.06, .16, .09, .013)]) * -1], 1)
-fld = [even(rounded(A([(-.655 + d, .752 + d), (.655 - d, .752 + d), (.655 - d, 1.092 - d), (-.655 + d, 1.092 - d)]), .02, 4), .035, True) for d in (-.006, -.002, .003, .008, .013)]
-panel('body', PA, gate, rounded(A([(-TG[0], TG[1]), (TG[0], TG[1]), (TG[0], TG[2]), (-TG[0], TG[2])]), .012, 4), out=-Z, lip=.034, lines=fld + [np.stack([a + r1 * r * np.cos(t), b + r2 * r * np.sin(t)], 1) for a, b, r1, r2 in ((-.18, .90, .30, .15), (.52, 1.06, .16, .09)) for r in (.2, .5, .8, 1, 1.12) for t in [lin(0, 6.283, 22)[:-1]]])
-panel('body', pa(.5, .3), lambda q: np.stack([q[:, 0], q[:, 1], np.full(len(q), -2.616)], 1), A([(-.745, .672), (.745, .672), (.745, 1.166), (-.745, 1.166)]), out=Z, grid=.1, lip=0)
-WORD = 'DRAYTON'
-for i, ch in enumerate(WORD): # (Y is gone altogether, the first D hangs by one pin; where they sat the paint kept its colour: patina.py knows the same places)
-    x = .432 - i * .144; y = .905
-    if ch == 'Y': # its shadow, and the two holes it was pinned through
-        z = float(gate(A([[x, y]]))[0, 2]); words('body', ch, .125, .0008, frame((x, y, z), -Z, Y), ('paint', (0, 0, 1, 1)), 0)
-        for dy in (-.040, .034): lathe('body', [(.0062, .0006), (.0050, .0010), (0, .0010)], gen(.10, .05, .03, .95), (x, y + dy, z), -Z, 10)
-        continue
-    z = float(gate(A([[x, y]]))[0, 2]); a = -13 if i == 0 else 0; f = frame((x, y - (.012 if i == 0 else 0), z), (0, 0, -1), turn(Z, a) @ Y); words('body', ch, .125, .009, f, ('texpaint', (*IVORY, .42)), .0016)
-box('body', (0, 1.120, -2.6585), (.15, .030, .012), chrome(.7), .004); box('body', (0, 1.120, -2.666), (.11, .014, .008), chrome(.6), .003)
-warp('body', k0, lambda P: P @ turn(Z, .55).T + A([0, .005, 0]) - (turn(Z, .55) @ A([0, .9, 0]) - A([0, .9, 0]))) # it hangs a little
-for sg in (1, -1): # chains that hold it
-    a, b = A([sg * .768, 1.120, -2.655]), A([sg * .735, .905, -2.662]); n = 13
-    for i in range(n): t = (i + .5) / n; c = a + (b - a) * t + A([sg * -.0, -.03 * math.sin(math.pi * t), -.012 * math.sin(math.pi * t)]); q = lin(0, 2 * math.pi, 11)[:-1]; fr = frame(c, (X if i % 2 else Z), unit(b - a)); tube('body', fr(A([(.0062 * math.cos(v), .0125 * math.sin(v)) for v in q])), .0021, steel((.42, .40, .37), .75), 5, closed=True)
-    box('body', a + A([0, .004, .0]), (.022, .030, .014), steel((.35, .33, .30), .7), .003)
-# ================================================================ bumpers. (kept as pieces that come off: `loose`)
-def loose(k0, n):
+    for i in range(k0, len(L)):
+        P, N, *r = L[i]; Q = f(P.reshape(-1, 3).astype(float)).reshape(P.shape); a = np.cross(Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0]); b = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); M = (unit(a) - unit(b)) * (np.linalg.norm(b, axis=1) > 2e-6)[:, None]; L[i] = (Q.astype(np.float32), unit(N + M[:, None]).astype(np.float32), *r)
+def loose(k0, n): # a piece that comes off in a crash (cars/doors.ts: splitParts)
     L = PARTS['body']
     for i in range(k0, len(L)): L[i] = (*L[i][:5], L[i][5] + 16 * n)
-k0 = mark(); xs = lin(-1, 1, 81); t = np.abs(xs); wrap = np.clip((t - .84) / .16, 0, 1); px = np.sign(xs) * np.where(t < .84, t / .84 * .875, .875 + .098 * np.sin(wrap * math.pi / 2)); pz = 2.442 - .030 * (np.minimum(t, .84) / .84) ** 2 - .235 * (1 - np.cos(wrap * math.pi / 2)); path = np.stack([px, np.full(81, .572), pz], 1); T = unit(np.gradient(path, axis=0)); nout = unit(np.cross(T, Y)); nout = np.where((nout[:, 2:3] < -.5), -nout, nout); nout = nout * np.where((nout * (path - A([0, .572, 1.6]))).sum(1, keepdims=True) < 0, -1, 1)
-prof = A([(-.088, -.030), (-.090, -.010), (-.082, .004), (-.064, .014), (-.034, .021), (0, .023), (.034, .021), (.064, .014), (.082, .004), (.090, -.010), (.088, -.030), (.084, -.030), (.085, -.010), (.060, .009), (0, .018), (-.060, .009), (-.085, -.010), (-.084, -.030)])
-sweep('body', path, prof, chrome(.62), nout, ang=60, caps=True)
-for x in (-.48, .48, -.80, .80): p = A([np.interp(x, px, px), .572 + .030 * (abs(x) < .6), np.interp(x, px, pz) + .022]); lathe('body', [(.0125, -.003), (.0120, .001), (.008, .005), (0, .0062)], chrome(.85), p, Z, 16)
-warp('body', k0, lambda P: P + np.stack([np.zeros(len(P)), -.022 * smooth(-.30, -.97, P[:, 0]) + .006 * np.exp(-((P[:, 0] + .52) / .07) ** 2), -.040 * smooth(-.42, -.62, P[:, 0]) + .012 * smooth(-.70, -.95, P[:, 0])], 1)) # somebody drove into a post with it
-for x in (-.43, .43): box('body', (x, .555, 2.33), (.06, .09, .16), FRAME, .006)
-loose(k0, 1); k0 = mark(); WH = lambda w=.72: ('texpaint', (.72, .71, .66, w))
-for s in (1, -1): box('body', (s * .605, .540, -2.735), (.68, .125, .150), WH(.42 if s > 0 else .52), .008); box('body', (s * .605, .606, -2.735), (.64, .006, .118), gen(.10, .10, .095, .8), .002)
-box('body', (0, .462, -2.712), (.53, .146, .110), WH(.46), .008); add('body', A([[(.1525, .384, -2.7685), (-.1525, .384, -2.7685), (-.1525, .536, -2.7685)], [(.1525, .384, -2.7685), (-.1525, .536, -2.7685), (.1525, .536, -2.7685)]]), np.broadcast_to(-Z, (2, 3, 3)), ('plate', (0, 0, 0, 1)), 0, A([[(0, 0), (1, 0), (1, 1)], [(0, 0), (1, 1), (0, 1)]])); box('body', (0, .536, -2.712), (.50, .005, .085), gen(.10, .10, .095, .8), .002)
-for s in (1, -1):
-    for i in range(9): # rows of raised ribs one steps on
-        for j in range(3): box('body', (s * (.33 + i * .068), .6105, -2.69 - j * .036), (.030, .004, .008), gen(.20, .19, .175, .6), .0015, turn(Y, 40 if (i + j) % 2 else -40), seg=1)
-lathe('body', [(.030, .533), (.030, .545), (.014, .549), (.013, .562), (.020, .568), (.0247, .578), (.0247, .590), (.018, .604), (.009, .610), (0, .611)], chrome(.75), (0, 0, -2.712), Y, 24)
-warp('body', k0, lambda P: P + np.stack([np.zeros(len(P)), -.030 * smooth(-.25, -.95, P[:, 0]), .045 * smooth(-.35, -.95, P[:, 0])], 1)); loose(k0, 2)
-# ================================================================ bright bits: strip along the crease (the left door's is lost), handles, mirrors, letters, cap, aerial, side lamps, wipers' feet
-def strip(sg, z0, z1, door=0): n = int(abs(z1 - z0) / .05) + 2; q = np.stack([lin(z0, z1, n), np.full(n, at_y(.7185))], 1); P = side(sg)(q); sweep('body', P + A([sg * .0015, 0, 0]), rounded(rect(.013, .009), .003, 2), chrome(.55), A([sg, 0, 0]), door=door)
-for z0, z1, dr in ((-.33, .845, 1), (-2.02, -2.30, 2)): # where a strip is gone its line kept the old colour; the clips' holes rust
-    sg_ = 1 if dr == 1 else -1; n_ = int(abs(z1 - z0) / .05) + 2; P_ = side(sg_)(np.stack([lin(z0, z1, n_), np.full(n_, at_y(.7185))], 1)); sweep('body', P_, rounded(rect(.013, .0012), .0003, 1), ('paint', (0, 0, 1, 1)), A([sg_, 0, 0]), door=1 if dr == 1 else 0)
-    for z in lin(min(z0, z1) + .05, max(z0, z1) - .05, 6 if dr == 1 else 3): lathe('body', [(.0050, .0004), (.0042, .0012), (0, .0012)], gen(.09, .045, .028, .95), side(sg_)(A([[z, at_y(.7185)]]))[0], (sg_, 0, 0), 10, door=1 if dr == 1 else 0)
-strip(1, 2.02, 2.27); strip(1, .885, 1.09); strip(-1, .885, 1.09); strip(-1, .845, -.33, 2); strip(1, -.62, -1.10); strip(1, -2.02, -2.30); strip(-1, -.62, -1.10)
+round_ = lambda t: 1 - np.sqrt(1 - np.clip(t, 0, 1) ** 2 * .999)
+# ================================================================ the one surface of the flanks
+_k = A([(.36, .900), (.47, .952), (.52, .976), (.60, .9865), (.662, .9895), (.668, .9885), (.678, .9950), (.70, .9958), (.78, .9978), (.86, .9992), (.897, 1.0005), (.903, .9990), (1.02, .9900), (1.09, .9815), (1.13, .9730), (1.165, .9645), (1.20, .9530), (1.26, .935)])
+_yy = np.arange(.30, 1.40, .001); _xx = np.interp(_yy, _k[:, 0], _k[:, 1])
+for _ in range(2): _xx = np.convolve(np.pad(_xx, 2, mode='edge'), np.ones(5) / 5, mode='valid')
+X0 = lambda y: np.interp(y, _yy, _xx)
+def arch(zc, hw, top, rad=.19):
+    """the edge of a wheel opening, from its rear foot over to its front foot: (z, y)"""
+    p = A([(zc - hw, .30), (zc - hw, .50), (zc - hw * .80, top - .025), (zc - hw * .42, top), (zc + hw * .42, top), (zc + hw * .80, top - .025), (zc + hw, .50), (zc + hw, .30)]); q = rounded(p, [0, .12, .09, .09, .09, .09, .12, 0], 9); return q
+ARCHF, ARCHR = arch(ZF, .465, .802), arch(ZR, .495, .822)
+def seg_dist(line, q):
+    a, b = line[:-1], line[1:]; d = b - a; t = np.clip(((q[:, None] - a[None]) * d[None]).sum(-1) / np.maximum((d * d).sum(-1), 1e-12), 0, 1); return np.linalg.norm(q[:, None] - (a[None] + t[..., None] * d[None]), axis=-1).min(1)
+def lip_of(z, y):
+    """the rolled lip of the arches: 30 mm of sheet turned outward"""
+    q = np.stack([z, y], 1); o = np.zeros(len(z))
+    for line in (ARCHF, ARCHR):
+        k = (np.abs(z - line[:, 0].mean()) < .62) & (y < .92)
+        if k.any(): d = seg_dist(line, q[k]); o[k] += .0105 * smooth(.040, .027, d) - .0022 * np.exp(-((d - .045) / .006) ** 2)
+    return o
+def dents(sg, z, y):
+    o = np.zeros(len(z))
+    def fist(zc, yc, rz, ry, d, a=0.):
+        u, v = (z - zc) / rz, (y - yc) / ry; h = np.arctan2(v, u); q = np.sqrt(u * u + v * v + a * u * v) * (1 + .14 * np.sin(2 * h + zc * 9) + .10 * np.sin(3 * h + yc * 17)); return -d * (np.clip(1 - q * q, 0, 1) ** 1.7) + .08 * d * np.exp(-((q - 1.1) / .2) ** 2)
+    if sg > 0: o += fist(.27, .795, .105, .085, .016, .5) + fist(-2.34, .87, .17, .09, .008, -.4)
+    else:
+        # somebody's post, dragged along the right side of the bed: 1.1 m long, 12 mm deep
+        yc = 1.000 + .040 * smooth(-1.1, -2.25, z) + .006 * np.sin(z * 11); w = smooth(-2.36, -2.14, z) * smooth(-1.06, -1.34, z); o += -.012 * w * np.exp(-(np.abs(y - yc) / .021) ** 1.35) + .0022 * w * np.exp(-((y - yc - .042) / .014) ** 2)
+        o += fist(.42, .74, .12, .09, .005)
+    return o
+def flankx(sg, z, y):
+    x = X0(y) - .030 * smooth(2.02, 2.47, z) - .008 * smooth(-2.30, -2.74, z) - .046 * round_((z - NOSE + .052) / .052) - .022 * round_((TAIL + .030 - z) / .030)
+    return x + lip_of(z, y) * smooth(1.0, .9, y) + dents(sg, z, y)
+def turnover(sg, z, T, r):
+    """where the side begins to roll over to the top at height T: (height there, the lean it already has, rad)"""
+    y0 = T - r * .8
+    for _ in range(3): a0 = np.clip(np.arctan(-(flankx(sg, z, y0) - flankx(sg, z, y0 - .012)) / .012), 0, .8); y0 = T - r * (1 - np.sin(a0))
+    return y0, a0
+def flank(sg, yt=None, r=.025, sink=0.):
+    """S(z, s): s = height as far as the shoulder, then along it (radius r, tangent to the side) and inward over the top at height yt(z)"""
+    def S(q):
+        z, s = q[:, 0], q[:, 1]
+        if yt is None: y, x = s, flankx(sg, z, s) - sink
+        else:
+            T = yt(z); y0, a0 = turnover(sg, z, T, r); a = np.clip(a0 + (s - y0) / r, a0, math.pi / 2); over = np.maximum(s - y0 - r * (math.pi / 2 - a0), 0); low = np.minimum(s, y0); side_ = s <= y0
+            y = np.where(side_, s, y0 + r * (np.sin(a) - np.sin(a0))); x = flankx(sg, z, low) - np.where(side_, 0, r * (np.cos(a0) - np.cos(a))) - over - sink
+        return np.stack([sg * x, y, z], 1)
+    return S
+outx = lambda sg: (lambda P: V3(np.full(len(P), sg * 1.), np.where(P[:, 1] > 1.12, 2.5, 0), np.zeros(len(P))))
+def s_end(yt, r, z, x): # (the parameter s at which the top has come in to x)
+    y0, a0 = turnover(1, z, yt(z), r); return y0 + r * (math.pi / 2 - a0) + (flankx(1, z, y0) - r * np.cos(a0) - x)
+def rows(z0, z1, ys, step=.045): n = max(3, int(abs(z1 - z0) / step)); return [np.stack([lin(z0, z1, n), np.full(n, y)], 1) for y in ys]
+CREASE = (.660, .666, .672, .679, .688, .884, .893, .900, .907, .916)
+SY = (.515, .545, .580, .620, .650, .662, .668, .673, .680, .690, .715, .750, .785, .820, .855, .878, .888, .896, .900, .904, .912, .925, .950, .980, 1.010, 1.040, 1.070, 1.095, 1.115, 1.140, 1.160, 1.172)
+def net(z0, z1, extra=(), yt=None, r=.025, ys=SY, step=.046):
+    """rows of points that all stand on the same upright stations, so that the triangles come in like pairs along the whole panel: a reflection does not wander between them"""
+    a, b = min(z0, z1), max(z0, z1); zs = lin(a, b, max(3, int((b - a) / step) + 1)); extra = A([e for e in extra if a < e < b]); zs = np.sort(np.concatenate([zs[(np.abs(zs[:, None] - extra[None]) > .012).all(1)] if len(extra) else zs, extra]))
+    y0, a0 = (np.full(len(zs), 9.), None) if yt is None else turnover(1, zs, yt(zs), r); out = []
+    for y in ys:
+        k = y < y0 - .009
+        for run in np.split(np.flatnonzero(k), np.flatnonzero(np.diff(np.flatnonzero(k)) > 1) + 1):
+            if len(run) > 1: out.append(np.stack([zs[run], np.full(len(run), y)], 1))
+    if yt is not None:
+        arc_ = r * (math.pi / 2 - a0); end = s_end(yt, r, zs, 0.) if False else None
+        for f, d in ((0, 0), (.25, 0), (.5, 0), (.75, 0), (1, 0), (1, .016), (1, .034), (1, .056)): out.append(np.stack([zs, y0 + arc_ * f + d], 1))
+    return out
+def clear_of(line, ys=(.668, .900), d=.013): k = np.ones(len(line), bool); [k.__iand__(np.abs(line[:, 1] - y) > d) for y in ys]; return line[k]
+def offs(line, ds, zc):
+    """the arch's edge again, `d` farther out: the net follows the lip"""
+    P = even(line, .03); T = unit(np.gradient(P, axis=0)); n = np.stack([-T[:, 1], T[:, 0]], 1); n *= np.sign((n * (P - A([zc, .45]))).sum(1, keepdims=True) + 1e-9); return [clear_of((P + n * d)[(P + n * d)[:, 1] > .49]) for d in ds]
+def dentnet(z, y, rz, ry): return [clear_of(np.stack([z + rz * r * np.cos(t), y + ry * r * np.sin(t)], 1)) for r in (.3, .65, .95, 1.15) for t in [lin(0, 6.283, int(8 + 18 * r))[:-1]]]
+ends = lambda zs, y0, y1: [clear_of(np.stack([np.full(int((y1 - y0) / .03), z), lin(y0, y1, int((y1 - y0) / .03))], 1)) for z in zs]
+CREASEW = (.900, .668)
+# ================================================================ heights of the hood and of the tops of the wings
+Yh = lambda z: 1.182 - .046 * np.clip((np.asarray(z, float) - .98) / 1.45, 0, 1) ** 1.35
+Yw = lambda z: Yh(z) - .034 * round_((z - NOSE + .060) / .060)
+def hood(q):
+    x, z = q[:, 0], q[:, 1]; a = np.abs(x); y = Yh(z) + .012 * np.clip(1 - (a / HX) ** 2, 0, 1) + .016 * smooth(.50, .385, a) * smooth(NOSE - .03, NOSE - .40, z) - .034 * round_((z - NOSE + .060) / .060); return np.stack([x, y, z], 1)
+zz = lin(.993, NOSE - .006, 50); hx = HX - .0017 * (1 + np.sin(zz * 4.3 + .6))
+ho = np.concatenate([np.stack([-hx[::-1], zz[::-1]], 1), np.stack([hx, zz], 1)]); ho = rounded(ho, [.012 if i in (0, 49, 50, 99) else 0 for i in range(100)], 4)
+colz = lambda xs, a, b: [np.stack([np.full(34, x), lin(a, b, 34)], 1) for x in xs]
+panel('body', PA, hood, ho, out=Y, grid=.05, roll=.005, lip=.026, edge=.022, lines=colz([s * v for s in (1, -1) for v in (.385, .415, .443, .471, .500)], 1.01, NOSE - .09) + [np.stack([lin(-.84, .84, 56), np.full(56, z)], 1) for z in (NOSE - .060, NOSE - .040, NOSE - .025, NOSE - .014, NOSE - .007)], inner=UND[0])
+# ================================================================ front wings. The right one is from a junk yard
 for sg in (1, -1):
-    d = 1 if sg > 0 else 2; P = side(sg)(A([[-.235, at_y(.985)]]))[0]; o = A([sg, 0, 0.])
-    fr = frame(P, o, Y); s2 = -sg # (a points back on the left)
-    turned('body', rounded(rect(.150, .040), .014, 4), [(0, -.002), (.0, .003), (.003, .005)], fr, chrome(.5), door=d); dirz = A([0, 0, 1.]); sweep('body', [P + o * .006 + dirz * .055, P + o * .030 + dirz * .045, P + o * .036 + dirz * .010, P + o * .034 - dirz * .060], rounded(rect(.022, .010), .0045, 3), chrome(.45), o, dense=14, size=np.r_[lin(1.15, 1, 10), lin(1, .8, 4)], door=d); lathe('body', [(.011, 0), (.011, .010), (.0095, .012), (0, .012)], chrome(.5), P + o * .003 - dirz * .058, o, 16, door=d); lathe('body', [(.012, 0), (.0115, .003), (.007, .004), (.006, .002), (0, .002)], chrome(.5), side(sg)(A([[-.235, at_y(.925)]]))[0], o, 16, door=d)
-    # door mirror: a round head on two thin arms. The left one is held by silver tape
-    h = A([sg * 1.085, 1.262, .575]); f1, f2 = side(sg)(A([[.640, at_y(1.085)]]))[0], side(sg)(A([[.545, at_y(1.030)]]))[0]; low = A([h[0] - sg * .010, h[1] - .085, h[2] + .010])
-    for a in (f1, f2): tube('body', cr(A([a, a + A([sg * .050, .004, 0]), (a + low) / 2 + A([sg * .035, -.012, 0]), low]), lin(0, 1, 14)), .0058, chrome(.65), 9, door=d); lathe('body', [(.017, -.004), (.017, .003), (.012, .007), (0, .008)], chrome(.7), a, o, 14, door=d)
-    tube('body', cr(A([low, h + A([-sg * .004, -.05, .018]), h + A([0, -.005, .026])]), lin(0, 1, 8)), .0062, chrome(.6), 9, door=d); ax = unit(A([-sg * .10, 0, -1.])); lathe('body', [(0, -.034), (.022, -.0325), (.045, -.026), (.060, -.016), (.0675, -.004), (.0690, .004), (.0675, .0070), (.0640, .0066), (.0635, .0035)], ('chrome' if sg < 0 else 'texpaint', (.72, .70, .66, .55)), h, ax, 40, door=d); lathe('body', [(.0637, .0040), (0, .0046)], ('mirror', (0, 0, 0, 1)), h, ax, 32, door=d)
-    if sg > 0: # tape: three rough turns round arm and rim
-        TP = gen(.52, .53, .54, .38)
-        for i, (c, r) in enumerate(((low + A([-.004, .004, .004]), .0105), (low + A([-.002, .022, .007]), .0118), (low + A([.0, .040, .012]), .0112))): lathe('body', [(r, -.013), (r * 1.03, -.010), (r * 1.02, .010), (r * .98, .013)], TP, c, A([.05 * (i - 1), 1, .18 + .1 * i]), 14, f=lambda a, r_, h_, i=i: (r_ * (1 + .07 * np.sin(a * 3 + i * 2)), h_ + .002 * np.sin(a * 2 + i)), door=d)
-        fr = frame(h + ax * .0072, ax, turn(Z, 24) @ Y); turned('body', A([(-.0600, -.040), (.052, -.052), (.054, -.034), (-.058, -.022)]), [(0, -.002), (.0006, .0004)], fr, TP, door=d)
-    # side lamps
-    for z, y, m in ((2.095, .872, 'amber'), (-2.50, .905, 'redglass')): P = side(sg)(A([[z, at_y(y)]]))[0]; n = normals(side(sg), A([[z, at_y(y)]]), out_(sg))[0]; fr = frame(P, n, Y); turned('body', rounded(rect(.112, .046), .008, 3), [(0, -.003), (0, .004), (.003, .0065), (.005, .0055)], fr, chrome(.6)); turned('body', rounded(rect(.101, .035), .006, 3), [(0, .003), (.0005, .0085), (.004, .0115)], fr, (m, (0, 0, 0, 1)))
-    # the model's name on the wing
-    P = side(sg)(A([[1.045, at_y(.965)]]))[0]; n = normals(side(sg), A([[1.045, at_y(.965)]]), out_(sg))[0]; words('body', 'MULE', .040, .006, frame(P + n * .001, n, Y), chrome(.5), .0008, gap=1.15)
-P = side(1)(A([[-.450, at_y(.985)]]))[0]; lathe('body', [(.046, -.004), (.045, .004), (.040, .012), (.033, .016), (.030, .015), (0, .017)], chrome(.6), P, X, 36, f=lambda a, r, h: (r * (1 + .012 * (np.abs(((a * 12 / 6.2832) % 1) - .5) < .25) * (h < .012) * (h > 0)), h)) # filler cap, tank behind the seat
-base = A([-.790, 1.178, 1.06]); lathe('body', [(.020, 0), (.018, .006), (.009, .016), (.005, .030)], chrome(.6), base, Y, 16); tube('body', cr(A([base + A([0, .02, 0]), base + A([-.004, .30, -.035]), base + A([.018, .62, -.115]), base + A([.060, .88, -.23])]), lin(0, 1, 18)), .0019, chrome(.7), 5) # bent aerial
-for x in (.46, -.06): lathe('body', [(.017, 0), (.016, .010), (.010, .016), (0, .017)], BLK, scuttle(A([[x, .918 - .02]]))[0] + A([0, -.002, .012]), (0, 1, .25), 14)
-# stickers that the sun has eaten, low in the rear window
-for t, y, r, c in ((bm_ + .455, 1.335, .040, (.62, .66, .64)), (bm_ + .355, 1.325, .032, (.70, .58, .42))): f = lambda q, t=t, y=y: rear(q * 1.0 + A([t, y]), -.0012); panel('body', gen(*c, .6), f, circle(r, 24), out=-Z, grid=.05, roll=.0003, lip=0); panel('body', gen(*(.8 * A(c) + .12), .6), lambda q, f=f: f(q) - Z * .0004, circle(r * .66, 20), out=-Z, grid=.05, roll=.0003, lip=0)
-# ================================================================ underneath
-for s in (1, -1):
-    sweep('body', cr(A([(s * .40, .50, 2.30), (s * .41, .47, 1.9), (s * .42, .47, 1.2), (s * .44, .46, .4), (s * .46, .46, -.7), (s * .47, .54, -1.2), (s * .48, .60, -1.6), (s * .48, .56, -2.1), (s * .48, .555, -2.62)]), lin(0, 1, 40)), rounded(rect(.065, .125), .010, 2), FRAME, Y); sweep('body', cr(A([(s * .53, .50, -.88), (s * .53, .40, -1.2), (s * .53, .372, -1.55), (s * .53, .41, -1.95), (s * .53, .51, -2.32)]), lin(0, 1, 26)), rounded(rect(.058, .034), .004, 2), steel((.16, .14, .12), .85), Y); box('body', (s * .53, .385, ZR), (.075, .085, .13), FRAME, .008)
-    tube('body', [(s * .56, .42, -1.42), (s * .50, .68, -1.22)], .024, steel((.18, .18, .18), .6), 12); box('body', (s * .60, .355, 1.52), (.36, .045, .12), FRAME, .012, turn(Z, s * 5)); tube('body', [(s * .66, .36, 1.60), (s * .56, .62, 1.62)], .040, steel((.15, .15, .15), .6), 14); box('body', (s * .895, .30, -2.03), (.012, .26, .24), ('rubber', (0, 0, 0, 1)), .003, turn(X, 5)) if s > 0 else None
-for z, y in ((2.18, .47), (1.55, .43), (.55, .43), (-.75, .47), (-1.25, .58), (-2.25, .57)): box('body', (0, y, z), (.86, .07, .075), FRAME, .008)
-box('body', (0, .56, 1.36), (.40, .42, .74), steel((.14, .15, .16), .4), .03); box('body', (0, .345, 1.28), (.26, .13, .50), steel((.10, .10, .10), .5), .025); tube('body', [(0, .47, 1.0), (0, .45, .62), (0, .44, .18)], .115, steel((.22, .22, .21), .4), 18, size=[1.35, 1, .55]); tube('body', [(0, .43, .20), (0, .385, -1.38)], .036, FRAME, 14)
-lathe('body', [(0, -.17), (.06, -.165), (.115, -.12), (.142, -.04), (.142, .04), (.115, .11), (.05, .16), (.045, .20)], FRAME, (.03, R, ZR), Z, 26); tube('body', [(-.72, R, ZR), (.72, R, ZR)], .041, FRAME, 16)
-RUST = steel((.24, .17, .12), 1.); tube('body', cr(A([(-.22, .50, 1.1), (-.26, .40, .85), (-.30, .37, .4), (-.31, .36, .05)]), lin(0, 1, 16)), .026, RUST, 12); lathe('body', [(.026, -.02), (.075, .02), (.082, .05), (.082, .50), (.075, .53), (.026, .57)], RUST, (-.315, .365, .06), -Z, 22, f=lambda a, r, h: (r * (1 + .18 * np.cos(a) ** 2 * (r > .05)), h)); tube('body', cr(A([(-.315, .365, -.50), (-.33, .37, -.85), (-.36, .50, -1.20), (-.37, .545, -1.55), (-.45, .47, -1.95), (-.66, .375, -2.10), (-.86, .345, -2.14)]), lin(0, 1, 34)), .0245, RUST, 12); lathe('body', [(.0255, -.03), (.0262, .0), (.0215, .0), (.0215, -.05), (0, -.05)], RUST, (-.875, .343, -2.142), (-1, -.09, -.13), 18)
-sheet('body', UND, lambda u, v: np.stack([V3(-.87 + 1.74 * u, np.full(len(u), .452), .87 - 1.42 * w) for w in v], 1), 10, 10, -Y); sheet('body', UND, lambda u, v: np.stack([V3(-.87 + 1.74 * u, np.full(len(u), .45 + .74 * w), np.full(len(u), .872)) for w in v], 1), 8, 6, Z)
-for s in (1, -1): sheet('body', UND, lambda u, v: np.stack([V3(np.full(len(u), s * .655), np.full(len(u), .58 + .52 * w), .88 + 1.36 * u) for w in v], 1), 10, 6, (s, 0, 0)); sheet('body', UND, lambda u, v: np.stack([V3(np.full(len(u), s * .80), np.full(len(u), .53 + .17 * w), -.62 - 2.02 * u) for w in v], 1), 10, 3, (s, 0, 0))
-# ================================================================ the opening the doors shut in: painted edges and the doors' own thickness (their lining is in cabin.py)
+    m = PA if sg > 0 else CR; arc = ARCHF[(ARCHF[:, 1] >= .468)]
+    bottom = A([(.936, .470), (ZF - .465, .470)]); up = arc[1:-1]; front = A([(ZF + .465, .490), (2.30, .530), (2.385, .600), (2.40, .690), (NOSE - .004, .706), (NOSE - .004, .858), (2.318, .860), (2.318, 1.036), (NOSE - .004, 1.038)])
+    zt = lin(NOSE - .004, .936, 48); top = np.stack([zt, s_end(Yw, .026, zt, HX + .0075)], 1)
+    panel('body', m, flank(sg, Yw, .026), np.concatenate([bottom, up, front, top]), out=outx(sg), grid=9, roll=.0045, lip=.022, edge=.018,
+          lines=net(.946, NOSE - .012, [NOSE - d for d in (.060, .045, .030, .018)], Yw, .026) + offs(ARCHF, (.014, .027, .033, .040, .052), ZF))
+# ---------------- cowl sides between wing and door, above the belt
+# ================================================================ doors, up to the belt
+Yd = lambda z: np.full_like(np.asarray(z, float), 1.130)
 for sg in (1, -1):
-    d = 1 if sg > 0 else 2; J = pa(.35, .15)
-    for z, o in ((.868, -1), (-.3505, 1)): sheet('body', J, lambda u, v: np.stack([V3(sg * (np.interp(.46 + .705 * u, _p[:, 1], _p[:, 0]) - .016 - .068 * w), .46 + .705 * u, np.full(len(u), z)) for w in v], 1), 12, 5, (0, 0, o))
-    sheet('body', J, lambda u, v: np.stack([V3(np.full(len(u), sg * (.895 - .16 * w)), np.full(len(u), .458 + .004 * (w > .3)), .866 - 1.216 * u) for w in v], 1), 16, 5, Y) # tread
-    for z, o in ((.846, 1), (-.333, -1)): sheet('body', J, lambda u, v: np.stack([V3(sg * (np.interp(.482 + .683 * u, _p[:, 1], _p[:, 0]) - .010 - .052 * w), .482 + .683 * u, np.full(len(u), z)) for w in v], 1), 12, 4, (0, 0, o), door=d)
-    sheet('body', J, lambda u, v: np.stack([V3(np.full(len(u), sg * (.922 - .056 * w)), np.full(len(u), .480), .846 - 1.18 * u) for w in v], 1), 12, 3, -Y, door=d); sheet('body', pa(.15, .05), lambda u, v: np.stack([V3(np.full(len(u), sg * (.868 + .02 * (1 - w) * 0)), .484 + .704 * w * np.ones(len(u)), .846 - 1.18 * u) for w in v], 1), 12, 8, (-sg, 0, 0), door=d); sheet('body', RUB, lambda u, v: np.stack([V3(np.full(len(u), sg * (.868 + .016 * w)), np.full(len(u), 1.1895), .80 - 1.12 * u) for w in v], 1), 6, 2, Y, door=d)
-    lathe('body', [(.012, 0), (.012, .02), (.016, .021), (.016, .026), (0, .027)], chrome(.7), (sg * .86, .93, -.352), Z, 12)
-    for y in (.62, 1.02): box('body', (sg * .905, y, .862), (.03, .075, .05), J, .004)
+    d = 1 if sg > 0 else 2; zt = lin(-.182, .929, 34); top = np.stack([zt, s_end(Yd, .014, zt, .940)], 1)
+    ol = rounded(np.concatenate([A([(.929, .505), (-.182, .505)]), top[:1] * [1, 0] + [0, 1.10], top, top[-1:] * [1, 0] + [0, 1.10]]), [.035, .035] + [0] * 36, 6)
+    panel('body', PA, flank(sg, Yd, .014), ol, out=outx(sg), grid=9, roll=.0045, lip=.020, edge=.018, door=d,
+          lines=net(-.170, .915, (), Yd, .014) + (dentnet(.27, .795, .105, .085) if sg > 0 else dentnet(.42, .74, .12, .09)))
+    # the cab's corner behind the door, and the sill below the door
+    zt = lin(-.232, -.188, 5); panel('body', PA, flank(sg), np.concatenate([A([(-.232, .470), (-.188, .470)]), np.stack([zt[::-1], np.full(5, 1.130)], 1)]), out=outx(sg), grid=9, roll=.0035, lip=.016, edge=.016, lines=net(-.229, -.191, step=.018))
+    panel('body', pa(.10), flank(sg), A([(-.183, .448), (.930, .448), (.930, .499), (-.183, .499)]), out=outx(sg), grid=.04, roll=.004, lip=.030, edge=.02)
+# ================================================================ the bed's sides, with the rails on top
+Yr = lambda z: np.full_like(np.asarray(z, float), 1.200)
+BZ0 = -.296
+for sg in (1, -1):
+    arc = ARCHR[(ARCHR[:, 1] >= .468)][1:-1]
+    bottom = A([(TAIL, .530), (ZR - .495, .500)]); up = arc; front = A([(ZR + .495, .470), (BZ0, .470)])
+    zt = lin(BZ0, TAIL, 56); top = np.stack([zt, s_end(Yr, .022, zt, .868)], 1)
+    holes = []
+    for zc in (-.52, -1.40, -2.50): a, b = s_end(Yr, .022, A([zc]), .930)[0], s_end(Yr, .022, A([zc]), .890)[0]; holes.append(rounded(A([(zc - .046, a), (zc + .046, a), (zc + .046, b), (zc - .046, b)]), .008, 3))
+    panel('body', PA, flank(sg, Yr, .022), np.concatenate([bottom, up, front, top]), holes, out=outx(sg), grid=9, roll=.0045, lip=.024, holelip=.03, edge=.018,
+          lines=net(TAIL + .012, -.306, [TAIL + d for d in (.030, .020)], Yr, .022) + offs(ARCHR, (.014, .027, .033, .040, .052), ZR) + (dentnet(-2.34, .87, .17, .09) if sg > 0 else rows(-1.08, -2.34, (.968, .990, 1.004, 1.020, 1.028), .035)))
+    for zc in (-.52, -1.40, -2.50): box('body', (sg * .910, 1.150, zc), (.055, .012, .11), UND, .001)
+# ================================================================ the face: a flat upright front with two long lamps and our own grille
+def face(q, o=0.): x, y = q[:, 0], q[:, 1]; return np.stack([x, y, NOSE + .007 * np.clip(1 - (x / .93) ** 2, 0, 1) - .012 * smooth(1.085, 1.115, y) + o], 1)
+FX = .9215
+topx = lin(FX, -FX, 40); topy = hood(np.stack([np.clip(topx, -HX, HX), np.full(40, NOSE - .006)], 1))[:, 1] - .0085
+outline = np.concatenate([A([(-FX, .700), (FX, .700), (FX, .857), (.851, .857), (.851, 1.038), (FX, 1.038)]), np.stack([topx, topy], 1), A([(-FX, 1.038), (-.851, 1.038), (-.851, .857), (-FX, .857)])])
+lamp = lambda s: rounded(A([(s * .692 - .146, .862), (s * .692 + .146, .862), (s * .692 + .146, 1.030), (s * .692 - .146, 1.030)]), .016, 4)
+GR = rounded(A([(-.522, .832), (.522, .832), (.522, 1.060), (-.522, 1.060)]), .022, 5)
+panel('body', PA, face, outline, [GR, lamp(1), lamp(-1)], out=Z, grid=.04, roll=.005, lip=.014, holelip=.055, edge=.018, lines=rows(-.90, .90, (.709, .718, .800, .807, 1.084, 1.094), .03) + [even(inset(h if area(h) > 0 else h[::-1], -d), .016, True) for h in (GR, lamp(1), lamp(-1)) for d in (.008, .019)]) # (two rows of points close round every opening: the shade under the mouldings stays under them)
+for s in (1, -1):
+    cx = s * .692; hw, hh, cy = .140, .078, .946
+    # bezel, bowl, bulb, fluted lens. The left lens has gone yellow (so has what lies behind it)
+    ring = even(rounded(A([(cx - .143, .866), (cx + .143, .866), (cx + .143, 1.026), (cx - .143, 1.026)]), .014, 4), .02, True)
+    sweep('body', face(ring, .0015), rounded(rect(.010, .012), .0035, 3), chrome(.55 if s > 0 else .72), Z, closed=True)
+    def bowl(u, v, cx=cx): a, b = 2 * u - 1, 2 * v - 1; return V3(cx + hw * a, cy + hh * b, NOSE - .012 - .050 * np.clip(1 - np.abs(a) ** 2.4, 0, 1) ** .5 * np.clip(1 - np.abs(b) ** 2.4, 0, 1) ** .5 + .0017 * np.abs(np.sin(u * math.pi * 19)) * np.clip(2.2 * (1 - np.abs(a) ** 6), 0, 1) - .0012 * np.clip(1 - np.abs(b - .12) / .06, 0, 1))
+    gsheet('body', ('reflector', (0, 0, 0, 1)), bowl, 114, 30, Z)
+    sweep('body', face(ring, -.012), rounded(rect(.006, .012), .001, 1), genm(.42, .405, .33, .52) if s > 0 else genm(.45, .45, .44, .4), Z, closed=True)
+    lathe('body', [(.021, -.0625), (.018, -.056), (.010, -.052), (0, -.051)], ('low', (0, 0, 0, 1)), (cx, cy, NOSE), Z, 24)
+    def lens(u, v, cx=cx): a, b = 2 * u - 1, 2 * v - 1; return V3(cx + (hw - .003) * a, cy + (hh - .002) * b, NOSE - .004 + .012 * (1 - a ** 4) * (1 - b ** 4) + .0011 * np.sin(u * 78.5) ** 2 * (np.abs(b) < .9))
+    gsheet('body', ('clear', (0, 0, 0, 1)), lens, 101, 12, Z)
+    # the corner lamp, amber, round the corner of the nose
+    path = cr(A([(.854, NOSE + .0075), (.888, NOSE + .0070), (.916, NOSE + .0035), (.935, NOSE - .008), (.9485, NOSE - .026), (.9575, NOSE - .050), (.9665, NOSE - .080), (.9735, NOSE - .112), (.9775, NOSE - .139)]), lin(0, 1, 40))
+    def corner(u, v, s=s, path=path):
+        i = u * (len(path) - 1); px, pz = np.interp(i, np.arange(len(path)), path[:, 0]), np.interp(i, np.arange(len(path)), path[:, 1]); tx, tz = np.gradient(path[:, 0]), np.gradient(path[:, 1]); n = unit(np.stack([-tz, tx], 1)); nx, nz = np.interp(i, np.arange(len(path)), n[:, 0]), np.interp(i, np.arange(len(path)), n[:, 1])
+        bulge = .0055 * np.clip(1 - np.abs(2 * v - 1) ** 6, 0, 1) * np.clip(1 - np.abs(2 * u - 1) ** 14, 0, 1) + .0009 * np.sin(v * 47) ** 2 - .002; return V3(s * (px + nx * bulge), .860 + .175 * v, pz + nz * bulge)
+    gsheet('body', ('left' if s > 0 else 'right', (0, 0, 0, 1)), corner, 60, 24, lambda P, s=s: V3(np.full(P.shape[:2], s * .7), np.zeros(P.shape[:2]), np.full(P.shape[:2], .7)))
+    for y in (.8615, 1.0345): sweep('body', V3(s * path[:, 0], np.full(len(path), y), path[:, 1]), rounded(rect(.010, .006), .002, 2), satin(.75), Y)
+    sweep('body', V3(np.full(10, s * .855), lin(.862, 1.034, 10), np.full(10, NOSE + .006)), rounded(rect(.008, .008), .002, 2), satin(.75), Z)
+# ---------------- the grille: a painted bar round it, a dark mesh, five thin upright bars (one broken)
+rim = even(rounded(A([(-.515, .839), (.515, .839), (.515, 1.053), (-.515, 1.053)]), .020, 5), .025, True)
+sweep('body', face(rim, .004), rounded(rect(.026, .022), .009, 3), pa(.06), Z, closed=True)
+gsheet('body', UND, lambda u, v: V3(-.54 + 1.08 * u, .81 + .27 * v, np.full(u.shape, NOSE - .11)), 6, 4, Z)
+MSH = gen(.040, .040, .042, .45) # (black enamel with salt on it: the mesh is seen, not a hole)
+for y in lin(.852, 1.040, 9): box('body', (0, y, NOSE - .074), (1.03, .0040, .008), MSH, 0)
+for x in lin(-.50, .50, 41): box('body', (x, .946, NOSE - .080), (.0034, .21, .006), MSH, 0)
+ARG = gen(.27, .27, .26, .62) # silver paint on plastic, gone chalky: black bars before a black mesh were one dark hole from ten metres
+for i, x in enumerate((-.342, -.171, 0, .171, .342)):
+    k0 = mark()
+    if i == 1: # broken off: a stub from above, the piece below leaning
+        box('body', (x, 1.018, NOSE - .030), (.024, .070, .026), ARG, .006); k0 = mark(); box('body', (x, .885, NOSE - .032), (.023, .095, .024), ARG, .006, turn(Z, -13))
+    else: box('body', (x, .946, NOSE - .022), (.030, .214, .028), ARG, .008)
+for y in (.893, .946, .999): box('body', (0 if y > .9 else .09, y, NOSE - .034), (1.03 if y > .9 else .85, .015, .016), ARG, .004) # three long bars behind the upright ones; the lowest has lost its end
+# below the grille and the lamps: the pressed lip over the bumper, then the valance under it
+panel('body', pa(.16), lambda q: np.stack([q[:, 0], q[:, 1], NOSE - .050 - .075 * smooth(.50, .38, q[:, 1]) - .095 * smooth(.66, .93, np.abs(q[:, 0])) ** 2], 1), rounded(A([(-.74, .385), (.74, .385), (.93, .56), (.93, .71), (-.93, .71), (-.93, .56)]), .04, 4),
+      [rounded(A([(s * .42 - .15, .405), (s * .42 + .15, .405), (s * .42 + .16, .470), (s * .42 - .16, .470)]), .025, 4) for s in (1, -1)], out=Z, grid=.05, roll=.004, lip=.012, holelip=.02)
+for s in (1, -1): box('body', (s * .42, .437, NOSE - .20), (.36, .11, .02), UND, 0)
+# ================================================================ cab above the belt
+gx = lambda y: .953 - .165 * (np.asarray(y, float) - 1.13) - .075 * (np.asarray(y, float) - 1.13) ** 2
+za = lambda y: .930 - 1.085 * (np.asarray(y, float) - 1.13) - .06 * np.sin(np.clip((np.asarray(y, float) - 1.13) / .57, 0, 1) * math.pi) * -.5 # the door frame's front edge
+side = lambda sg, o=0.: (lambda q: np.stack([sg * (gx(q[:, 1]) + o), q[:, 1], q[:, 0]], 1))
+YT = 1.7045
+ysf = lin(1.132, 1.655, 16)
+FR = np.concatenate([A([(-.182, 1.132)]), np.stack([za(ysf), ysf], 1), A([(za(1.69) - .02, 1.690), (za(1.70) - .05, YT), (-.182, YT)])])
+FR = rounded(FR, [.004] + [0] * 16 + [.02, .02, .012], 4)
+wy = lin(1.190, 1.640, 12)
+WIN = np.concatenate([A([(-.066, 1.188)]), np.stack([za(wy) - .074, wy], 1), A([(za(1.662) - .10, 1.660), (-.066, 1.660)])])
+WIN = rounded(WIN, [.035] + [.02] + [0] * 10 + [.02, .045, .045], 5)
+for sg in (1, -1):
+    d = 1 if sg > 0 else 2; O = A([sg, 0, 0.])
+    panel('body', PA, side(sg, .004), FR, [WIN], out=O, grid=.04, roll=.005, lip=.022, holelip=.014, edge=.018, door=d)
+    L = lambda P, o=0., sg=sg: side(sg, o)(A(P, float))
+    W_ = WIN if area(WIN) > 0 else WIN[::-1]
+    sweep('body', L(even(inset(W_, .004), .03, True), -.008), rounded(rect(.012, .016), .004, 2), RUB, O, closed=True, door=d) # rubber in the frame
+    VZ = .530; VT = A([(VZ, 1.196), (VZ - .02, 1.425)]); VT = A([(VZ + .015, 1.192), (VZ - .015, float(np.interp(VZ - .015, (za(wy) - .074)[::-1], wy[::-1])))]) # the bar of the little window that turns
+    sweep('body', L(even(VT, .05), -.008), rounded(rect(.020, .018), .005, 2), satin(.7), O, door=d)
+    tri = A([(VZ + .032, 1.212), (za(1.215) - .091, 1.212), (VZ + .002, float(np.interp(VZ + .002, (za(wy) - .092)[::-1], wy[::-1])))]); sweep('body', L(even(rounded(tri, .016, 4), .025, True), -.010), rounded(rect(.010, .010), .003, 2), satin(.7), O, closed=True, door=d)
+    gl = inset(W_, -.004)
+    panel('body', GL, side(sg, -.012), gl, out=O, grid=.12, roll=.001, lip=0, edge=.08, door=d)
+    sweep('body', [(sg * .958, 1.1335, .915), (sg * .958, 1.1335, -.176)], rounded(rect(.014, .010), .003, 2), RUB, Y, dense=20, door=d) # the felt at the belt
+    # behind the door: the cab's rear pillar
+    panel('body', PA, side(sg, .002), A([(-.232, 1.130), (-.188, 1.130), (-.188, YT), (-.232, YT)]), out=O, grid=.03, roll=.0035, lip=.016, edge=.02)
+# ---------------- windscreen
+def screen(u, v, o=0.):
+    u, v = np.asarray(u, float), np.asarray(v, float); hw = .806 - .072 * v; x = u * hw; y = 1.172 + .530 * v - .012 * u * u * (1 - v) - .020 * u * u * v; z = .922 - .645 * v - .085 * np.abs(u) ** 2.2 * (1 - .30 * v) + .014 * np.sin(np.clip(v, 0, 1) * math.pi); return np.stack([x, y + .76 * o, z + .65 * o], -1)
+wsS = lambda q: screen(q[:, 0], q[:, 1]); g_uv = rounded(A([(-.985, .018), (.985, .018), (.978, .978), (-.978, .978)]) * [.76, .84], .06, 7)
+panel('body', GL, lambda q: screen(q[:, 0] / .76, q[:, 1] / .84), g_uv, out=Z, grid=.055, roll=.001, lip=0, edge=.03)
+rimw = inset(even(g_uv, .03, True), -.003); ws = lambda p, o=0.: screen(p[:, 0] / .76, p[:, 1] / .84, o)
+sweep('body', ws(rimw), rounded(rect(.034, .016), .006, 3), RUB, A([0, .76, .65]), closed=True); sweep('body', ws(inset(rimw, -.004), .0085), rounded(rect(.008, .005), .002, 2), satin(.68), A([0, .76, .65]), closed=True)
+for sg in (1, -1): # front pillars: from the glass's rubber to the door's frame
+    def pil(u, v, sg=sg):
+        y = 1.150 + .560 * u; vv = np.clip((y - 1.155) / .535, 0, 1.02); a = screen(np.full(u.shape, 1.022), vv, .002); a[..., 1] = y
+        b = V3(gx(y) + .004, y, za(y) + .004); a = a + (b - a) * 0; return (a * (1 - v[..., None]) + b * v[..., None] + A([.55, .25, .55]) * (.020 * np.sin(math.pi * v) ** .8)[..., None]) * A([sg, 1, 1])
+    gsheet('body', PA, pil, 30, 10, A([sg * .7, .2, .6]))
+    gsheet('body', PA, lambda u, v, sg=sg: pil(u, np.ones(u.shape), sg) + V3(-sg * .030 * v, 0 * u, -.004 * v), 30, 3, A([0, 0, -1.]))
+# ---------------- cowl: the panel under the wipers, its slots
+xc = lin(-.868, .868, 60); foot = lambda x: screen(np.clip(x / .80, -1.06, 1.06), np.zeros(len(x)))
+def cowl(q): x, z = q[:, 0], q[:, 1]; a = np.clip(np.abs(x) / .80, 0, 1.06); edge = .922 - .085 * a ** 2.2; t = np.clip((z - edge) / np.maximum(.990 - edge, .02), 0, 1); return np.stack([x, (1.165 - .010 * a ** 2) * (1 - t) + (1.176 + .006 * np.clip(1 - (x / HX) ** 2, 0, 1)) * t + .004 * np.sin(t * math.pi), z], 1)
+fz = .922 - .085 * np.clip(np.abs(xc) / .80, 0, 1.06) ** 2.2 - .010
+slots = [rounded(A([(x - .038, .951), (x + .038, .951), (x + .038, .961), (x - .038, .961)]), .0045, 3) for x in [s * v for s in (1, -1) for v in (.14, .235, .33, .425, .52)]]
+panel('body', pa(.12), cowl, np.concatenate([np.stack([xc, fz], 1), A([(.868, .986), (-.868, .986)])]), slots, out=Y, grid=.035, roll=.003, lip=.014, holelip=.008); box('body', (0, 1.135, .955), (1.20, .004, .05), UND, 0)
+for x in (.46, -.08): lathe('body', [(.019, 0), (.018, .010), (.011, .018), (0, .019)], BLK, (x, 1.170, .930), (0, 1, .3), 16)
+# ---------------- back of the cab, its corners rounded, the window in it
+def backline(y): # seen from above, from the left door to the right one
+    W = float(flankx(1, A([-.23]), A([y]))[0]) if y < 1.135 else float(gx(y) + .002); r = .048; p = [(W, -.228), (W, -.235)] + [(W - r + r * math.cos(a), -.262 + r - r * math.sin(a)) for a in lin(.45, math.pi / 2, 9)] + [(W * f, -.262) for f in (.80, .55, .28, 0)]; return A(p + [(-x, z) for x, z in p[:-1]][::-1])
+_ys = lin(.60, 1.72, 90); _bk = [backline(y) for y in _ys]; BT = cum(_bk[60])[-1]; _bt = cum(_bk[60]) / BT
+BKX = np.stack([np.interp(lin(0, 1, 240), _bt, b[:, 0]) for b in _bk]); BKZ = np.interp(lin(0, 1, 240), _bt, _bk[60][:, 1])
+def rear(q, o=0.):
+    t, y = q[:, 0] / BT, q[:, 1]; i = np.clip((y - .60) / 1.12 * 89, 0, 88.999); k = i.astype(int); f = i - k; j = np.clip(t * 239, 0, 238.999); a = j.astype(int); g = j - a
+    x = (BKX[k, a] * (1 - g) + BKX[k, a + 1] * g) * (1 - f) + (BKX[k + 1, a] * (1 - g) + BKX[k + 1, a + 1] * g) * f; z = np.interp(t, lin(0, 1, 240), BKZ); return np.stack([x, y, z + o], 1)
+rout = lambda P: np.stack([np.sign(P[:, 0]) * smooth(.82, .92, np.abs(P[:, 0]) + .2 * np.maximum(P[:, 1] - 1.13, 0)), np.zeros(len(P)), -1.3 * smooth(-.214, -.245, P[:, 2])], 1)
+bm_ = BT / 2; RW = rounded(A([(bm_ - .635, 1.245), (bm_ + .635, 1.245), (bm_ + .615, 1.625), (bm_ - .615, 1.625)]), .055, 8)
+cols = [np.stack([np.full(24, t), lin(.66, 1.70, 24)], 1) for t in [bm_ * f for f in (.012, .028, .045, .063, .085, .11)] + [BT - bm_ * f for f in (.012, .028, .045, .063, .085, .11)]]
+panel('body', PA, rear, A([(0, .640), (BT, .640), (BT, YT), (0, YT)]), [RW], out=rout, grid=.05, roll=.004, lip=.016, holelip=.012, edge=.02, lines=cols + [np.stack([lin(.02, BT - .02, 40), np.full(40, y)], 1) for y in (1.14, 1.19, 1.66)])
+rw = even(inset(RW, -.003), .03, True); sweep('body', rear(rw), rounded(rect(.028, .016), .006, 3), RUB, -Z, closed=True); panel('body', GL, lambda q: rear(q, .006), RW, out=-Z, grid=.1, roll=.001, lip=0, edge=.04)
+for t in (bm_ - .215, bm_ + .215): sweep('body', rear(np.stack([np.full(8, t), lin(1.25, 1.62, 8)], 1), -.001), rounded(rect(.018, .010), .003, 2), satin(.66), -Z) # the sliding panes' bars
+sweep('body', rear(np.stack([lin(bm_ - .625, bm_ + .625, 30), np.full(30, 1.249)], 1), -.003), rounded(rect(.010, .012), .003, 2), satin(.7), -Z)
+for t, y, r_, c in ((bm_ + .50, 1.325, .042, (.60, .63, .62)), (bm_ + .41, 1.305, .030, (.55, .40, .28))): # stickers the sun has eaten
+    f = lambda q, t=t, y=y: rear(q + A([t, y]), -.002); panel('body', gen(*c, .6), f, circle(r_, 24), out=-Z, grid=.05, roll=.0003, lip=0); panel('body', gen(*(.8 * A(c) + .12), .6), lambda q, f=f: f(q) - Z * .0004, circle(r_ * .62, 20), out=-Z, grid=.05, roll=.0003, lip=0)
+# ---------------- roof, with its drip rails
+HWR, RB = .846, -.262
+RZF = lambda x: .292 - .070 * (np.abs(x) / HWR) ** 2.2
+def roof(q):
+    x, z = q[:, 0], q[:, 1]; dx, f, b = HWR - np.abs(x), RZF(x) - z, z - RB; r = .150; dz = np.minimum(f, b); d = np.clip(r - np.hypot(np.maximum(r - dx, 0), np.maximum(r - dz, 0)), 0, r) / r
+    y = 1.699 + .070 * np.sin(d * math.pi / 2) ** .92 + .022 * np.clip(1 - (x / HWR) ** 2, 0, 1) * np.clip(1 - ((z - .01) / .42) ** 2, 0, 1) * d; return np.stack([x, y, z], 1)
+xr = lin(-HWR, HWR, 52); outl = rounded(np.concatenate([np.stack([xr, RZF(xr)], 1), A([(HWR, RB), (-HWR, RB)])]), [.035] + [0] * 50 + [.035, .07, .07], 9); outl = outl if area(outl) > 0 else outl[::-1]
+panel('body', PA, roof, outl, out=Y, grid=.04, roll=.003, lip=.012, edge=.018, lines=[even(inset(even(outl, .03, True), d), .03, True) for d in (.008, .018, .032, .050, .072, .100)])
+def rail(sg):
+    ys = lin(1.19, 1.66, 24); return A([(sg * (gx(y) + .014), y, za(y) + .016) for y in ys] + [(sg * (gx(y) + .013), y, z) for y, z in ((1.695, za(1.695) + .004), (1.7135, .26), (1.715, .14), (1.715, 0), (1.715, -.12), (1.714, -.225))])
+for sg in (1, -1): sweep('body', rail(sg), A([(-.012, -.004), (.012, -.004), (.013, .010), (.0095, .010), (.008, .000), (-.012, .000)]) * A([-sg, 1]), pa(.20), Y, ang=30)
+# ================================================================ the bed: ribbed floor, inner walls, housings over the wheels, the front wall
+def floor(u, v):
+    x = -.852 + 1.704 * u; f = np.abs(((x / .142) % 1) - .5) * 2; y = .742 + .016 * smooth(.40, .66, f) * (np.abs(x) < .80); return V3(x, y, -.325 - 2.375 * v)
+ub = np.unique(np.concatenate([(np.arange(-6, 7)[:, None] * .142 / 1.704 + .5 + A([-.028, -.018, .018, .028])[None]).ravel(), [0, 1]]).clip(0, 1)); gsheet('body', pa(.34, .55), floor, ub, 30, Y); gsheet('body', UND, lambda u, v: floor(u, v) - A([0, .035, 0]), 4, 4, -Y)
+for sg in (1, -1):
+    # inner wall, from the rail's edge down to the floor, with two pressed ribs
+    def wall(u, v, sg=sg): y = .735 + .456 * v; x = .851 + .016 * smooth(.86, 1.0, v) - .006 * (np.exp(-((v - .33) / .045) ** 2) + np.exp(-((v - .62) / .045) ** 2)); return V3(sg * x, y, -.32 - 2.385 * u)
+    gsheet('body', pa(.14, .10), wall, 40, 40, (-sg, 0, 0))
+    hh = lambda t: .192 * np.maximum(1 - np.abs(t) ** 3.2, 0) ** (1 / 2.4); T = np.sin(lin(-math.pi / 2, math.pi / 2, 34)); Wp = A([(.862, 0), (.66, 0), (.632, -.004), (.615, -.016), (.608, -.036), (.606, -.055)])
+    def hs(u, v, sg=sg): return np.stack([np.stack([np.full(len(u), sg * Wp[j][0]), np.maximum(.742 + hh(T) + Wp[j][1], .742), ZR + .50 * T], 1) for j in range(6)], 1)
+    sheet('body', pa(.20, .30), hs, 34, 6, lambda P, sg=sg: np.stack([np.full(P.shape[:2], -sg * .3), np.ones(P.shape[:2]), np.zeros(P.shape[:2])], -1)); sheet('body', pa(.25, .20), lambda u, v, sg=sg: np.stack([V3(np.full(len(u), sg * .606), .742 + np.maximum(hh(T) - .055, 0) * w, ZR + .50 * T) for w in v], 1), 34, 4, (-sg, 0, 0))
+panel('body', pa(.16, .05), lambda q: np.stack([q[:, 0], q[:, 1], -.300 - .010 * smooth(.93, .97, q[:, 1]) * smooth(1.10, 1.06, q[:, 1]) * smooth(.74, .70, np.abs(q[:, 0]))], 1), A([(-.855, .62), (.855, .62), (.868, 1.196), (-.868, 1.196)]), out=Z, grid=.06, roll=.006, lip=.028)
+panel('body', pa(.22, .20), lambda q: np.stack([q[:, 0], q[:, 1], np.full(len(q), -.330)], 1), A([(-.855, .74), (.855, .74), (.862, 1.196), (-.862, 1.196)]), out=-Z, grid=.08, roll=.004, lip=0)
+sweep('body', [(-.866, 1.197, -.315), (.866, 1.197, -.315)], rounded(rect(.040, .016), .006, 3), pa(.10, .2), Y, dense=20)
+for x in (-.55, 0, .55): sweep('body', [(x, .75, -.338), (x, 1.17, -.338)], rounded(rect(.055, .012), .005, 2), pa(.2, .15), -Z)
+for sg in (1, -1): sweep('body', [(sg * .850, .744, -.33), (sg * .850, .744, -2.70)], rounded(rect(.022, .014), .004, 2), pa(.45, .35), Y, dense=16)
+# ---------------- the corner posts at the tail, with their upright lamps: red over amber over clear
+tail_face = lambda q, o=0.: np.stack([q[:, 0], q[:, 1], np.full(len(q), TAIL - o)], 1)
+for sg in (1, -1):
+    ys = lin(.532, 1.188, 40); ex = flankx(sg, np.full(40, TAIL), ys)
+    po = np.concatenate([A([(sg * .841, .532)]), np.stack([sg * ex, ys], 1), A([(sg * .841, 1.196)])]); po = po if area(po) > 0 else po[::-1]
+    lh = rounded(A([(sg * .901 - .049, .768), (sg * .901 + .049, .768), (sg * .901 + .049, 1.132), (sg * .901 - .049, 1.132)]), .014, 4)
+    panel('body', PA, tail_face, po, [lh], out=-Z, grid=.045, roll=.0045, lip=.014, holelip=.03, edge=.016)
+    gsheet('body', pa(.14, .1), lambda u, v, sg=sg: V3(np.full(u.shape, sg * .842), .532 + .66 * u, TAIL + .075 * v), 12, 4, (-sg, 0, 0))
+    ring = even(rounded(A([(sg * .901 - .047, .770), (sg * .901 + .047, .770), (sg * .901 + .047, 1.130), (sg * .901 - .047, 1.130)]), .013, 4), .02, True)
+    sweep('body', tail_face(ring, .002), rounded(rect(.008, .010), .003, 2), satin(.72), -Z, closed=True)
+    box('body', (sg * .901, .950, TAIL + .040), (.092, .355, .012), genm(.35, .06, .05, .45), 0)
+    def lensT(y0, y1, mat, sg=sg):
+        def f(u, v): a, b = 2 * u - 1, 2 * v - 1; return V3(sg * .901 + .0435 * a, (y0 + y1) / 2 + (y1 - y0) / 2 * b, TAIL + .001 - .016 * (1 - a ** 6) * (1 - b ** 8) - .0008 * np.sin(u * 37) ** 2)
+        gsheet('body', (mat, (0, 0, 0, 1)), f, 38, 12, -Z)
+    lensT(.956, 1.128, 'tail'); lensT(.862, .952, 'left' if sg > 0 else 'right'); lensT(.772, .858, 'reverse')
+    lathe('body', [(0, .0195), (.022, .019), (.027, .0165)], ('brake', (0, 0, 0, 1)), (sg * .901, 1.040, TAIL + .001), -Z, 28)
+    for y in (.860, .954): box('body', (sg * .901, y, TAIL - .014), (.088, .006, .006), satin(.75), .0015)
+    for y in (.792, 1.110): lathe('body', [(.0046, .0), (.0042, .0035), (0, .0045)], chrome(.85), (sg * .901, y, TAIL - .0155), -Z, 10)
+# a lens cracked long ago, mended with red tape (right side), its corner lifting
+k0 = mark(); box('body', (-.903, 1.048, TAIL - .0175), (.094, .044, .0016), gen(.30, .016, .012, .30), .0006, turn(Z, 17)); box('body', (-.897, 1.012, TAIL - .0182), (.070, .040, .0014), gen(.36, .022, .016, .26), .0006, turn(Z, -9))
+# ---------------- the sill under the tailgate
+panel('body', pa(.20), lambda q: np.stack([q[:, 0], q[:, 1], np.full(len(q), TAIL + .012) + .02 * smooth(.62, .54, q[:, 1])], 1), A([(-.842, .540), (.842, .540), (.842, .697), (-.842, .697)]), out=-Z, grid=.07, roll=.004, lip=.04)
+# ================================================================ tailgate: pressed field, the name in small pressed letters, bowed and dented, its latch
+k0 = mark(); TG = (.8355, .705, 1.193)
+def bow(x, y): return .015 * np.clip(1 - (x / .84) ** 2, 0, 1) * smooth(.70, 1.19, y) ** 1.5 + .012 * np.exp(-(((x + .31) / .12) ** 2 + ((y - .90) / .085) ** 2)) + .004 * np.exp(-(((x - .47) / .07) ** 2 + ((y - 1.00) / .05) ** 2))
+def gate(q, o=0.): x, y = q[:, 0], q[:, 1]; d = np.minimum(np.minimum(.700 - np.abs(x), y - .775), 1.085 - y); return np.stack([x, y, TAIL + .004 + .011 * smooth(-.003, .012, d) + bow(x, y) - o], 1)
+fr_ = lambda d: rounded(A([(-.700 + d, .775 + d), (.700 - d, .775 + d), (.700 - d, 1.085 - d), (-.700 + d, 1.085 - d)]), .03, 5)
+panel('body', PA, gate, rounded(A([(-TG[0], TG[1]), (TG[0], TG[1]), (TG[0], TG[2]), (-TG[0], TG[2])]), .014, 4), out=-Z, grid=.04, roll=.0045, lip=.038, edge=.018, lines=[even(fr_(d), .03, True) for d in (-.006, 0, .006, .013)] + dentnet(-.31, .90, .12, .085))
+panel('body', pa(.24, .3), lambda q: np.stack([q[:, 0], q[:, 1], TAIL + .047 + bow(q[:, 0], q[:, 1])], 1), A([(-.828, .712), (.828, .712), (.828, 1.186), (-.828, 1.186)]), out=Z, grid=.08, roll=.004, lip=0)
+sweep('body', [(x, 1.1925, TAIL + .026 + bow(x, 1.19)) for x in lin(-.826, .826, 40)], rounded(rect(.048, .014), .006, 3), pa(.12, .2), Y)
+WORD = 'DRAYTON'
+for i, ch in enumerate(WORD):
+    x = (3 - i) * .092; y = .905; z = float(gate(A([[x, y]]))[0, 2]); words('body', ch, .070, .0062, frame((x, y, z + .0012), -Z, Y), CR, .0022, bold=.0017)   # (picked out in the cream of the second colour: in body colour nobody can read them)
+# latch: a flat paddle in a shallow cup, top and middle
+box('body', (0, 1.138, TAIL + bow(0, 1.138) + .0005), (.170, .060, .006), BLK, .002); box('body', (0, 1.133, TAIL + bow(0, 1.138) - .006), (.130, .034, .010), satin(.66), .004); box('body', (0, 1.122, TAIL + bow(0, 1.138) - .011), (.094, .010, .006), satin(.6), .0025)
+for sg in (1, -1): # the hinge ends and the stay cables' studs
+    lathe('body', [(.014, 0), (.013, .006), (0, .008)], steel((.3, .28, .25), .8), (sg * .80, 1.13, TAIL + .006), -Z, 12); lathe('body', [(.020, 0), (.019, .022), (0, .025)], RUSTY, (sg * .838, .710, TAIL + .02), X * sg, 14)
+# ================================================================ bumpers (kept as pieces that come off: `loose`)
+def bpath(y, out=0., zc=2.522, hw=.930):
+    xs = lin(-1, 1, 101); t = np.abs(xs); k = .86; w = np.clip((t - k) / (1 - k), 0, 1); px = np.sign(xs) * np.where(t < k, t / k * hw, hw + (1.000 - hw) * np.sin(w * math.pi / 2)); pz = zc - .012 * (np.minimum(t, k) / k) ** 2 - .150 * (1 - np.cos(w * math.pi / 2))
+    path = np.stack([px, np.full(101, y), pz], 1); T = unit(np.gradient(path, axis=0)); n = unit(np.cross(T, Y)); n *= np.where((n * (path - A([0, y, 1.6]))).sum(1, keepdims=True) < 0, -1, 1); return path + n * out, n
+k0 = mark(); path, nout = bpath(.600)
+prof = A([(-.1005, -.052), (-.1030, -.016), (-.0960, .002), (-.0800, .012), (-.0400, .0165), (0, .017), (.0400, .0165), (.0800, .012), (.0960, .002), (.1030, -.016), (.1005, -.052), (.0920, -.052), (.0940, -.022), (.0820, -.004), (.0300, .006), (-.0300, .006), (-.0820, -.004), (-.0940, -.022), (-.0920, -.052)])
+sweep('body', path, prof, chrome(.52), nout, ang=50, caps=True)
+p2, n2 = bpath(.588, .0205); sweep('body', p2[6:-6], rounded(rect(.050, .016), .006, 3), RUB, n2[6:-6])
+for x in (-.55, .55): box('body', (x, .575, 2.42), (.09, .11, .18), FRAME, .008)
+def askew(k0, c, a): M = turn(Z, a); warp('body', k0, lambda P: (P - c) @ M.T + c)
+k1 = mark(); c = A([.02, .490, 2.540]); box('body', c + A([0, 0, -.006]), (.320, .165, .008), steel((.30, .30, .28), .75), .002)
+add('body', A([[(c[0] - .1525, c[1] - .076, c[2] + .0005), (c[0] + .1525, c[1] - .076, c[2] + .0005), (c[0] + .1525, c[1] + .076, c[2] + .0005)], [(c[0] - .1525, c[1] - .076, c[2] + .0005), (c[0] + .1525, c[1] + .076, c[2] + .0005), (c[0] - .1525, c[1] + .076, c[2] + .0005)]]), np.broadcast_to(Z, (2, 3, 3)), ('plate', (0, 0, 0, 1)), 0, A([[(0, 0), (1, 0), (1, 1)], [(0, 0), (1, 1), (0, 1)]])); askew(k1, c, -3.6)
+warp('body', k0, lambda P: P + np.stack([np.zeros(len(P)), -.014 * smooth(-.25, -.95, P[:, 0]), -.030 * smooth(-.22, -.66, P[:, 0]) + .007 * np.exp(-((P[:, 0] + .72) / .06) ** 2)], 1)); loose(k0, 1)
+# the step bumper at the back: painted steel, chequered steps gone to rust, a ball, the plate
+k0 = mark(); BP = steel((.19, .185, .175), .56)
+for s in (1, -1):
+    box('body', (s * .635, .528, TAIL - .069), (.66, .138, .100), BP, .012); box('body', (s * .975, .528, TAIL - .030), (.045, .138, .115), BP, .016)
+    box('body', (s * .635, .5995, TAIL - .066), (.60, .006, .084), steel((.13, .115, .10), .82), .002)
+    for i in range(10):
+        for j in range(3): box('body', (s * (.365 + i * .059), .6040, TAIL - .037 - j * .029), (.028, .004, .0068), steel((.22, .20, .17), .80), .0014, turn(Y, 42 if (i + j) % 2 else -42), seg=1)
+box('body', (0, .505, TAIL - .030), (.62, .185, .030), BP, .006); box('body', (0, .452, TAIL - .070), (.62, .040, .100), BP, .010); box('body', (0, .598, TAIL - .066), (.62, .010, .092), BP, .003)
+lathe('body', [(.030, .603), (.030, .612), (.015, .617), (.0135, .632), (.021, .640), (.0250, .650), (.0250, .662), (.018, .678), (.008, .684), (0, .685)], chrome(.8), (0, 0, TAIL - .075), Y, 28)
+c = A([0, .535, TAIL - .1135]); box('body', c + A([0, 0, .040]), (.34, .18, .06), BP, .006)
+add('body', A([[(.1525, c[1] - .076, c[2]), (-.1525, c[1] - .076, c[2]), (-.1525, c[1] + .076, c[2])], [(.1525, c[1] - .076, c[2]), (-.1525, c[1] + .076, c[2]), (.1525, c[1] + .076, c[2])]]), np.broadcast_to(-Z, (2, 3, 3)), ('plate', (0, 0, 0, 1)), 0, A([[(0, 0), (1, 0), (1, 1)], [(0, 0), (1, 1), (0, 1)]]))
+for x in (-.14, .14): lathe('body', [(.006, 0), (.0055, .003), (0, .0045)], RUSTY, (x, .598, c[2]), -Z, 8)
+warp('body', k0, lambda P: P + np.stack([np.zeros(len(P)), -.012 * smooth(.3, .98, P[:, 0]), .012 * smooth(.55, .98, P[:, 0])], 1)); loose(k0, 2)
+for x in (-.43, .43): box('body', (x, .53, -2.71), (.07, .10, .14), FRAME, .006)
+# ================================================================ bright work: the strip on the lower crease, handles, mirrors, lamps, letters, filler, aerial
+def strip(sg, z0, z1, door=0, m=None):
+    n = int(abs(z1 - z0) / .05) + 2; q = np.stack([lin(z0, z1, n), np.full(n, .672)], 1); P = flank(sg)(q) + A([sg * .0035, 0, 0]); sweep('body', P, A([(-.0112, -.006), (.0112, -.006), (.0105, .0022), (.0050, .0046), (-.0050, .0046), (-.0105, .0022)]) [:, :], m or satin(.66), A([sg, 0, 0]), door=door, ang=50)
+    for z in (z0, z1): box('body', flank(sg)(A([[z, .672]]))[0] + A([sg * .0042, 0, 0]), (.012, .025, .012), BLK, .003, door=door)
+for sg in (1, -1):
+    d = 1 if sg > 0 else 2
+    strip(sg, 2.180, 2.375); strip(sg, .945, 1.160); strip(sg, -.170, .918, d); strip(sg, -2.215, -2.690)
+    if sg > 0: strip(sg, -.315, -1.140)
+    else: # this piece is gone: its line kept the old colour, its clips rust
+        strip(sg, -.815, -1.140); n_ = 24; P_ = flank(sg)(np.stack([lin(-.31, -.80, n_), np.full(n_, .672)], 1)); sweep('body', P_ + A([sg * .0006, 0, 0]), rounded(rect(.022, .0012), .0004, 1), pa(0, 0, 1), A([sg, 0, 0]))
+        for z in lin(-.36, -.76, 4): lathe('body', [(.0052, .0006), (.0042, .0016), (0, .0016)], gen(.075, .035, .02, .95), flank(sg)(A([[z, .672]]))[0], (sg, 0, 0), 10)
+    # door handle: a black paddle in a bright cup, the lock under it
+    o = A([sg, 0, 0.]); P = flank(sg)(A([[-.062, 1.040]]))[0]; fr = frame(P, o, Y)
+    turned('body', rounded(rect(.172, .062), .018, 5), [(0, -.004), (.0, .0035), (.004, .0065), (.012, .0035)], fr, chrome(.62), door=d); turned('body', rounded(rect(.138, .034), .010, 4), [(0, .002), (.002, .013), (.006, .016)], fr, BLK, door=d)
+    lathe('body', [(.0125, 0), (.012, .005), (.008, .0068), (.0012, .006), (0, .0055)], chrome(.6), flank(sg)(A([[-.075, .975]]))[0], o, 20, door=d)
+    # door mirror: a square head standing off on a bent tube frame
+    h = A([sg * 1.140, 1.335, .745])
+    a0 = flank(sg)(A([[.800, 1.085]]))[0]; a1 = A([sg * gx(1.19), 1.19, .760]); b0 = flank(sg)(A([[.640, 1.040]]))[0]
+    for pts in ([a1, a1 + A([sg * .05, .03, -.004]), h + A([-sg * .065, -.085, .004]), h + A([sg * .045, -.082, .008])], [a0, a0 + A([sg * .06, -.004, 0]), h + A([-sg * .075, -.150, -.004]), h + A([0, -.082, .006])], [b0, b0 + A([sg * .05, .02, .01]), h + A([-sg * .085, -.118, .006])]):
+        tube('body', cr(A(pts), lin(0, 1, 18)), .0075, satin(.68), 10, door=d)
+        lathe('body', [(.019, -.004), (.018, .004), (.011, .009), (0, .010)], satin(.7), pts[0], o, 14, door=d)
+    ax = unit(A([-sg * .16, .02, -1.0])); fr = frame(h, ax, Y)
+    turned('body', rounded(rect(.165, .150), .032, 6), [(.022, -.050), (.006, -.040), (0, -.022), (0, .006), (.004, .010), (.009, .009), (.010, .002)], fr, chrome(.58 if sg > 0 else .70), first=True, last=False, door=d)
+    turned('body', rounded(rect(.146, .131), .024, 6), [(0, -.002), (.001, .0035)], fr, ('mirror', (0, 0, 0, 1)), door=d)
+    if sg < 0: # the right glass is cracked: a star and the lines running from it
+        k = A([.028, -.030]); rr = np.random.default_rng(7)
+        for a in (0.3, 1.2, 1.9, 2.7, 3.6, 4.4, 5.5):
+            p = k.copy(); pts = [p.copy()]
+            for j in range(4): p = p + A([math.cos(a + rr.normal(0, .22)), math.sin(a + rr.normal(0, .22))]) * .022; pts.append(np.clip(p, [-.068, -.060], [.068, .060]))
+            sweep('body', fr(A(pts), .0040), rect(.0009, .0006), gen(.55, .58, .60, .15), ax, door=d, ang=30, caps=False)
+# front wing badge, filler cap on the left of the bed, side lamps at the back
+for sg in (1, -1):
+    P = flank(sg)(A([[1.10, .975]]))[0]; n = normals(flank(sg), A([[1.10, .975]]), outx(sg))[0]; words('body', 'MULE', .036, .006, frame(P + n * .0012, n, Y), chrome(.55), .0008, gap=1.12)
+P = flank(1)(A([[-.80, .985]]))[0]; o = normals(flank(1), A([[-.80, .985]]), outx(1))[0]; P = P + o * .0016; fr = frame(P, o, Y); turned('body', rounded(rect(.168, .150), .026, 6), [(0, -.004), (0, .0022), (.004, .0022)], fr, ('dark', (0, 0, 0, 1))); turned('body', rounded(rect(.159, .141), .023, 6), [(0, .0006), (.0012, .0040), (.006, .0054), (.019, .0054), (.024, .0042)], fr, pa(.16)) # (a flush square door, a dark gap round it)
+for dy, w, h in ((0, .009, .040),): box('body', P + o * .0050 + A([0, dy, .066]), (.004, h, w), BLK, .0015) # (the finger notch, and the rust that starts there)
+lathe('body', [(.0055, .0), (.005, .0022), (0, .0032)], steel((.20, .11, .06), .85), P + o * .0046 + A([0, -.048, -.054]), o, 10)
+base = A([-.835, float(Yh(1.07)) + .004, 1.07]); lathe('body', [(.022, 0), (.019, .006), (.010, .016), (.0055, .032)], satin(.7), base, Y, 16); tube('body', cr(A([base + A([0, .02, 0]), base + A([-.006, .32, -.030]), base + A([.000, .66, -.075]), base + A([.020, .93, -.150])]), lin(0, 1, 24)), .0022, chrome(.7), 6); lathe('body', [(.0046, 0), (.0042, .006), (0, .008)], chrome(.6), base + A([.020, .93, -.150]), (0, 1, -.2), 8)
+# ================================================================ underneath: frame, axles, springs, exhaust, tank, spare, and sheet where a real one has it
+for s in (1, -1):
+    sweep('body', cr(A([(s * .43, .545, 2.38), (s * .43, .545, 1.9), (s * .43, .525, 1.0), (s * .43, .525, -.7), (s * .44, .575, -1.25), (s * .44, .625, -1.68), (s * .44, .565, -2.15), (s * .44, .545, -2.70)]), lin(0, 1, 46)), rounded(rect(.065, .135), .010, 2), FRAME, Y)
+    # leaf springs, their hangers, the shock absorber
+    for j, L_ in enumerate((.66, .52, .38)): sweep('body', cr(A([(s * .545, .485 - j * .015 - .03 * (1 - (L_ / .66) ** 2) * 0, ZR - L_ * 1.05 * (L_ / .66)), (s * .545, .345 - j * .015, ZR), (s * .545, .485 - j * .015, ZR + L_ * (L_ / .66))]), lin(0, 1, 22)), rounded(rect(.062, .011), .002, 1), RUSTY, Y)
+    for z, y in ((ZR - .69, .50), (ZR + .69, .50)): box('body', (s * .52, y, z), (.09, .09, .06), FRAME, .008)
+    box('body', (s * .545, .375, ZR), (.085, .09, .13), FRAME, .008); tube('body', [(s * .50, .34, -1.79), (s * .38, .62, -2.02)], .022, steel((.15, .15, .15), .6), 12)
+    # front suspension: lower arm, coil, disc shield
+    box('body', (s * .62, .34, ZF + .02), (.36, .05, .14), FRAME, .014, turn(Z, s * 4)); tube('body', [(s * .56, .36, ZF + .02), (s * .53, .60, ZF + .03)], .062, steel((.11, .11, .11), .6), 16); tube('body', [(s * .72, .36, ZF - .10), (s * .50, .64, ZF - .16)], .028, steel((.15, .15, .14), .55), 10)
+for z, y in ((2.30, .50), (1.90, .46), (.55, .46), (-.75, .46), (-1.32, .60), (-2.10, .60), (-2.62, .55)): box('body', (0, y, z), (.86, .075, .08), FRAME, .008)
+# engine, gearbox, prop shaft
+box('body', (0, .60, 1.66), (.46, .40, .66), steel((.10, .105, .11), .45), .05); box('body', (0, .375, 1.55), (.30, .10, .42), steel((.07, .07, .07), .45), .03); box('body', (0, .66, 2.22), (.72, .44, .06), steel((.07, .07, .07), .5), .008)
+tube('body', [(0, .48, 1.34), (0, .46, .92), (0, .45, .42)], .130, steel((.17, .17, .16), .45), 18, size=[1.3, 1, .55]); tube('body', [(0, .44, .42), (0, .40, -1.50)], .040, FRAME, 16)
+for z in (.40, -1.46): box('body', (0, .42 if z > 0 else .40, z), (.11, .10, .07), RUSTY, .016)
+# rear axle and differential
+lathe('body', [(0, -.18), (.065, -.172), (.122, -.125), (.150, -.04), (.150, .04), (.120, .115), (.055, .17), (.048, .21)], FRAME, (.02, R, ZR), Z, 30); lathe('body', [(0, -.20), (.07, -.196), (.085, -.180), (.09, -.165)], RUSTY, (.02, R, ZR), Z, 30); tube('body', [(-.74, R, ZR), (.74, R, ZR)], .046, FRAME, 18)
+# exhaust: from under the cab along the right side, silencer, out behind the rear wheel
+tube('body', cr(A([(-.20, .50, 1.35), (-.27, .42, 1.05), (-.31, .40, .60), (-.32, .40, .15)]), lin(0, 1, 18)), .031, RUSTY, 14); lathe('body', [(.031, -.02), (.085, .025), (.093, .06), (.093, .58), (.085, .615), (.031, .66)], RUSTY, (-.32, .40, .17), -Z, 26, f=lambda a, r, h: (r * (1 + .22 * np.cos(a) ** 2 * (r > .06)), h))
+tube('body', cr(A([(-.32, .40, -.48), (-.34, .41, -.95), (-.36, .50, -1.28), (-.37, .60, -1.68), (-.45, .50, -1.98), (-.66, .385, -2.10), (-.86, .346, -2.14)]), lin(0, 1, 36)), .029, RUSTY, 14); lathe('body', [(.030, -.03), (.0315, .0), (.0255, .0), (.0255, -.06), (0, -.06)], RUSTY, (-.882, .343, -2.143), (-1, -.09, -.13), 20)
+# fuel tank on the left, its straps; the spare wheel cranked up under the bed
+box('body', (.64, .545, -.74), (.40, .25, .78), steel((.11, .10, .09), .5), .05)
+for z in (-.50, -.98): box('body', (.64, .545, z), (.415, .262, .035), FRAME, .052)
+lathe('body', [(.20, -.090), (.29, -.105), (.345, -.085), (.362, -.045), (.362, .045), (.345, .085), (.29, .105), (.20, .090)], ('rubber', (0, 0, 0, 1)), (0, .505, -2.28), Y, 48); lathe('body', [(.20, -.075), (.19, -.03), (.10, -.015), (.0, -.015)], steel((.28, .26, .22), .9), (0, .505, -2.28), Y, 32); lathe('body', [(0, .03), (.10, .04), (.20, .075)], steel((.20, .18, .15), .9), (0, .505, -2.28), Y, 32)
+for z, sg in ((-2.02, 1), (-2.02, -1)): box('body', (sg * .895, .385, ZR - .56), (.014, .30, .25), RUB, .004, turn(X, 6)) if sg > 0 else None
+# floors and inner wings: sheet wherever a real one has it, so that no daylight goes through
+gsheet('body', UND, lambda u, v: V3(-.93 + 1.86 * u, np.full(u.shape, .462), .93 - 1.16 * v), 10, 10, -Y)
+gsheet('body', UND, lambda u, v: V3(-.90 + 1.80 * u, .46 + .70 * v, np.full(u.shape, .94)), 8, 6, Z)
+for s in (1, -1):
+    gsheet('body', UND, lambda u, v, s=s: V3(np.full(u.shape, s * .60), .56 + .50 * v, .94 + 1.45 * u), 12, 6, (s, 0, 0))
+    for line, zc in ((ARCHF, ZF), (ARCHR, ZR)): # the liner over each wheel
+        a = line[line[:, 1] >= .50]; a = even(a, .05); up = (a - A([zc, .36])); up = a + unit(up) * .030
+        def lin_(u, v, s=s, up=up): i = u * (len(up) - 1); z = np.interp(i, np.arange(len(up)), up[:, 0]); y = np.interp(i, np.arange(len(up)), up[:, 1]); xo = flankx(s, z.ravel(), y.ravel()).reshape(z.shape) - .030; return V3(s * (xo + (.60 - xo) * v), y, z)
+        gsheet('body', UND, lin_, 30, 5, (0, -1, 0))
+        if zc == ZR: gsheet('body', UND, lambda u, v, s=s: V3(np.full(u.shape, s * .60), .40 + .48 * v, ZR - .50 + 1.0 * u), 10, 6, (s, 0, 0))
+    gsheet('body', UND, lambda u, v, s=s: V3(np.full(u.shape, s * .87), .50 + .23 * v, -.31 - .85 * u), 10, 3, (s, 0, 0)); gsheet('body', UND, lambda u, v, s=s: V3(np.full(u.shape, s * .87), .52 + .21 * v, -2.20 - .52 * u), 8, 3, (s, 0, 0))
+# ================================================================ the openings the doors shut in: painted edges and the doors' own thickness (their lining is in cabin.py)
+for sg in (1, -1):
+    d = 1 if sg > 0 else 2; J = pa(.14, .08)
+    for z, o in ((.936, -1), (-.188, 1)):
+        gsheet('body', J, lambda u, v, sg=sg, z=z: V3(sg * (flankx(sg, np.full(u.size, z), (.478 + .652 * u).ravel()).reshape(u.shape) - .012 - .085 * v), .478 + .652 * u, np.full(u.shape, z)), 14, 5, (0, 0, o))
+        gsheet('body', J, lambda u, v, sg=sg, z=z: V3(sg * (gx(1.13 + .565 * u) - .008 - .075 * v), 1.13 + .565 * u, np.full(u.shape, z) if z < 0 else za(1.13 + .565 * u) + .004), 14, 4, (0, 0, o))
+    gsheet('body', J, lambda u, v, sg=sg: V3(sg * (.945 - .11 * v), .478 + .008 * (v > .35), .936 - 1.124 * u), 20, 6, Y) # the sill one steps over
+    gsheet('body', J, lambda u, v, sg=sg: V3(sg * (gx(1.695) - .008 - .075 * v), np.full(u.shape, 1.6965), za(1.70) - .05 - (za(1.70) - .05 + .188) * u), 14, 4, -Y)
+    sweep('body', [(sg * .868, .486, .915), (sg * .868, .486, -.17)], rounded(rect(.018, .016), .006, 2), RUB, Y, dense=18) # the seal
+    # the door's own edges
+    for z, o in ((.928, 1), (-.181, -1)):
+        gsheet('body', J, lambda u, v, sg=sg, z=z: V3(sg * (flankx(sg, np.full(u.size, z), (.508 + .622 * u).ravel()).reshape(u.shape) - .010 - .060 * v), .508 + .622 * u, np.full(u.shape, z)), 14, 4, (0, 0, o), door=d)
+        gsheet('body', J, lambda u, v, sg=sg, z=z: V3(sg * (gx(1.13 + .555 * u) - .010 - .050 * v), 1.13 + .555 * u, np.full(u.shape, z) if z < 0 else za(1.13 + .555 * u) - .001), 14, 3, (0, 0, o), door=d)
+    gsheet('body', J, lambda u, v, sg=sg: V3(sg * (.962 - .065 * v), np.full(u.shape, .508), .928 - 1.11 * u), 14, 3, -Y, door=d)
+    gsheet('body', pa(.10, .03), lambda u, v, sg=sg: V3(np.full(u.shape, sg * .897), .510 + .620 * v, .928 - 1.11 * u), 14, 8, (-sg, 0, 0), door=d)
+    gsheet('body', RUB, lambda u, v, sg=sg: V3(sg * (.897 + .045 * v), np.full(u.shape, 1.130), .915 - 1.09 * u), 8, 2, Y, door=d)
+    lathe('body', [(.012, 0), (.012, .022), (.017, .023), (.017, .029), (0, .030)], satin(.7), (sg * .892, .93, -.189), Z, 12)
+    for y in (.64, 1.03): box('body', (sg * .935, y, .932), (.035, .075, .03), J, .004)
 # ================================================================ what lies in the bed: it has been there for years
-c0 = A([.36, .714, -.92]); W_, WL = gen(.74, .75, .72, .55), gen(.17, .33, .42, .55) # cooler: chalky white tub, blue lid gone pale, rope handles
-Rk = turn(Y, 7); box('body', c0 + A([0, .165, 0]), (.62, .33, .36), W_, .022, Rk, seg=3, taper=(1.03, 1.05)); box('body', c0 + A([0, .357, 0]), (.655, .056, .395), WL, .016, Rk, seg=3); box('body', c0 + A([0, .388, 0]), (.50, .010, .25), gen(.21, .38, .47, .6), .008, Rk)
-for s in (1, -1): tube('body', c0 + (cr(A([(s * .320, .25, -.09), (s * .345, .20, -.08), (s * .350, .17, 0), (s * .345, .20, .08), (s * .320, .25, .09)]), lin(0, 1, 14))) @ Rk.T, .0075, gen(.66, .62, .50, .9), 7)
-box('body', c0 + A([.02, .345, -.200]) @ np.eye(3), (.07, .05, .012), gen(.60, .60, .57, .5), .004, Rk)
-# spare wheel lying flat by the front wall: a worn tyre on a bare rim
-sp = (-.37, .716, -1.01); tyre = [(.198, .035), (.212, .012), (.262, -.002), (.310, .006), (.340, .030), (.348, .060), (.351, .100), (.348, .140), (.340, .170), (.310, .194), (.262, .202), (.212, .190), (.198, .165)]; lathe('body', tyre, ('gen', (.115, .112, .108, .88)), sp, Y, 72, f=lambda a, r, h: (np.where(r > .335, r - .004 * (np.abs(((a * 40 / 6.2832) % 1) - .5) < .10), r), h)); lathe('body', [(.200, .165), (.196, .172), (.186, .160), (.176, .135), (.160, .118), (.140, .128), (.105, .134), (.072, .122), (.045, .122), (.043, .095)], steel((.50, .47, .40), .82), sp, Y, 48)
-for i in range(5): a = i * 1.2566; lathe('body', [(.0085, .1), (.0085, .132)], BLK, (sp[0] + .085 * math.cos(a), sp[1] - .004, sp[2] + .085 * math.sin(a)), Y, 10)
-# rope: a coil thrown on the wheel, its end over the edge
-P = []; rng = np.random.default_rng(4)
-for i in range(7 * 26): a = i / 26 * 6.2832; k = i / (7 * 26); r = .150 + .030 * math.sin(k * 9) + .010 * math.sin(a * 2 + k * 14); P.append((sp[0] + .02 + r * math.cos(a), .934 + .010 * (i // 26 % 3) + .010 * math.sin(a * 3 + k * 20), sp[2] - .02 + r * .92 * math.sin(a)))
-P += [(sp[0] + .22, .934, sp[2] - .14), (sp[0] + .30, .930, sp[2] - .20), (sp[0] + .355, .880, sp[2] - .24), (sp[0] + .37, .78, sp[2] - .27), (sp[0] + .40, .728, sp[2] - .33), (sp[0] + .47, .724, sp[2] - .42), (sp[0] + .44, .724, sp[2] - .52)]; P = cr(A(P), lin(0, 1, 420)); tube('body', P, .0072, gen(.60, .53, .38, .92), 6)
-# crab trap: a box of coated wire with two funnels, a painted float inside
-tc, Tr, tw, th = A([-.24, .718, -2.05]), turn(Y, -11), .56, .40; GRN = gen(.16, .25, .17, .6); wire = lambda a, b, r=.0014: tube('body', (A([a, b], float) @ Tr.T) + tc, r, GRN, 4)
-g = lin(-tw / 2, tw / 2, 12); gh = lin(0, th, 9)
-for v in g:
-    wire((v, 0, -tw / 2), (v, th, -tw / 2)); wire((v, 0, tw / 2), (v, th, tw / 2)); wire((-tw / 2, 0, v), (-tw / 2, th, v)); wire((tw / 2, 0, v), (tw / 2, th, v)); wire((v, th, -tw / 2), (v, th, tw / 2)); wire((-tw / 2, th, v), (tw / 2, th, v))
-for h in gh: [wire(a, b) for a, b in (((-tw / 2, h, -tw / 2), (tw / 2, h, -tw / 2)), ((-tw / 2, h, tw / 2), (tw / 2, h, tw / 2)), ((-tw / 2, h, -tw / 2), (-tw / 2, h, tw / 2)), ((tw / 2, h, -tw / 2), (tw / 2, h, tw / 2)))]
-for a, b in ((-1, -1), (-1, 1), (1, -1), (1, 1)): wire((a * tw / 2, 0, b * tw / 2), (a * tw / 2, th, b * tw / 2), .0036)
-for y in (0, th): [wire((a * tw / 2, y, b * tw / 2), (c * tw / 2, y, d_ * tw / 2), .0036) for a, b, c, d_ in ((-1, -1, 1, -1), (1, -1, 1, 1), (1, 1, -1, 1), (-1, 1, -1, -1))]
-fl = tc + A([.06, .10, -.05]); lathe('body', [(0, -.11), (.030, -.105), (.060, -.075), (.070, -.02), (.070, .0)], gen(.78, .75, .68, .7), fl, (.8, .25, .5), 20); lathe('body', [(.070, 0), (.070, .025), (.060, .075), (.030, .105), (0, .11)], gen(.80, .30, .12, .7), fl, (.8, .25, .5), 20)
-# jerrycan, strapped by habit to the corner; a plank; a bucket with a net's floats
-jc = A([.60, .716, -2.36]); Rj = turn(Y, 84); RD = steel((.52, .085, .06), .48); box('body', jc + A([0, .205, 0]), (.34, .40, .155), RD, .022, Rj, seg=3)
+FY = .758
+def strap(pts, c=(.55, .20, .035)): P = cr(A(pts, float), lin(0, 1, 60)); sweep('body', P, rect(.030, .003), gen(*c, .85), A([0, 1, .02]), ang=30)
+# a cooler gone chalky, its blue lid faded
+c0 = A([.50, FY, -.66]); WHT, LID = gen(.56, .555, .50, .62), gen(.16, .27, .35, .62); Rk = turn(Y, 6)
+box('body', c0 + A([0, .160, 0]), (.56, .32, .34), WHT, .030, Rk, seg=3, taper=(1.035, 1.05)); box('body', c0 + A([0, .347, 0]), (.596, .056, .378), LID, .020, Rk, seg=3); box('body', c0 + A([0, .378, 0]), (.44, .008, .24), gen(.20, .32, .40, .66), .006, Rk)
+for s in (1, -1): tube('body', c0 + (cr(A([(s * .290, .25, -.09), (s * .318, .19, -.08), (s * .322, .16, 0), (s * .318, .19, .08), (s * .290, .25, .09)]), lin(0, 1, 14))) @ Rk.T, .0075, gen(.48, .45, .36, .9), 7); box('body', c0 + A([s * .284, .25, 0]) @ Rk.T, (.02, .05, .22), WHT, .006, Rk)
+box('body', c0 + A([.0, .33, -.195]) @ Rk.T, (.07, .06, .014), gen(.52, .52, .48, .5), .004, Rk)
+strap([(.862, 1.15, -.60), (.77, 1.155, -.62), (.62, FY + .390, -.63), (.50, FY + .388, -.64), (.34, FY + .386, -.65), (.20, FY + .33, -.67), (.12, FY + .02, -.70), (.08, FY + .008, -.72)])
+# two crab traps of coated wire, the upper one set askew on the lower
+def trap(tc, ang, tilt, seed):
+    Tr = turn(Y, ang) @ turn(Z, tilt); tw, th = .56, .30; C_ = gen(.055, .085, .055, .72) if seed == 1 else gen(.075, .070, .062, .72); wire = lambda a, b, r=.0017: tube('body', (A([a, b], float) @ Tr.T) + tc, r, C_, 4, caps=False)
+    g = lin(-tw / 2, tw / 2, 11); gh = lin(0, th, 6)
+    for v in g:
+        wire((v, 0, -tw / 2), (v, th, -tw / 2)); wire((v, 0, tw / 2), (v, th, tw / 2)); wire((-tw / 2, 0, v), (-tw / 2, th, v)); wire((tw / 2, 0, v), (tw / 2, th, v)); wire((v, th, -tw / 2), (v, th, tw / 2)); wire((-tw / 2, th, v), (tw / 2, th, v)); wire((v, 0, -tw / 2), (v, 0, tw / 2))
+    for h in gh[1:-1]: [wire(a, b) for a, b in (((-tw / 2, h, -tw / 2), (tw / 2, h, -tw / 2)), ((-tw / 2, h, tw / 2), (tw / 2, h, tw / 2)), ((-tw / 2, h, -tw / 2), (-tw / 2, h, tw / 2)), ((tw / 2, h, -tw / 2), (tw / 2, h, tw / 2)))]
+    for a, b in ((-1, -1), (-1, 1), (1, -1), (1, 1)): wire((a * tw / 2, 0, b * tw / 2), (a * tw / 2, th, b * tw / 2), .0055)
+    for y in (0, th): [wire((a * tw / 2, y, b * tw / 2), (c * tw / 2, y, e * tw / 2), .0055) for a, b, c, e in ((-1, -1, 1, -1), (1, -1, 1, 1), (1, 1, -1, 1), (-1, 1, -1, -1))]
+    for y, r in ((.10, .085), (.10, .05)): [wire((tw / 2 * s, y + r * math.sin(a), r * math.cos(a)), (tw / 2 * s, y + r * math.sin(a + .7854), r * math.cos(a + .7854)), .004) for s in (1,) for a in lin(0, 2 * math.pi, 9)[:-1]]
+    return Tr
+trap(A([-.50, FY + .004, -.66]), -8, 0, 1); trap(A([-.30, FY + .165, -1.22]), 17, -28, 2)
+def float_(at, ax, c1, c2): lathe('body', [(0, -.095), (.028, -.090), (.056, -.062), (.064, -.018), (.064, .0)], gen(*c1, .7), at, ax, 20); lathe('body', [(.064, 0), (.064, .022), (.055, .064), (.028, .092), (0, .096)], gen(*c2, .7), at, ax, 20)
+float_(A([-.58, FY + .368, -.60]), (.9, .25, .3), (.55, .52, .44), (.50, .15, .05)); strap([(-.862, 1.15, -.72), (-.78, 1.092, -.72), (-.68, FY + .312, -.71), (-.40, FY + .308, -.68), (-.24, FY + .305, -.66), (-.20, FY + .12, -.67), (-.165, FY + .01, -.69)], (.035, .09, .16))
+# coil of yellow rope, thrown down by the traps
+cp = A([-.02, FY + .012, -1.10]); P = []
+for i in range(9 * 30):
+    a = i / 30 * 6.2832; k = i / (9 * 30); r = .148 + .034 * math.sin(k * 13 + .7) + .012 * math.sin(a * 2 + k * 17); P.append((cp[0] + r * math.cos(a) + .02 * math.sin(k * 7), cp[1] + .0115 * (i // 30 % 4) + .009 * math.sin(a * 3 + k * 23) + .006, cp[2] + r * .90 * math.sin(a)))
+P += [(cp[0] + .19, cp[1] + .045, cp[2] - .05), (cp[0] + .26, cp[1] + .008, cp[2] - .15), (cp[0] + .20, cp[1] + .006, cp[2] - .32), (cp[0] + .34, cp[1] + .006, cp[2] - .46), (cp[0] + .28, cp[1] + .006, cp[2] - .60)]; tube('body', cr(A(P), lin(0, 1, 640)), .0075, gen(.55, .41, .045, .9), 6)
+# a red fuel can gone dull and a bit pink, on the floor behind the wheel house
+jc = A([.62, FY, -2.40]); Rj = turn(Y, 80); RD = steel((.40, .085, .065), .40); box('body', jc + A([0, .205, 0]), (.34, .40, .165), RD, .030, Rj, seg=3)
 for z in (-1, 1):
-    fr = frame(jc + A([0, .20, 0]) + Rj @ A([0, 0, z * .078]), Rj @ A([0, 0, z]), Y)
+    fr = frame(jc + A([0, .20, 0]) + Rj @ A([0, 0, z * .083]), Rj @ A([0, 0, z]), Y)
     for a, b in (((-.115, -.145), (.115, .125)), ((-.115, .125), (.115, -.145))): sweep('body', fr(A([a, b])), rounded(rect(.024, .010), .004, 2), RD, Rj @ A([0, 0, z]))
-for z in (-.045, 0, .045): tube('body', jc + A([(-.10, .400, z), (-.095, .432, z), (.045, .432, z), (.050, .400, z)]) @ Rj.T, .0085, RD, 8)
-lathe('body', [(.026, 0), (.026, .026), (.022, .032), (0, .033)], steel((.30, .29, .27), .6), jc + A([.115, .395, 0]) @ Rj.T, turn(Z, 0) @ A([.35, 1, 0]) @ Rj.T, 18)
-sweep('body', [(.735, .738, -.70), (.70, .735, -2.55)], rounded(rect(.089, .038), .003, 1), gen(.42, .36, .28, .9), Y, dense=6)
-bk_ = (.10, .715, -1.48); lathe('body', [(.115, 0), (.142, .30), (.147, .302), (.147, .315), (.139, .315), (.112, .012), (0, .012)], gen(.80, .79, .74, .6), bk_, Y, 36); tube('body', cr(A([(bk_[0] - .145, 1.012, bk_[2]), (bk_[0] - .13, .97, bk_[2] - .10), (bk_[0], .94, bk_[2] - .165), (bk_[0] + .13, .97, bk_[2] - .10), (bk_[0] + .145, 1.012, bk_[2])]), lin(0, 1, 20)), .0024, steel((.5, .5, .48), .6), 5)
-for i, (x, y, z) in enumerate(((-.05, .20, .02), (.045, .22, .04), (.01, .215, -.055), (-.02, .275, .03), (.05, .285, -.02))): lathe('body', [(0, -.052), (.022, -.050), (.034, -.030), (.037, 0), (.034, .030), (.022, .050), (0, .052)], gen(.70, .66, .52, .85) if i % 2 else gen(.66, .36, .16, .8), A(bk_) + A([x, y, z]), (math.cos(i * 2.1), .3, math.sin(i * 2.1)), 14)
-# ================================================================ wheels (their own frame: x = outward, 0 = middle of the tyre): pressed steel, ten slots, five nuts, drums behind
-WHL = steel((.66, .63, .54), .55); flat = lambda q: np.hypot(q[:, 0], q[:, 1]); hd = lambda r: np.interp(r, [0, .048, .062, .085, .105, .122, .135, .150, .160, .172], [.018, .018, .017, .022, .036, .040, .036, .018, .006, .000])
-slots = []
-for i in range(10): a = i * math.pi / 5; c = A([math.cos(a), math.sin(a)]); t = A([-c[1], c[0]]); slots.append(rounded(A([c * .131 - t * .0215, c * .131 + t * .0215, c * .1515 + t * .0235, c * .1515 - t * .0235]), .008, 4))
-panel('wheel', WHL, lambda q: np.stack([hd(flat(q)), q[:, 0], q[:, 1]], 1), circle(.171, 72), slots + [circle(.0425, 24)], out=X, grid=.012, roll=.002, lip=.004, holelip=.004, edge=.009)
-lathe('wheel', [(.1935, .0815), (.2010, .0850), (.2045, .0800), (.2030, .0745), (.1960, .0725), (.1930, .0660), (.1890, .0560), (.1860, .0450), (.1755, .0330), (.1735, .0050), (.1740, -.0300), (.1880, -.0560), (.1930, -.0700)], WHL, (0, 0, 0), X, 80)
-lathe('wheel', [(.150, -.070), (.150, -.012), (.146, -.004), (.090, .002), (.060, .010), (.042, .012)], steel((.20, .165, .14), .9), (0, 0, 0), X, 48)
-for i in range(5): a = i * 1.25664 + .3; lathe('wheel', [(.0115, .016), (.0110, .026), (.0095, .033), (.0060, .034), (.0058, .043), (0, .0435)], steel((.30, .27, .24), .7), (0, .0585 * math.cos(a), .0585 * math.sin(a)), X, 6, sharp=20)
-lathe('wheel', [(.041, .010), (.040, .040), (.037, .050), (.030, .054), (.018, .056), (.016, .061), (0, .062)], steel((.34, .32, .28), .6), (0, 0, 0), X, 28); lathe('wheel', [(.0035, .19), (.0035, .23)], RUB, (.062, 0, 0), Y, 8)
-# two sorts of hub cap: the plain one it left the works with, and one from another car
-lathe('cap0', [(.1290, .0360), (.1320, .0390), (.1320, .0425), (.1270, .0455), (.1180, .0470), (.1060, .0560), (.0860, .0690), (.0600, .0775), (.0560, .0772), (.0300, .0812), (0, .0825)], chrome(.42), (0, 0, 0), X, 72)
-lathe('cap1', [(.1900, .0620), (.1950, .0670), (.1955, .0710), (.1900, .0740), (.1700, .0730), (.1660, .0660), (.0900, .0700), (.0820, .0790), (.0560, .0850), (.0400, .0840), (.0360, .0905), (0, .0930)], chrome(.36), (0, 0, 0), X, 144, f=lambda a, r, h: (r, h + np.where((r > .087) & (r < .168), .0045 * (np.abs(((a * 24 / 6.2832) % 1) - .5) < .27), 0)))
-lathe('cap1', [(.0285, .0914), (.0282, .0922), (0, .0938)], gen(.40, .055, .045, .3), (0, 0, 0), X, 24)
-lathe('still', [(.150, -.074), (.156, -.076), (.156, -.066), (.150, -.064)], FRAME, (0, 0, 0), X, 48); lathe('still', [(.156, -.076), (.10, -.082), (0, -.082)], FRAME, (0, 0, 0), -X, 36) if 0 else lathe('still', [(0, -.080), (.10, -.080), (.156, -.074)], FRAME, (0, 0, 0), X, 36)
+for z in (-.045, 0, .045): tube('body', jc + A([(-.10, .400, z), (-.095, .436, z), (.045, .436, z), (.050, .400, z)]) @ Rj.T, .0095, RD, 8)
+lathe('body', [(.027, 0), (.027, .030), (.023, .036), (0, .037)], BLK, jc + A([.115, .398, 0]) @ Rj.T, A([.35, 1, 0]) @ Rj.T, 18)
+# a bucket with a cast net bundled in it, its lead line over the rim
+bk_ = A([-.60, FY, -2.33]); lathe('body', [(.128, 0), (.158, .355), (.166, .358), (.166, .372), (.154, .372), (.150, .360), (.124, .014), (0, .014)], gen(.54, .53, .48, .62), bk_, Y, 40)
+tube('body', cr(A([bk_ + A([-.162, .36, 0]), bk_ + A([-.15, .29, -.12]), bk_ + A([0, .23, -.19]), bk_ + A([.15, .29, -.12]), bk_ + A([.162, .36, 0])]), lin(0, 1, 22)), .0028, steel((.35, .35, .33), .7), 5)
+rr = np.random.default_rng(12)
+def net(u, v): a = u * 2 * math.pi; rad = .150 * np.sin(np.clip(v, 0, 1) * math.pi / 2) ** .7; y = .405 - .11 * v ** 2 + .030 * np.sin(a * 5 + v * 9) * v * (1 - v * .6) + .018 * np.sin(a * 11 - v * 17) * v; return V3(bk_[0] + rad * np.cos(a), bk_[1] + y - .02, bk_[2] + rad * np.sin(a))
+gsheet('body', gen(.20, .22, .19, .92), net, 64, 16, Y)
+for i in range(46): a = rr.uniform(0, 6.283); r = .03 + .12 * rr.uniform(); tube('body', cr(A([bk_ + A([math.cos(a + d) * r * (1 + .1 * d), .405 - .02 - .11 * (r / .15) ** 3 + rr.uniform(0, .03), math.sin(a + d) * r]) for d in (-.6, -.2, .25, .7)]), lin(0, 1, 8)), .0016, gen(.30, .31, .26, .9), 4, caps=False)
+for i in range(16): a = i * .3927 + .1; lathe('body', [(0, -.016), (.008, -.012), (.010, 0), (.008, .012), (0, .016)], genm(.20, .20, .21, .55), bk_ + A([.163 * math.cos(a), .372 + .006, .163 * math.sin(a)]), (-math.sin(a), 0, math.cos(a)), 8)
+tube('body', [bk_ + A([.163 * math.cos(a), .378, .163 * math.sin(a)]) for a in lin(.1, 6.0, 40)], .0025, gen(.45, .43, .36, .9), 5)
+# a folded tarp: three layers, slumped, against the right wheel house
+def tarp(u, v, y0, dx, dz, k):
+    x = .18 + dx + .46 * (u - .5) * (1 + .03 * np.sin(v * 7 + k)); z = -2.14 + dz + .56 * (v - .5) * (1 + .04 * np.sin(u * 9 + k)); e = np.clip(1 - np.abs(2 * u - 1) ** 10, 0, 1) * np.clip(1 - np.abs(2 * v - 1) ** 10, 0, 1)
+    y = FY + y0 + .034 * e + .009 * np.sin(u * 11 + v * 5 + k) * e + .006 * np.sin(v * 19 - u * 3 + k * 2) * e; return V3(x, y, z)
+for k, (y0, dx, dz, col) in enumerate(((0.002, .0, .0, (.060, .105, .16)), (.030, .012, -.018, (.075, .125, .19)), (.058, -.014, .016, (.065, .115, .175)))):
+    gsheet('body', gen(*col, .55), lambda u, v: tarp(u, v, y0, dx, dz, k), 34, 40, Y)
+for u_ in (.03, .97): tube('body', tarp(np.full(30, u_), lin(.02, .98, 30), .060, -.014, .016, 2), .0035, gen(.30, .34, .38, .6), 5)
+# a weathered board laid diagonally over the wheel house, one end on the floor
+bd_ = cr(A([(-.48, FY + .022, -1.02), (-.66, FY + .128, -1.45), (-.735, FY + .212, -1.70), (-.70, FY + .130, -2.02), (-.62, FY + .022, -2.26)]), lin(0, 1, 6))
+a_, b_ = A([-.52, FY + .022, -1.05]), A([-.73, FY + .215, -1.66]); d_ = unit(b_ - a_); e_ = a_ + d_ * 1.38
+box('body', (a_ + e_) / 2, (.140, .036, 1.38), gen(.24, .195, .14, .92), .004, np.stack([unit(np.cross(Y, d_)), unit(np.cross(d_, unit(np.cross(Y, d_)))), d_], 1))
+for o_ in (-.04, .035): tube('body', [a_ + unit(np.cross(Y, d_)) * o_ + A([0, .0195, 0]) + d_ * .02, e_ + unit(np.cross(Y, d_)) * o_ * .8 + A([0, .0195, 0]) - d_ * .04], .0012, gen(.12, .095, .07, .95), 4)
+# ================================================================ tired springs: it stands 25 mm lower behind on the driver's side
+for i, (P, N, *r_) in enumerate(PARTS['body']): # (positions alone: the slope is a degree at most, and normals worked out anew from slivers are noise)
+    P = P.copy(); P[..., 1] -= .025 * np.clip((1.45 - P[..., 2]) / 3.15, 0, 1) * np.clip((P[..., 0] + .95) / 1.90, 0, 1); PARTS['body'][i] = (P, N, *r_)
+# ================================================================ wheels (their own frame: x = outward, 0 = middle of the tyre): 15-inch steel, eight round holes, five nuts
+WHL = steel((.50, .49, .455), .50); flat = lambda q: np.hypot(q[:, 0], q[:, 1]); hd = lambda r: np.interp(r, [0, .052, .070, .086, .104, .140, .155, .166, .176], [.026, .026, .022, .020, .040, .044, .034, .012, .002])
+holes = [circle(.0255, 26) + A([math.cos(a), math.sin(a)]) * .1225 for a in [i * math.pi / 4 + .39 for i in range(8)]]
+panel('wheel', WHL, lambda q: np.stack([hd(flat(q)), q[:, 0], q[:, 1]], 1), circle(.174, 72), holes + [circle(.040, 24)], out=X, grid=.012, roll=.0025, lip=.004, holelip=.007, edge=.008)
+lathe('wheel', [(.196, .0880), (.2040, .0915), (.2070, .0870), (.2055, .0820), (.1990, .0795), (.1945, .0730), (.1910, .0620), (.1870, .0500), (.1765, .0360), (.1745, .0060), (.1750, -.0400), (.1900, -.0700), (.1950, -.0850), (.2040, -.0880)], WHL, (0, 0, 0), X, 80)
+lathe('wheel', [(.160, -.080), (.160, -.020), (.152, -.008), (.095, .002), (.060, .012), (.042, .014)], steel((.14, .11, .09), .92), (0, 0, 0), X, 48)
+for i in range(5): a = i * 1.25664 + .3; lathe('wheel', [(.0125, .022), (.0120, .033), (.0100, .041), (.0062, .042), (.0060, .052), (0, .0525)], steel((.24, .21, .18), .8), (0, .0680 * math.cos(a), .0680 * math.sin(a)), X, 6, sharp=20)
+lathe('wheel', [(.040, .012), (.039, .046), (.035, .056), (.028, .060), (.018, .062), (.016, .068), (0, .069)], steel((.28, .24, .20), .72), (0, 0, 0), X, 28); lathe('wheel', [(.0042, .186), (.0042, .212), (.0052, .214), (0, .216)], RUB, (.068, 0, 0), Y, 8)
+for i in range(3): a = 1.1 + i * 2.3; box('wheel', (.0885, .2035 * math.cos(a), .2035 * math.sin(a)), (.012, .012, .030), satin(.85), .002, turn(X, math.degrees(a)), seg=1) # balance weights
+# the centre caps: dished, dull, rust at the edge. A second sort on one wheel
+lathe('cap0', [(.0940, .0300), (.0955, .0360), (.0935, .0420), (.0880, .0460), (.0850, .0560), (.0760, .0760), (.0640, .0860), (.0440, .0930), (.0200, .0960), (0, .0968)], chrome(.56), (0, 0, 0), X, 64)
+lathe('cap0', [(.0500, .0925), (.0480, .0955), (.0445, .0940)], satin(.8), (0, 0, 0), X, 48)
+lathe('cap1', [(.0990, .0320), (.1005, .0400), (.0960, .0455), (.0900, .0450), (.0840, .0520), (.0620, .0640), (.0580, .0800), (.0500, .0880), (.0300, .0900), (.0270, .0960), (0, .0970)], chrome(.66), (0, 0, 0), X, 64)
+lathe('still', [(.158, -.084), (.166, -.086), (.166, -.074), (.158, -.072)], FRAME, (0, 0, 0), X, 48); lathe('still', [(0, -.090), (.10, -.090), (.166, -.084)], FRAME, (0, 0, 0), X, 36)
+box('still', (-.045, .095, -.06), (.05, .10, .09), RUSTY, .012)
+# ================================================================ tyres, 235/75R15: square shoulders with blocks, a moulded side wall with its ring and our own lettering
+def side_h(r): return np.interp(r, [.196, .204, .214, .232, .262, .290, .312, .330, .342, .350], [.0900, .1000, .1035, .1145, .1188, .1172, .1142, .1110, .1065, .0990]) + .0028 * np.exp(-((r - .304) / .0042) ** 2) + .0022 * np.exp(-((r - .224) / .0045) ** 2) + .0012 * np.exp(-((r - .333) / .003) ** 2)
+RS = np.unique(np.r_[.196, .200, .206, .214, .219, .224, .229, .234, .248, .262, .278, .292, .298, .301, .304, .307, .310, .318, .328, .333, .338, .346, .350])
+def tyre_mesh(part, kind):
+    T = ('tyre', (.030, .028, .026, 1))
+    for s in (1, -1): # the side walls
+        def wall(u, v, s=s): a = u * 2 * math.pi; r = np.interp(v, lin(0, 1, len(RS)), RS); return V3(s * side_h(r), r * np.cos(a), r * np.sin(a))
+        gsheet(part, T, wall, 97, len(RS), lambda P, s=s: np.broadcast_to(A([s * 1., 0, 0]), P.shape))
+    # the tread: blocks and grooves, cut square
+    nb = 40 if kind == 0 else 30; frac = A([0, .09, .12, .30, .50, .62, .86, .89]) if kind == 0 else A([0, .14, .19, .40, .60, .78, .93, .97])
+    ang = np.concatenate([(i + frac) / nb for i in range(nb)] + [[1.]]) * 2 * math.pi
+    hs = [-.099, -.082, -.066, -.050, -.046, -.040, -.036, -.014, -.008, .008, .014, .036, .040, .046, .050, .066, .082, .099] if kind == 0 else [-.099, -.080, -.060, -.052, -.046, -.028, -.022, -.004, .004, .022, .028, .046, .052, .060, .080, .099]
+    H = A(hs); Rm = lambda h: np.interp(np.abs(h), [0, .060, .082, .092, .099], [.3655, .3645, .3615, .3575, .350])
+    AA, HH = np.meshgrid(ang, H, indexing='ij'); ph = (AA / (2 * math.pi) * nb) % 1
+    if kind == 0:
+        groove = ((np.abs(np.abs(HH) - .043) < .0036)) | ((np.abs(HH) > .048) & (((ph + .35 * (HH > 0) + (np.abs(HH) - .05) * 3.0) % 1) < .12)) | ((np.abs(HH) < .009) & (((ph + .5) % 1) < .10)) | ((np.abs(np.abs(HH) - .011) < .004) & (ph > .46) & (ph < .66))
+    else: # the odd one out: a mud-and-snow block pattern
+        groove = (np.abs(np.abs(HH) - .049) < .0045) | ((((ph + np.abs(HH) * 4.2) % 1) < .19) & (np.abs(HH) > .004)) | (np.abs(HH) < .0045)
+    RR = Rm(HH) - .0085 * groove
+    P = V3(HH, RR * np.cos(AA), RR * np.sin(AA)); i, j = np.meshgrid(np.arange(len(ang) - 1), np.arange(len(H) - 1), indexing='ij'); i, j = i.ravel(), j.ravel()
+    tri = np.concatenate([np.stack([P[i, j], P[i + 1, j], P[i + 1, j + 1]], 1), np.stack([P[i, j], P[i + 1, j + 1], P[i, j + 1]], 1)])
+    fn = unit(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])); c = tri.mean(1); rad = c * [0, 1, 1]; fn *= np.where((fn * unit(rad)).sum(1, keepdims=True) < -.05, -1, 1)
+    add(part, tri, np.repeat(fn[:, None], 3, 1), T)
+    # shoulder to side wall
+    for s in (1, -1):
+        def sh(u, v, s=s): a = u * 2 * math.pi; h = .099; r = .350 + 0 * a; return V3(s * (.099 + 0 * v), r * np.cos(a), r * np.sin(a))
+    # raised lettering round the outer side wall: invented
+    def ring_text(text, h, r0, a0, out=1):
+        k = mark(part); words(part, text, h, .0012, lambda p, c=0.: V3(np.asarray(p, float)[..., 0], np.asarray(p, float)[..., 1], 0 * np.asarray(p, float)[..., 0] + c), T, .0003, gap=1.12)
+        def bend_(Q): u, v, w = Q[:, 0], Q[:, 1], Q[:, 2]; r = r0 + v; a = a0 - u / r0; return np.stack([out * (side_h(r) + .0006 + w), r * np.cos(a), r * np.sin(a)], 1)
+        warp(part, k, bend_)
+    ring_text('BAYSIDE  RADIAL', .024, .268, 0.0); ring_text('P235/75R15  104S', .017, .268, math.pi * .86); ring_text('TUBELESS  STEEL BELTED', .009, .318, math.pi * .5); ring_text('MAX LOAD 900 KG', .009, .236, math.pi * 1.45)
+tyre_mesh('tyre', 0); tyre_mesh('tyreR', 1)
 save(ROOT + '/assets-src/biscayne/cars/mule_body.npz')
