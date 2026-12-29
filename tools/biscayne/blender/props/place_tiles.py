@@ -1,14 +1,14 @@
-"""The tables of everything that stands about, cut into squares, so that the game fetches and places only what is near.   venv python place_tiles.py     (15 s; after things.py, place.py, plants.py, place2.py, keys.py: always the last step)
-  geo/things.binz + props/{extra,garden,fore,keys}.binz  ->  props/t/p_<i>_<j>.binz (512 m: what stands in streets and gardens), t_<i>_<j>.binz (1024 m: trees, they are seen from far), big_<region>.binz (boats, towers of the beach guards, bill boards), lamps_<region>.binz (every lamp: the light of the town is seen from everywhere), port.binz, list.json, and geo/life.binz (what traffic, people and sound want to know).
+"""The tables of everything that stands about, cut into squares, so that the game fetches and places only what is near.   venv python place_tiles.py     (15 s; after things.py, place.py, plants.py, place2.py, keys.py, wild.py: always the last step)
+  geo/things.binz + props/{extra,garden,fore,keys,wild}.binz  ->  props/t/p_<i>_<j>.binz (512 m: what stands in streets and gardens), t_<i>_<j>.binz (1024 m: trees, they are seen from far), w_<i>_<j>.binz (256 m: grass tufts, weeds, dead wood of the Keys), big_<region>.binz (boats, towers of the beach guards, bill boards), lamps_<region>.binz (every lamp: the light of the town is seen from everywhere), port.binz, list.json, and geo/life.binz (what traffic, people and sound want to know).
   In a file: <table> = its rows x y z yaw scale seed, <table>.i = the number each row had in the whole table (what it looks like comes from it), meta.at[<table>] = [[square, first row, rows] ...] in squares of 128 m. Tables that begin with ~ are only there to be asked (what stands just over the border)"""
 import sys, os, json, glob; ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..')); sys.path[:0] = [ROOT + '/tools/biscayne', ROOT + '/tools/biscayne/geo']; import bx, numpy as np
 PUB = ROOT + '/public/biscayne/'; OUT = PUB + 'props/t/'; os.makedirs(OUT, exist_ok=True); S = 128; KEYS = 3300   # south of this lies Key Largo, 5 to 8 km from the town
 T = {}
-for f in ('geo/things', 'props/extra', 'props/garden', 'props/fore', 'props/keys'):
+for f in [f for f in ('geo/things', 'props/extra', 'props/garden', 'props/fore', 'props/keys', 'props/wild') if os.path.exists(PUB + f + '.binz')]:   # (wild last: the rows before it keep their numbers)
     for k, v in bx.read(PUB + f + '.binz')[0].items(): T[k] = np.concatenate([T[k], v]) if k in T else v
-    if f == 'geo/things': LIFE = {k: T[k] for k in ('parked', 'bench', 'busstop', 'cafe', 'lounger', 'umbrella') if k in T}   # (life/spots.ts, parked.ts, sys/traffic.ts, sys/audio.ts read these and nothing else)
+    if f == 'geo/things': OWN = {k: len(v) for k, v in T.items()}; LIFE = {k: T[k] for k in ('parked', 'bench', 'busstop', 'cafe', 'lounger', 'umbrella') if k in T}   # (life/spots.ts, parked.ts, sys/traffic.ts, sys/audio.ts read these and nothing else)
     elif f == 'props/keys': LIFE['parked'] = np.concatenate([LIFE['parked'], bx.read(PUB + f + '.binz')[0]['parked']])   # (the yards and shops of the Keys have cars of their own)
-TREES = [k for k in T if k in ('oak', 'fig', 'poinciana', 'mangrove', 'seagrape') or k.startswith('palm_')]
+TREES = [k for k in T if k in ('oak', 'fig', 'poinciana', 'mangrove', 'seagrape') or k.startswith(('palm_', 'tree_'))]
 NONE = ('uprooted', 'banyan', 'parked', 'pool', 'bush', 'hedge'); PORT = ('container', 'crane', 'cruise_ship'); BIG = ('yacht', 'boat', 'billboard', 'gantry', 'lifeguard', 'crane', 'balustrade'); LAMPS = [k for k in T if k.startswith('lamp_') or k in ('k_lamp', 'k_arm', 'k_pump', 'k_sign_gas', 'k_sign_motel')]
 ID = {k: np.arange(len(v)) for k, v in T.items()}
 def keep(k, m): T[k], ID[k] = T[k][m], ID[k][m]
@@ -18,7 +18,7 @@ for k in TREES: keep(k, np.array([(round(x * 4), round(z * 4)) not in up for x, 
 def bridges():
     """no tree grows through a bridge or a ramp: wherever a deck hangs over the ground within the reach of its crown, it is not planted"""
     from sample import World; W = World(); n = 0
-    for k in TREES + ['bush_seagrape', 'bush_areca', 'powerpole', 'lamp_street', 'flag']:
+    for k in TREES + ['bush_seagrape', 'bush_areca', 'powerpole', 'lamp_street', 'flag'] + [k for k in T if k.startswith(('bush_ham', 'bush_man'))]:
         if k not in T or not len(T[k]): continue
         v = T[k].astype(float); x, y, z, sc = v[:, 0], v[:, 1], v[:, 2], np.where((v[:, 4] > .3) & (v[:, 4] < 3), v[:, 4], 1); palm, thin = k.startswith('palm_'), not (k in TREES); R = (.6 if thin else 4.6 if palm else 6.6) * sc; bad = np.zeros(len(v), bool)
         for r, m in ((0, 1), (.33, 6), (.66, 10), (1, 14)):
@@ -26,6 +26,40 @@ def bridges():
                 X, Z = x + np.cos(a / m * 6.2832 + r) * R * r, z + np.sin(a / m * 6.2832 + r) * R * r; hi, kd, _ = W.at(X, Z, y + 17); lo, _, _ = W.at(X, Z, y); over = np.isfinite(hi) & (hi > y + 2.4); hang = np.isfinite(lo) & (hi - lo > 2.2); bad |= over & (hang | ((r * R < 3) & np.isin(kd, (0, 8))))
         if bad.any(): print(f'  under or through a deck: {k} {bad.sum()} of {len(v)}', [tuple(np.round(q).astype(int)) for q in v[bad][:3, [0, 2]]]); n += bad.sum(); keep(k, ~bad)
     print('  taken out:', n)
+def orchard():
+    """the single trees of the map stood about the Keys as in an orchard: a third of them go, the rest close up into groups of two to five, of different heights. By a fixed chance, the same every time; lanes, houses, the lot, signs stay clear"""
+    from sample import World; from scipy.spatial import cKDTree; from shapely.geometry import Point, Polygon; from shapely.strtree import STRtree
+    W = World(); r = np.random.default_rng(777); N, _ = bx.read(PUB + 'geo/net.binz'); B, _ = bx.read(PUB + 'geo/buildings.binz')
+    lp = N['lp'].astype(float); lw = np.repeat(N['width'], np.diff(N['ls'].astype(int))); near = np.flatnonzero(lp[:, 2] > 4000); LT = cKDTree(lp[near][:, [0, 2]]); road = lambda p: float(np.min((lambda d, i: d - lw[near[i]] / 2)(*LT.query(p, k=8))))
+    st = B['start'].astype(int); H = [Polygon(B['pts'][st[b]:st[b + 1]]).buffer(0) for b in range(len(B['type'])) if B['pts'][st[b]][1] > 4100]; HT = STRtree(H); house = lambda p: min([H[j].distance(Point(*p)) for j in HT.query(Point(*p), predicate='dwithin', distance=4.)] or [9.])
+    LOT = Polygon([(-2951.6, 5760.7), (-2935.4, 5749.1), (-2917.3, 5774.2), (-2933.5, 5785.9)]).buffer(1.5)
+    OT = cKDTree(np.concatenate([v[v[:, 2] > 4200][:, [0, 2]] for k, v in T.items() if v.ndim == 2 and v.shape[1] == 6 and (k.startswith(('k_', 'kg_', 'sign_', 'lamp_')) or k in ('powerpole', 'fence', 'parked', 'hydrant', 'flag'))]))
+    cones = [(x, z, a) for k, v in T.items() if k.startswith(('kg_', 'k_mm', 'k_sign_', 'sign_')) or k in ('k_croc', 'k_welcome', 'k_dive') for x, y, z, a, *_ in v.astype(float) if z > 4200]; C = []
+    for x, z, a in cones: f = -np.array([np.sin(a), np.cos(a)]); o = np.array([x, z]); q = lp[near[LT.query(o)[1]]][[0, 2]]; q = q + f * ((o - q) @ f); C += [(q - f * back, o) for back in (60, 28)]
+    A = np.array([c[0] for c in C]); U = np.array([c[1] - c[0] for c in C]); L = np.hypot(*U.T); U = U / np.maximum(L, 1e-6)[:, None]
+    def blocks(p): w = p - A; t = (w * U).sum(1); return bool(((t > 6) & (t < L - .5) & (np.abs(w[:, 1] * U[:, 0] - w[:, 0] * U[:, 1]) < 1.6 + .012 * (L - t))).any())
+    rows = [(k, i) for k in ('oak', 'fig', 'poinciana', 'seagrape', 'palm_coconut', 'palm_sabal') if k in T for i in np.flatnonzero((T[k][:, 2] > 4200) & (ID[k] < OWN.get(k, 0))) if not LOT.contains(Point(float(T[k][i, 0]), float(T[k][i, 2])))]
+    gone = r.random(len(rows)) < 1 / 3; kept = [q for q, g in zip(rows, gone) if not g]; P = np.array([T[k][i, [0, 2]] for k, i in kept], float); Y = np.array([T[k][i, 1] for k, i in kept], float); PT = cKDTree(P); free = np.ones(len(kept), bool); new = P.copy(); moved = 0; size = {}
+    for s_ in r.permutation(len(kept)):
+        if not free[s_]: continue
+        n = int(r.integers(2, 6)); d, j = PT.query(P[s_], k=14, distance_upper_bound=10.); g = [int(q) for q in j if q < len(kept) and free[q]][:n]; free[g] = False
+        if len(g) < 2: continue
+        c = P[g].mean(0); placed = []
+        for q in g:
+            u = c - P[q]; D = float(np.hypot(*u)); p = P[q]
+            for step in (min(3., max(0., D - 1.3)), min(1.6, max(0., D - 1.6))):
+                t = P[q] + u / max(D, 1e-6) * step + r.normal(0, .25, 2)
+                if any(np.hypot(*(t - o)) < 1.7 for o in placed) or road(t) < min(road(P[q]), 2.6) or house(t) < min(house(P[q]), 1.8) or LOT.contains(Point(*t)) or OT.query(t)[0] < 1.2 or (len(C) and blocks(t) and not blocks(P[q])): continue
+                h, kd, _ = W.at(t[:1], t[1:], Y[q:q + 1])
+                if not np.isfinite(h[0]) or int(kd[0]) not in (4, 5, 9, 11) or abs(h[0] - Y[q]) > .9 or h[0] < .15: continue
+                p = t; Y[q] = h[0] - .02; moved += 1; break
+            placed.append(p); new[q] = p
+    scale = .6 + .65 * r.random(len(kept))
+    for q, (k, i) in enumerate(kept): T[k][i, 0], T[k][i, 1], T[k][i, 2], T[k][i, 4] = new[q, 0], Y[q], new[q, 1], round(scale[q] * 128) / 128
+    for k in {k for k, _ in rows}: m = np.ones(len(T[k]), bool); m[[i for (kk, i), g in zip(rows, gone) if g and kk == k]] = False; keep(k, m)
+    print(f'  Keys trees: {len(rows)} single ones, {int(gone.sum())} taken away, {moved} moved into groups')
+T = {k: np.array(v) for k, v in T.items()}
+if 'noorchard' not in sys.argv: orchard()
 EVERY = (T['lamp_street'], ID['lamp_street'])   # (a post that would pierce a deck is not planted, but its light stays: without it the causeways and the port lay dark at night)
 if 'nobridge' not in sys.argv: bridges()
 def step(v):
@@ -57,7 +91,8 @@ def cut(names, size, tag):
             if k in CTX: c, m = CTX[k]; v = T[c]; P['~' + c] = np.flatnonzero((v[:, 0] > i * size - m) & (v[:, 0] < (i + 1) * size + m) & (v[:, 2] > j * size - m) & (v[:, 2] < (j + 1) * size + m))
         out.append([i, j, write(f'{tag}_{i}_{j}.binz', P)])
     print(tag, len(out), 'files', sum(o[2] for o in out) // 1024, 'KB, largest', max(o[2] for o in out) // 1024); return out
-rest = [k for k in T if k not in TREES and k not in NONE and k not in PORT and k not in BIG]; info = dict(s=S, p=cut(rest, 512, 'p'), t=cut(TREES, 1024, 't'), reg={})
+SMALL = [k for k in T if k.startswith(('plant_tall_', 'plant_weed_', 'plant_dead_'))]   # (the Keys' small growth: seen a few dozen metres, so in squares of its own that are fetched late and near)
+rest = [k for k in T if k not in TREES and k not in NONE and k not in PORT and k not in BIG and k not in SMALL]; info = dict(s=S, p=cut(rest, 512, 'p'), t=cut(TREES, 1024, 't'), w=cut(SMALL, 256, 'w'), reg={})
 for name, side in (('city', lambda v: v[:, 2] < KEYS), ('keys', lambda v: v[:, 2] >= KEYS)):
     B = {k: np.flatnonzero(side(T[k])) for k in BIG if k in T and k != 'crane'}; L = {k: np.flatnonzero(side(T[k])) for k in LAMPS}; L['~lamp_venetian'] = np.flatnonzero(side(T['lamp_venetian'])); print(name, 'big', write(f'big_{name}.binz', B) // 1024, 'KB')
     was = T['lamp_street'], ID['lamp_street']; T['lamp_street'], ID['lamp_street'] = EVERY; L['lamp_street'] = np.flatnonzero(side(EVERY[0])); print(name, 'lamps', write(f'lamps_{name}.binz', L) // 1024, 'KB'); T['lamp_street'], ID['lamp_street'] = was

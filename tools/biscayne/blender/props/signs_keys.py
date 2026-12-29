@@ -6,8 +6,25 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..',
 im = Image.open(B + '/signs.png').convert('RGB'); at = json.load(open(B + '/signs.json')); S = '/System/Library/Fonts/Supplemental/'; K = 4
 def F(n, s):
     p = {'cond': S + 'DIN Condensed Bold.ttf', 'bold': S + 'Arial Bold.ttf', 'narrow': S + 'Arial Narrow Bold.ttf', 'round': S + 'Arial Rounded Bold.ttf'}.get(n) or next(FF + n + e for e in ('.ttf', '-Regular.ttf') if os.path.exists(FF + n + e)); return ImageFont.truetype(p, max(4, int(s)))
+OLD = dict(k_bait=1.0, k_motel=.7, k_diner=1.0, k_gas=.45, k_ice=.8, k_lp=.6, k_catch=1.0, k_marina=.8, t_luna=1.0, t_fish=1.1, t_marine=.9, t_liq=1.2, t_dive=.9, t_rooms=1.3, t_claws=.8, t_us1=.35, t_phone=1.1); OLD.update({f'k_plank{i}': (.9, .5, 1.2, .7, 1.0, .4, .8, 1.1)[i] for i in range(8)})
+def years(t, n, much):
+    """what thirty summers do to a face out of doors: paint chalks and goes pale, most at the top; rust runs from the screws; road dust lies on the lower edge; here and there the paint has lifted"""
+    r = random.Random(sum(map(ord, n)) * 7919); w, h = t.size; grain = Image.effect_noise((w // 3 + 1, h // 3 + 1), 60).resize((w, h)); blot = Image.effect_noise((w // 40 + 2, h // 40 + 2), 90).resize((w, h), Image.BICUBIC)
+    top = Image.linear_gradient('L').resize((w, h)); pale = Image.composite(Image.new('L', (w, h), int(34 * much)), Image.new('L', (w, h), int(70 * much)), top)
+    t = Image.composite(Image.new('RGB', (w, h), (203, 196, 178)), t, pale); t = Image.composite(Image.new('RGB', (w, h), (214, 208, 192)), t, blot.point(lambda v: int(max(0, v - 150) * .55 * much))); t = Image.composite(Image.new('RGB', (w, h), (92, 80, 62)), t, blot.point(lambda v: int(max(0, 104 - v) * .45 * much)))
+    mask = Image.new('L', (w, h), 0); d = ImageDraw.Draw(mask)
+    for sx, sy in [(.04, .06), (.96, .06), (.5, .04), (.04, .92), (.96, .92)] + [(r.uniform(.08, .92), 0) for _ in range(int(4 * much))]:
+        x, y = sx * w, sy * h; L = r.uniform(.12, .55) * h * much; q = r.uniform(.004, .011) * w + 2
+        d.ellipse([x - q, y - q, x + q, y + q], fill=190)
+        for i in range(24): u = i / 24; d.line([(x + math.sin(u * 7 + sx * 9) * q * .2, y + L * u), (x + math.sin((u + 1 / 24) * 7 + sx * 9) * q * .2, y + L * (u + 1 / 24))], fill=int(150 * (1 - u)), width=max(1, int(q * (1.3 - u))))
+    for _ in range(int(26 * much)): x, y, q = r.uniform(0, w), r.choice((r.uniform(0, h), r.uniform(.86 * h, h))), r.uniform(1.5, 7); d.polygon([(x + math.cos(a) * q * r.uniform(.5, 1.6), y + math.sin(a) * q * r.uniform(.4, 1.1)) for a in (0, 1.3, 2.5, 3.8, 5.1)], fill=int(r.uniform(90, 200)))
+    t = Image.composite(Image.new('RGB', (w, h), (122, 74, 42)), t, mask.filter(ImageFilter.GaussianBlur(1.4)))
+    low = Image.linear_gradient('L').resize((w, h)).point(lambda v: int(max(0, v - 196) * 1.5 * min(much, 1))); t = Image.composite(Image.new('RGB', (w, h), (132, 118, 92)), t, low)
+    return Image.composite(Image.new('RGB', (w, h), (120, 114, 100)), t, grain.point(lambda v: int(abs(v - 128) * .5 * much)))
 def tile(n, x, y, w, h, bg, draw):
-    t = Image.new('RGB', (w * K, h * K), bg); d = ImageDraw.Draw(t); draw(d, w, h); im.paste(t.resize((w, h), Image.LANCZOS), (x, y)); at[n] = [x, y, x + w, y + h]
+    t = Image.new('RGB', (w * K, h * K), bg); d = ImageDraw.Draw(t); draw(d, w, h)
+    if n in OLD: t = years(t, n, OLD[n])
+    im.paste(t.resize((w, h), Image.LANCZOS), (x, y)); at[n] = [x, y, x + w, y + h]
 def tx(d, s, x, y, f, size, c, fit=None, a='mm', edge=None):
     q = F(f, size * K)
     while fit and d.textlength(s, font=q) > fit * K: size *= .96; q = F(f, size * K)
@@ -67,4 +84,37 @@ P = [('FRESH SHRIMP', 'STONE CRAB · HOGFISH', '#f4efe0', '#a83224'), ('KEY LIME
 for i, (a, b, g, c) in enumerate(P):
     def plank(d, w, h, a=a, b=b, g=g, c=c): bx(d, 0, 0, w, h, g); tx(d, a, w / 2, 39, ['AlfaSlabOne', 'Lobster', 'Bungee', 'Righteous', 'AlfaSlabOne', 'Anton', 'BebasNeue', 'Staatliches'][i], 46, c, w - 22); tx(d, b, w / 2, 80, 'Oswald', 23, c, w - 26); [d.line([(0, y * K), (w * K, y * K)], fill=tuple(int(v * .7) for v in Image.new('RGB', (1, 1), g).getpixel((0, 0))), width=K) for y in (h * .33, h * .66)]
     tile(f'k_plank{i}', 900 + (i % 4) * 287, 1840 + i // 4 * 104, 287, 104, g, plank)
+# --- tall signs of other decades, and small print of the roadside; in the last free corners of the sheet
+def luna(d, w, h):  # enamel: the yellow store on the highway
+    bx(d, 0, 0, w, h, '#c9a94a'); d.rectangle([0, 112 * K, w * K, 146 * K], fill='#e8e2cd'); bx(d, 5, 5, w - 5, h - 5, None, 12, '#7d2f24', 2.6); el(d, 44, 40, 24, 24, '#e8e2cd'); el(d, 54, 34, 21, 21, '#c9a94a')
+    tx(d, 'MERCADO', w / 2 + 28, 36, 'AlfaSlabOne', 40, '#7d2f24', w - 100); tx(d, 'LUNA', w / 2 + 6, 82, 'AlfaSlabOne', 52, '#7d2f24', w - 40); tx(d, 'ICE · BAIT · CAFE CUBANO · LOTTO', w / 2, 129, 'Oswald', 21, '#27323c', w - 24); tx(d, 'envios a toda America', w / 2, 157, 'Pacifico', 15, '#5b231b', w - 40)
+tile('t_luna', 401, 229, 366, 170, '#c9a94a', luna)
+def fish(d, w, h):
+    bx(d, 0, 0, w, h, '#e6e4d8'); d.rectangle([0, 0, w * K, 44 * K], fill='#26556b'); tx(d, "CAPTAIN RAE'S", w / 2, 23, 'Righteous', 30, '#f1ead6', w - 16); tx(d, 'FISH HOUSE', w / 2, 74, 'AlfaSlabOne', 40, '#a8382b', w - 20); pg(d, [(58, 114), (96, 98), (158, 100), (196, 112), (224, 98), (219, 114), (224, 130), (196, 116), (158, 128), (96, 130)], '#26556b'); el(d, 84, 110, 4, 4, '#e6e4d8'); tx(d, 'SMOKED DIP', 250, 108, 'narrow', 15, '#27323c', 90); tx(d, 'EAT IN · TAKE OUT', 250, 126, 'narrow', 13, '#27323c', 92)
+tile('t_fish', 701, 789, 298, 138, '#e6e4d8', fish)
+def marine(d, w, h):  # a reader board: letters have blown away
+    bx(d, 0, 0, w, h, '#e4e2d8'); d.rectangle([0, 0, w * K, 40 * K], fill='#8c2f25'); tx(d, "DUTCH'S OUTBOARD", w / 2, 21, 'Anton', 25, '#eee8d8', w - 16); [d.line([(8 * K, y * K), ((w - 8) * K, y * K)], fill='#a9a99f', width=K) for y in (68, 94, 120)]
+    for y, row, gone in ((57, 'WE FIX WHAT THE', ()), (83, 'SALT BREAKS', (7,)), (109, 'PROPS  LOWER UNITS', (12,))):
+        q = 17; x = w / 2 - len(row) * 12.6 / 2
+        for i, c in enumerate(row):
+            if i not in gone: tx(d, c, x + i * 12.6 + 6, y + (1.6 if (i * 7 + y) % 11 == 0 else 0), 'cond', 24, '#15191c')
+tile('t_marine', 601, 1925, 298, 122, '#e4e2d8', marine)
+def liq(d, w, h):
+    bx(d, 0, 0, w, h, '#1f4a52'); [pg(d, [(w / 2, 62), (w / 2 + 170 * math.cos(a), 62 + 170 * math.sin(a)), (w / 2 + 170 * math.cos(a + .16), 62 + 170 * math.sin(a + .16))], '#2b5c63') for a in (i * .42 for i in range(15))]; el(d, w / 2, 58, 34, 34, '#d99a3c'); pg(d, [(w / 2 - 18, 40), (w / 2 + 18, 40), (w / 2, 62)], '#efe6cf'); d.line([(w / 2 * K, 62 * K), (w / 2 * K, 80 * K)], fill='#efe6cf', width=3 * K)
+    tx(d, 'LIQUOR', w / 2, 122, 'BebasNeue', 56, '#f0e3c0', w - 16); tx(d, 'Package Store', w / 2, 157, 'Pacifico', 18, '#e7b45a', w - 16); tx(d, 'COLD BEER', w / 2, 184, 'Oswald', 20, '#f0e3c0', w - 16)
+tile('t_liq', 1, 729, 158, 198, '#1f4a52', liq)
+def dive(d, w, h):
+    bx(d, 0, 0, w, h, '#b33126'); pg(d, [(0, 0), (20, 0), (w, h * .36), (w, h * .36 + 24)], '#e9e6da'); [tx(d, c, w / 2, 92 + i * 32, 'AlfaSlabOne', 36, '#f4f1e6', None, 'mm', ('#4b140f', 1.4)) for i, c in enumerate('DIVE')]
+tile('t_dive', 1781, 1477, 118, 214, '#b33126', dive)
+def rooms(d, w, h): bx(d, 0, 0, w, h, '#2c3a40'); bx(d, 4, 4, w - 4, h - 4, None, 6, '#9fb7ad', 1.6); [tx(d, c, w / 2, 36 + i * 45, 'Righteous', 42, '#d8d3bd') for i, c in enumerate('ROOMS')]; tx(d, 'by week', w / 2, h - 30, 'Pacifico', 17, '#d68a6a', w - 10)
+tile('t_rooms', 1201, 497, 78, 290, '#2c3a40', rooms)
+def claws(d, w, h): bx(d, 0, 0, w, h, '#e7e0cc'); [d.line([(0, y * K), (w * K, y * K)], fill='#cfc6ab', width=K) for y in (28, 56, 84)]; tx(d, 'STONE CRAB', w / 2, 30, 'Bungee', 25, '#8c2f25', w - 14); tx(d, 'claws', w / 2 - 8, 66, 'Lobster', 36, '#1f4a52', w - 30); tx(d, 'FRI  SAT  ½ MI', w / 2, 97, 'Staatliches', 20, '#222', w - 16)
+tile('t_claws', 1861, 189, 186, 110, '#e7e0cc', claws)
+def sale(d, w, h):  # a flap of cardboard and a thick marker
+    bx(d, 0, 0, w, h, '#a98a5d'); [d.line([(x * K, 0), ((x + 3) * K, h * K)], fill='#9d7f55', width=K) for x in range(6, w, 9)]; tx(d, 'FOR SALE', w / 2, 28, 'Staatliches', 38, '#191713', w - 16); tx(d, '18ft SKIFF  runs good', w / 2, 58, 'narrow', 19, '#191713', w - 16); tx(d, '$4200 obo  555-0142', w / 2, 82, 'narrow', 21, '#191713', w - 14)
+tile('t_sale', 1797, 925, 250, 98, '#a98a5d', sale)
+def us1(d, w, h): bx(d, 0, 0, w, h, '#141414'); shield(d, w / 2, h / 2 + 2, 76); tx(d, '1', w / 2, h / 2 + 12, 'Anton', 48, '#111')
+tile('t_us1', 657, 1, 126, 98, '#141414', us1)
+def phone(d, w, h): bx(d, 0, 0, w, h, '#1d4f8c'); tx(d, 'TELEPHONE', w / 2, 30, 'bold', 20, '#eef1f4', w - 14); bx(d, w / 2 - 30, 52, w / 2 + 30, 60, '#eef1f4', 4); [bx(d, w / 2 + s * 30 - 9, 52, w / 2 + s * 30 + 9, 74, '#eef1f4', 5) for s in (-1, 1)]
+tile('t_phone', 1321, 1477, 138, 86, '#1d4f8c', phone)
 im.save(B + '/signs.png'); json.dump(at, open(B + '/signs.json', 'w')); im.save(OUT + '/signs.webp', quality=82, method=6); print(os.path.getsize(OUT + '/signs.webp') // 1024, 'KB'); im.crop((0, 800, 2048, 2048)).save('/tmp/keys_signs.jpg') if os.environ.get('LOOK') else None; im.crop((1700, 280, 2048, 1200)).save('keys_signs2.jpg') if os.environ.get('LOOK') else None

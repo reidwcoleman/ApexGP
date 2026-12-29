@@ -49,3 +49,17 @@ A lane's own point: `x, y, z`, yaw = the way it is driven. Two lanes of 3.5 m ea
 
 ## Starting places in `map.json`
 `sandspur` (at the house's lane, nose to the highway), `key_marina`, `key_shops`, `key_canals`, `key_park`, `key_end`, `bridge_north` (on the bridge, to the city, the skyline ahead), `bridge_south` (on the bridge, to the Keys).
+
+## What people put round their houses and along the highway (`blender/props/keys.py`, models in `keys1.py`, `signs_keys.py`)
+* **Yards** are scenes turned to the drive: an apron of loose stone from the lane to every house, one or two cars, traps, boats on trailers, sheds, waste, chairs, a fence on most fronts.
+* **US-1 strip** (from (-2970, 6030) to (-2440, 5590), both sides): tall signs about every 47 m a side (of different decades; a letter gone, one that stays dark), hand-painted boards about every 19 m, gravel aprons about every 68 m with cars nose-in and ice machine / propane / newspaper boxes / pay phone / kayaks, two bus shelters, skiffs for sale, mile markers, culvert heads, cones, litter. A tall sign takes the best-seen of up to 14 places (tree crowns are counted along the driver's sight line).
+* **Lobster traps** (`walltrap` in `keys1.py`): every trap a slatted crate of its own grey, shoved out of square; the stacks (`k_trapwall_a/b`) keep their slats to 50 m (`place_keys.ts`), since a trap without the dark between its slats reads as a cardboard box. Loose traps (`k_traps`) use one tone a trap, which packs to half.
+* **First load**: the new yard, strip and marina kinds are held back until the picture stands (`hold()` in `place_keys.ts`) and stream in as the loading picture fades.
+* **Poles and wires**: 14 m concrete poles every 45 m along all of US-1 on the north-west side (the wooden ones of `place.py` stand on the other), transformer cans on every fourth, three wires at the top, cable bundles below, service drops to the shops. `keys.binz` carries them in a table **`wire`**, six numbers a span (x0 y0 z0 x1 y1 z1); `place_tiles.py` puts it with the other wires.
+* **Marina**: steel racks (boats on the shelves), forklifts, wash pad, hull stands, ice house, power pedestals, cleaning tables with pelicans, fuel pumps on the quay, gravel where boats are moved, rope and buckets on the docks.
+* **The grounded sloop** lies south-west of the house's lot, seen from the porch.
+* The street sign pictures used by the Keys are aged in `signs_keys.py` (`years()`); repaint from a clean sheet, or the ageing is applied twice.
+* **The two shops of the story** have their things set out by hand in `keys.py` (racks, ice chest, crates, chairs), and the name board of the Mercado hangs over its door.
+* `onroad.py` checks `keys.binz` too (boats afloat and on racks are meant to be off the ground). Gas pumps stand on forecourt asphalt.
+* Traffic in the zones `key_largo` and `overseas` has its own mix (`cars/fleet.ts`, `pick`): pickups, vans, old saloons; next to no sports cars.
+* Cars that stand or drive there take dull work colours (`KEYS`, `KEYS_OLD` in `cars/fleet.ts`), dirtier than the city's. Pots in front of the houses hold blades of leaf (`blades()` in `keys_home.ts`), the map's round seagrape hedges are broken up (`ragged()` in `props/place.ts`).

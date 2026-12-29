@@ -22,7 +22,9 @@ def free(x, z, y, r=.8, clear=1.2, house=.35, own=None, kinds=(1, 2, 4, 5, 7, 9,
     if house is not None and len(houses.query(Point(x, z), predicate='dwithin', distance=house + r * .75)): return None
     return float(h[0])
 def put(k, x, y, z, yaw=0., sc=1., seed=None, r=.6): out.setdefault(k, []).append((x, y, z, yaw % (2 * np.pi), sc, rng.random() if seed is None else seed)); mine.setdefault((int(x // 4), int(z // 4)), []).append((x, z, r))
+from fronts import corridors; hides = corridors([poly[b] for b in bi], [int(B['type'][b]) for b in bi], lp[idx][:, [0, 2]])
 def stand(k, x, z, y, yaw, r, sc=1., seed=None, **kw):
+    if k in ('bush_seagrape', 'bush_green', 'bush_croton', 'palm_sabal') and hides((x, z), r * sc): return False   # (fronts.py: a house shows from its road)
     h = free(x, z, y, r=r, **kw)
     if h is None: return False
     put(k, x, h, z, yaw, sc, seed, r); return True
@@ -63,11 +65,17 @@ for l in big:   # along US-1: planks, mile markers, rail where the water is clos
         rt = np.array([-f[1], f[0]]); e = p[[0, 2]] + rt * (lw[j] / 2 + rng.uniform(2.6, 4.2))
         if near_mine(*e, 34): continue
         if hit(.5 if ST.query(e)[0] < 90 else .12): pn = getattr(walk, 'n', 0); walk.n = pn + stand(f'k_plank{(0, 6, 3, 1, 7, 2, 4)[pn % 7]}', *e, p[1], yaw(-f) + R(.12), .9, clear=1.4)
+RAILS = []
 for l in [l for l in range(len(ls) - 1) if N['kind'][l] == 0 and N['cls'][l] in (2, 3) and N['right'][l] < 0 and lp[ls[l]][2] > Z0 - 1200]:
     for p, f, j in walk(l, 3.81, 0):
         if p[1] > 4.6 and p[2] < 4900: continue
         rt = np.array([-f[1], f[0]]); o = p[[0, 2]] + rt * (lw[j] / 2 + 1.5); w = o + rt * np.array([3.5, 6, 8.5])[:, None]; h, k, _ = W.at(w[:, 0], w[:, 1], np.full(3, p[1])); wet = ~np.isfinite(h) | (h < .1)
-        if wet.sum() >= 1: stand('k_rail', *o, p[1], yaw(-rt), .5, own=1.5, clear=.5, slope=.6, house=.2)
+        if wet.sum() >= 1 and stand('k_rail', *o, p[1], yaw(-rt), .5, own=1.5, clear=.5, slope=.6, house=.2): RAILS.append((l, o[0], out['k_rail'][-1][1], o[1], f[0], f[1], yaw(-rt)))
+for i, (l, x, y, z, fx, fz, a) in enumerate(RAILS):   # where a run begins and where it stops: its end goes into the ground
+    for d in (-1, 1):
+        j = i + d; q = RAILS[j] if 0 <= j < len(RAILS) else None
+        if q is None or q[0] != l or np.hypot(q[1] - x, q[3] - z) > 4.6: put('k_railend', x + fx * d * 3.0, y, z + fz * d * 3.0, a if (fx * d) * np.cos(a) - (fz * d) * np.sin(a) > 0 else a + np.pi, 1, None, .3)
+print('rail lengths', len(RAILS), 'ends', len(out.get('k_railend', [])))
 # --- the long bridge: lamps on its parapets, turn about on either side, and who sits there
 n = 0; run = [l for l in range(len(ls) - 1) if N['kind'][l] == 0 and N['cls'][l] == 2 and N['right'][l] < 0 and 3380 < lp[ls[l]][2] < 4900]
 for l in run:
@@ -77,45 +85,184 @@ for l in run:
         q = e[ok[-1] - 2]; put('k_lamp', *q[:1], float(h[ok[-1] - 2]) - .05, q[1], yaw(-rt), 1, None, 1); n += 1
         if hit(.5): w = q + f * rng.uniform(3, 9); hh = W.at(w[:1], w[1:], np.array([p[1] + 1.2]))[0][0]; hh > p[1] + .5 and put('k_pelican', w[0], float(hh), w[1], yaw(rt) + R(.5), 1, None, .3)
 print('bridge lamps', n)
-# --- homes
+# --- homes: each gets a drive, cars on it, a front, and one or two scenes turned to the drive, things touching (keys1.py)
 yard = lambda b: 'home' if types[b] in (5, 6, 18, 19, 14) else 'shop' if types[b] in (4,) else 'works' if types[b] in (11, 20) else ''
+# the people of the story stand at these (play/story.ts AT): a clear floor round them; and before every shop door 1.6 m
+STORY = [(-2815.3, 5815.8, 5.5), (-2522.2, 6294, 5.0), (-2513, 6238, 6.0), (-2101.5, 5582, 6.0), (-2897.2, 5894.7, 5.0)]
+FRONTS = []
+for b in bi:
+    if types[b] == 4:
+        P = B['pts'][st[b]:st[b + 1]].astype(float)
+        for i in range(len(P)):
+            if B['front'][st[b] + i]:
+                p, q = P[i], P[(i + 1) % len(P)]; u = (q - p) / max(np.hypot(*(q - p)), 1e-6); n = np.array([-u[1], u[0]]); FRONTS.append(LineString([p + n * .5, q + n * .5]).buffer(1.5, cap_style=2))
+FT = STRtree(FRONTS) if FRONTS else None
+DRIVES = []   # middles of the laid gravel: nothing is put on it but cars
+def open_floor(x, z, r=.5):
+    p = Point(x, z)
+    if any(np.hypot(x - a, z - b) < s + r for a, b, s in STORY): return False
+    return FT is None or not len(FT.query(p, predicate='dwithin', distance=r * .6))
+def fit(x, z, y0, r, under=None, clear=.6, wall=.35):
+    """the height for a thing of radius r in a yard, or None"""
+    if not open_floor(x, z, r) or any(abs(x - a) < 5 and np.hypot(x - a, z - b) < 1.35 + r * .5 for a, b in DRIVES): return None
+    if under is not None:
+        if not under.contains(Point(x, z)): return None
+        return free(x, z, y0, r=r * .5, own=r * .7, clear=clear, house=None, trunk=r * .5 + .25)
+    return free(x, z, y0, r=r * .6, own=r * .7, clear=clear, house=r * wall, trunk=r * .55 + .25)
+def turn(o, a):
+    s, c = np.sin(a), np.cos(a); return lambda dx, dz: (o[0] + c * dx + s * dz, o[1] - s * dx + c * dz)
+def lay(items, o, a, y0, under=None, **kw):
+    """which things of a scene fit, anchored at o and turned to a: [(kind, x, h, z, yaw, r)]. items: (kind, dx, dz, dyaw, r)"""
+    T_ = turn(o, a); got = []
+    for k, dx, dz, da, r in items:
+        x, z = T_(dx, dz); h = fit(x, z, y0, r, under, **kw)
+        if h is not None: got.append((k, x, h, z, a + da, r))
+    return got
+def commit(got):
+    for k, x, h, z, a, r in got: put(k, x, h, z, a + R(.03), 1, None, r * .72)
+D = np.pi / 180
+def pickn(*k): return k[int(rng.integers(len(k)))]
+def S_boat(): b = pickn('k_boat_trailer', 'k_boat_trailer_b'); return [(b, 0, 0, 0, 2.2), ('k_buckets', 2.0, .6, 40 * D, .6), ('k_ropecoil', -2.0, -.8, 0, .7), ('k_floats', 2.3, -2.2, -80 * D, .5), ('k_tarproll', -2.3, 1.6, 90 * D, .8)], 1
+def S_tarp(): return [('k_boat_tarp', 0, 0, 0, 2.0), ('k_tarproll', 2.3, -1.0, 90 * D, .8), ('k_buckets', -2.1, 1.8, 0, .5), ('k_junk', 2.3, 1.7, 30 * D, .7), ('k_pilings', -2.3, -1.3, 90 * D, .9)], 1
+def S_traps():
+    n = int(rng.integers(3, 7)); w = .87; x0 = -(n - 1) * w / 2; kind = lambda: pickn('k_trapwall_a', 'k_trapwall_a', 'k_trapwall_b')   # (heights differ along the stack, and none stands quite square to the next)
+    it = [('k_trapwall_b', x0 - w, R(.1), pickn(0, np.pi) + R(.12), .48)] + [(kind(), x0 + i * w + R(.03), R(.14), pickn(0, np.pi) + R(.1), .48) for i in range(n)]
+    if rng.random() < .6: it += [('k_trapwall_b', x0 + n * w, R(.08), np.pi + R(.1), .48)]
+    return it + [('k_ropecoil', x0 + .4, 1.45, R(.4), .7), ('k_traps_b', x0 + n * w - .4, 1.7, 20 * D, .8), ('k_floats', x0 - w - 1.1, .2, 0, .45), ('k_buckets', .5, 1.35, R(1), .5)], 4
+def S_bbq(): return [('k_grill', 0, 0, R(.3), .6), ('k_lawnchairs', -1.9, .7, 70 * D, .9), ('k_bulbs', -.7, 1.1, 0, .2), ('k_picnic', 2.0, .9, 12 * D, .9), ('k_buckets', 1.0, -1.0, R(3), .4)], 3
+def S_car(): return [('k_blockcar', 0, 0, R(.1), 2.0), ('k_junk', 2.1, -1.1, R(1), .7), ('k_generator', 1.9, 1.9, 40 * D, .5), ('k_buckets', -1.9, 1.7, 0, .5), ('k_tarproll', -2.1, -.9, 85 * D, .7)], 1
+def S_shed():
+    s = pickn('k_shed_a', 'k_shed_b'); return [(s, 0, 0, 0, 1.6), ('k_kayaks', 2.7, -.3, 90 * D, 1.0), ('k_dinghy', -2.6, .1, R(.15), 1.0), ('k_bikes', 1.5, 2.3, R(1.5), .5), ('k_buckets', -1.2, 2.2, R(3), .45), ('k_pilings', .1, -2.3, 0, .9)], 1
+def S_line(): return [('k_line', 0, 0, 90 * D, 2.0), ('k_bikes', 1.9, 1.2, R(2), .6), ('k_lawnchairs', -1.6, 1.6, 150 * D, .8), ('k_generator', -2.7, -1.0, R(2), .4)], 1
+def S_bench(): return [('k_bench', 0, 0, 0, .9), ('k_generator', 1.9, .3, -20 * D, .45), ('k_buckets', -1.6, .4, R(3), .45), ('k_floats', -1.7, -.4, 0, .4), ('k_ropecoil', .2, 1.3, R(3), .6), ('k_junk', 2.0, -1.0, R(3), .6)], 2
+def S_mend(): return [('k_traps_b', 0, 0, R(.3), .8), ('k_ropecoil', 1.6, .4, R(1), .7), ('k_floats', -1.4, -.3, R(.3), .45), ('k_buckets', .4, 1.2, R(3), .45), ('k_traps', -.2, -1.5, R(.1), 1.0)], 2
+def S_garden(): return [('k_coralwall', -2.0, 0, 0, .8), ('k_coralwall', .02, 0, R(.04), .8), ('k_coralwall', 2.05, 0, R(.04), .8), ('k_statue', 3.55, -.4, R(1), .35), ('k_flag', -3.5, -.9, 0, .25), ('k_buoys', -.6, -.95, R(.1), .8)], 3
+SMALL = [('k_buckets', .45), ('k_bikes', .55), ('k_floats', .45), ('k_ropecoil', .65), ('k_generator', .4), ('k_tarproll', .75), ('k_carts', .6), ('k_lawnchairs', .8), ('k_pilings', .95), ('k_traps_b', .8), ('k_junk', .7), ('k_coralwall', .8), ('k_statue', .35), ('k_dinghy', 1.0), ('k_kayaks', 1.0), ('k_buoys', .9)]
+used = {}
+def place_scene(maker, i_pool, at, L, y0, away, along=False, under=None, tries=26):
+    """the scene where most of it fits, round the sides and back of the house"""
+    items, need = maker(); best = []
+    for t in range(tries):
+        if under is not None: c_ = np.array(under.centroid.coords[0]); o = c_ + rng.normal(0, 2.0, 2); a = away + Q * int(rng.integers(4))
+        else:
+            i = i_pool[int(rng.integers(len(i_pool)))]; o, a_, *_ = at(i, rng.uniform(.05, .95), rng.uniform(1.6, 6.5)); a = (away + R(.12)) if along else a_ + R(.08) + (np.pi if rng.random() < .15 else 0)
+        got = lay(items, o, a, y0, under)
+        if len(got) > len(best) and got and got[0][0] == items[0][0]: best = got
+        if len(best) == len(items): break
+    if len(best) >= need: commit(best); return len(best)
+    return 0
+def car(x, z, y, a, over=None):
+    s, c = np.sin(a), np.cos(a)
+    if not open_floor(x, z, 2.5): return False
+    h = [free(x + s * t, z + c * t, y, r=1.15, own=1.5, clear=.9, house=over, slope=.2, trunk=1.3) for t in (-1.7, 0, 1.7)]
+    if any(v is None for v in h) or len(set(np.round(h, 0))) > 2: return False
+    out.setdefault('parked', []).append((x, h[1], z, a, 1, rng.random())); [mine.setdefault((int((x + s * t) // 4), int((z + c * t) // 4)), []).append((x + s * t, z + c * t, 1.4)) for t in (-1.7, 0, 1.7)]; return True
+def things_near(c, r=18.0):
+    return sum(1 for k, v in out.items() if not k.startswith(('tuft', 'bush', 'palm', 'plant', 'mangrove', 'k_drive', 'k_rock')) for p in v if (p[0] - c[0]) ** 2 + (p[2] - c[1]) ** 2 < r * r)
+# driving out of the player's lane: the neighbour's traps and his dog-eared fence, six metres off
+def lane_exit():
+    a = np.array([-2920.0, 5778.0]); d = np.array([.583, .812]); rt = np.array([-d[1], d[0]])
+    dr, j = road(*(a + d * 14)); q = lp[j, [0, 2]]; f = ld[j]; f = f if f @ d > 0 else -f; rt = np.array([-f[1], f[0]]); y0 = float(lp[j, 1])
+    for side in (1, -1):
+        e = q + rt * side * (lw[j] / 2 + 1.9); ya = yaw(-rt * side)
+        got = []
+        for k in range(8):
+            x, z = e + f * (k * .86 - 7.0); h = fit(x, z, y0, .45, clear=.9)
+            if h is not None: got.append(('k_trapwall_b' if k in (0, 3, 7) else 'k_trapwall_a', x, h, z, ya + (np.pi if k in (2, 3, 6) else 0) + (.09, -.05, .02, -.11, .06, 0, -.07, .1)[k], .48))
+        if len(got) >= 5:
+            commit(got)
+            for k in range(3):
+                x, z = e + f * (1.3 + k * 2.4); h = fit(x, z, y0, .5, clear=.9)
+                if h is not None: put('k_picket_b' if k != 1 else 'k_picket', x, h, z, ya, 1, None, .4)
+            commit(lay([('k_floats', -7.9, -.3, 0, .4), ('k_ropecoil', -5.2, -1.5, 0, .6), ('k_buckets', -.6, -1.3, 1, .45)], e, ya, y0))
+            return True
+    return False
+print('lane exit', lane_exit())
+homes = [b for b in bi if yard(b) == 'home' and not LOT.contains(Point(poly[b].centroid.coords[0]))]
+homes.sort(key=lambda b: np.hypot(poly[b].centroid.x + 2890, poly[b].centroid.y - 5820))   # (the near ones first: they get the room)
+stats = []
+# Sandspur Lane and the canal streets are walked and lived in: full yards there; the rest of the county is seen in passing
+dense = lambda c: np.hypot(c[0] + 2893, c[1] - 5814) < 170 or (-2470 < c[0] < -1590 and 5290 < c[1] < 5990) or (-2700 < c[0] < -1900 and 6380 < c[1] < 6800)
+for b in homes:
+    pg = poly[b]; c = np.array(pg.centroid.coords[0]); near_ = dense(c); y0 = float(B['base'][b]); P = B['pts'][st[b]:st[b + 1]].astype(float); E = [(P[i], P[(i + 1) % len(P)], B['front'][st[b] + i], B['gap'][st[b] + i]) for i in range(len(P))]; nz = neg(*c); Le = [np.hypot(*(q - p)) for p, q, *_ in E]; fr = max(range(len(E)), key=lambda i: E[i][2] * 30 + min(Le[i], 25) + min(E[i][3], 20) * .4)
+    def at(i, s, d, E=E, Le=Le): p, q = E[i][:2]; u = (q - p) / Le[i]; n = np.array([-u[1], u[0]]); return p + u * Le[i] * s + n * d, yaw(n), u, n
+    sides = [i for i in range(len(E)) if i != fr and Le[i] > 3 and E[i][3] > 1.6] or [fr]; around = sides + [fr]
+    dr, j = road(*c); f = ld[j]; q = lp[j, [0, 2]]; rt = np.array([-f[1], f[0]]); s = 1 if (c - q) @ rt > 0 else -1; nin = rt * s; e = q + nin * (lw[j] / 2); away = yaw(-nin); lane_y = float(lp[j, 1])
+    under = pg.buffer(-1.1) if types[b] == 18 and pg.area > 80 else None
+    half = min(10., max(Le) * .6); front = float((c - e) @ nin); g0 = None
+    if front < 45:
+        # the drive: crushed rock from the lane to beside the house, where nothing is in its way
+        reach_ = front + 3.0
+        wide = float(np.ptp((P - c) @ f)) / 2
+        for g in rng.permutation([wide + 2.2, -(wide + 2.2), wide + 4.0, -(wide + 4.0), wide * .4, -wide * .4]):
+            path = []
+            for t in np.arange(2.0, reach_ + .1, 4.0):
+                o = e + nin * t + f * g
+                if len(houses.query(Point(o), predicate='dwithin', distance=1.7)) or trunks.query(o)[0] < 1.3 or LOT.buffer(1).contains(Point(o)) or taken.query(o)[0] < .9 or road(*o)[0] < 1.75: break
+                h, k_, _ = W.at(o[:1], o[1:], np.array([y0])); h = h[0]
+                if not np.isfinite(h) or abs(h - y0) > .7 or k_[0] in (0, 6, 8): break
+                path.append((o, h))
+            if len(path) >= 2: g0 = float(g); break
+        if g0 is not None:
+            for o, h in path: out.setdefault(pickn('k_drive_a', 'k_drive_b'), []).append((o[0], float(h), o[1], (yaw(nin) + (np.pi if rng.random() < .5 else 0) + R(.04)) % (2 * np.pi), 1, rng.random())); DRIVES.append((o[0], o[1]))
+            # what is parked on it: one or two
+            want = 1 + int(near_ and rng.random() < .55); n_ = 0
+            for d in (min(front, 5.0), min(front, 5.0) + 5.8, 3.6, reach_ - 2.0, 8.0):
+                if n_ >= want: break
+                o = e + nin * d + f * (g0 + R(.25)); n_ += car(*o, y0, away + (np.pi if rng.random() < .3 else 0) + R(.05), .4)
+        else:
+            for t in range(30):
+                o = c + rng.normal(0, 9, 2)
+                if car(*o, y0, away + (np.pi if rng.random() < .3 else 0) + R(.06), .5): break
+    if g0 is None and front < 45: g0 = rng.uniform(-half * .5, half * .5)
+    # the front along the lane: letter box, a fence (six houses in ten), the storm's waste waiting for the lorry
+    if front < 40:
+        box_ = pickn('k_box', 'k_box', 'k_mail_b', 'k_mail_c'); o = e + nin * .75 + f * (g0 + 2.0); h = fit(*o, lane_y, .3, clear=.4)
+        if h is not None: put(box_, o[0], h, o[1], away + R(.08), 1, None, .3)
+        if rng.random() < (.68 if near_ else .45):
+            sort = int(rng.choice(5, p=[.3, .16, .24, .16, .14])); step = (2.4, 2.45, 2.34, 2.05, 2.4)[sort]; lo = -half - 1
+            for t in np.arange(lo, half + 1, step):
+                if abs(t - g0) < 2.4 or (sort != 0 and rng.random() < .07): continue
+                k = (pickn('fence_link', 'fence_link', 'fence_link_b'), 'k_lattice', pickn('k_picket', 'k_picket_b'), 'k_coralwall', 'k_ropepiles')[sort]; o = e + nin * (1.5 + R(.05)) + f * t; h = fit(*o, lane_y, .5, clear=1.0, wall=1.2)
+                if h is not None: put(k, o[0], h, o[1], away + R(.035), 1, None, .45)
+            if sort in (0, 2) and rng.random() < .45:   # a gate left standing open
+                o = e + nin * 3.0 + f * (g0 - 2.3); h = fit(*o, lane_y, .5, clear=1.0)
+                if h is not None: put('k_gate', o[0], h, o[1], away + 75 * D + R(.2), 1, None, .5)
+        if rng.random() < .22 + nz * .2:
+            o = e + nin * .95 + f * (g0 + (-1 if rng.random() < .5 else 1) * rng.uniform(3.5, 6.5)); h = fit(*o, lane_y, .9, clear=.35, wall=.8)
+            if h is not None: put(pickn('k_waste_a', 'k_waste_b', 'k_waste_b'), o[0], h, o[1], away + R(.12), 1, None, .9); commit(lay([('k_carts', 2.4, .15, R(.3), .6)], o, away, lane_y, clear=.4))
+    # the scenes: two, never the same pair as the neighbour's
+    pool = [(S_boat, .2, True), (S_tarp, .1, True), (S_traps, .2, False), (S_bbq, .13, False), (S_car, .07 + nz * .08, True), (S_shed, .18, False), (S_line, .1, False), (S_mend, .1, False), (S_garden, .09, False)]
+    done = 0; want = 2 + int(rng.random() < .3) if near_ else 1
+    if under is not None: place_scene(pickn(S_bench, S_bench, S_mend, S_bbq), sides, at, Le, y0, away, False, under)
+    order = sorted(range(len(pool)), key=lambda i: -(pool[i][1] * rng.uniform(.2, 1.8)) / (1 + .7 * sum(1 for (x_, z_), k_ in used.items() if k_ == i and np.hypot(c[0] - x_, c[1] - z_) < 70)))
+    for i in order:
+        if done >= want: break
+        if place_scene(pool[i][0], around, at, Le, y0, away, pool[i][2]): done += 1; used[(c[0] + done * .01, c[1])] = i
+    # against the walls
+    for k, p_, r, d in (('k_acstand', .55, .6, .8), ('k_dish', .35, .3, .7), ('k_tank', .28, .9, .8), ('k_junk', .2 + nz * .4, .8, 1.0), ('k_buoys', .14 + nz * .1, .9, .5), ('k_kayaks', .1, 1.0, 1.0)):
+        if rng.random() < p_ * (1 if near_ else .5):
+            for t in range(6):
+                i = sides[int(rng.integers(len(sides)))]; o, a_, *_ = at(i, rng.uniform(.1, .9), d); h = fit(*o, y0, r, clear=.6, wall=-.2)
+                if h is not None: put(k, o[0], h, o[1], a_ + (np.pi if k == 'k_tank' and rng.random() < .5 else 0) + R(.05), 1, None, r * .6); break
+    # the yard is never bare: small things until fourteen stand within eighteen metres
+    for t in range(420):
+        if things_near(c) >= (15 if near_ else 6): break
+        k, r = SMALL[int(rng.integers(len(SMALL)))]
+        i = around[int(rng.integers(len(around)))]; o, a_, *_ = at(i, rng.uniform(-.15, 1.15), rng.uniform(.9, 9.5)); h = fit(*o, y0, r, clear=1.0, wall=.3 if t < 200 else .1)
+        if h is not None: put(k, o[0], h, o[1], a_ + R(.5) if t % 2 else away + R(.3), 1, None, r * .7)
+    stats.append((b, c, things_near(c)))
+    if rng.random() < .10 + nz * .1: o, a_, *_ = at(sides[0], .5, 4 + R(1)); [stand('k_rooster', *(o + rng.normal(0, 1.1, 2)), y0, rng.uniform(0, 6.28), .25, own=.5, sc=(1, .82, .8)[t], clear=1.5) for t in range(int(rng.integers(1, 4)))]
+print('dense homes', sum(bool(dense(c)) for b, c, n in stats), 'of', len(stats))
+for nm, pt, rad in (('sandspur', (-2893, 5814), 100), ('canals', (-2138, 6550), 250)):
+    v = [n for b, c, n in stats if np.hypot(c[0] - pt[0], c[1] - pt[1]) < rad]; print([(int(b), c.round().tolist(), n, bool(dense(c))) for b, c, n in stats if np.hypot(c[0] - pt[0], c[1] - pt[1]) < rad and n < 14]); print(nm, 'homes', len(v), 'things within 18 m: min', min(v or [0]), 'median', int(np.median(v or [0])), 'under 14:', sum(n < 14 for n in v))
 for b in bi:
     y = yard(b); pg = poly[b]; c = np.array(pg.centroid.coords[0]); y0 = float(B['base'][b])
-    if not y or LOT.contains(Point(c)): continue
+    if y in ('', 'home') or LOT.contains(Point(c)): continue
     P = B['pts'][st[b]:st[b + 1]].astype(float); E = [(P[i], P[(i + 1) % len(P)], B['front'][st[b] + i], B['gap'][st[b] + i]) for i in range(len(P))]; nz = neg(*c); L = [np.hypot(*(q - p)) for p, q, *_ in E]; fr = max(range(len(E)), key=lambda i: E[i][2] * 30 + min(L[i], 25) + min(E[i][3], 20) * .4)
     def at(i, s, d): p, q = E[i][:2]; u = (q - p) / L[i]; n = np.array([-u[1], u[0]]); return p + u * L[i] * s + n * d, yaw(n), u, n
     sides = [i for i in range(len(E)) if i != fr and L[i] > 3 and E[i][3] > 1.6] or [fr]; pick = lambda: sides[int(rng.integers(len(sides)))]
-    if y == 'home':
-        for k, p_, r, d in (('k_tank', .20, .9, .75), ('k_junk', .10 + nz * .5, 1.0, 1.1), ('k_traps', .08 + nz * .26, 1.35, 1.0), ('k_traps_b', .05 + nz * .2, 1.1, 1.3), ('k_kayaks', .09, 1.5, 1.0), ('k_buoys', .06 + nz * .12, 1.3, .55)):
-            if hit(p_): i = pick(); o, a, *_ = at(i, rng.uniform(.15, .85), d + .3); stand(k, *o, y0, a + R(.08) + (np.pi if k == 'k_tank' and hit(.5) else 0), r, house=-.3, own=r + .4)
-        for k, p_, r in (('k_skiff', .15, 1.9), ('k_tarp', .10 + nz * .12, 1.9), ('k_line', .10 + nz * .06, 2.3), ('k_picnic', .10, 1.2)):
-            for t in range(7 if hit(p_) else 0):
-                i = pick(); o, a, *_ = at(i, rng.uniform(-.1, 1.1), rng.uniform(2.6, 6))
-                if stand(k, *o, y0, a + (Q if k == 'k_line' else 0) + R(.16), r, clear=1.6, sc=1): break
-        if types[b] == 18 and pg.area > 90:   # what lives below a house on legs
-            cx, cz = c; f = yaw(E[fr][1] - E[fr][0]); u = np.array([np.sin(f), np.cos(f)]); v = np.array([u[1], -u[0]])
-            for k, p_, r, sc in (('k_tarp', .16, 1.9, .84), ('k_picnic', .24, 1.2, 1), ('k_traps', .2, 1.3, 1), ('k_junk', .24, 1., 1), ('k_kayaks', .14, 1.4, 1)):
-                if hit(p_):
-                    for t in range(4):
-                        o = c + u * R(2.2) + v * R(1.6)
-                        if pg.buffer(-1.2).contains(Point(o)) and stand(k, *o, y0, f + Q * int(rng.integers(4)) + R(.1), r, house=None, sc=sc): break
-        dr, j = road(*c); f = ld[j]
-        if dr < 34:   # the edge of the plot along the lane: a letter box, a fence, stones, palms that somebody planted
-            q = lp[j, [0, 2]]; rt = np.array([-f[1], f[0]]); s = np.sign((c - q) @ rt); e = q + rt * s * (lw[j] / 2); 
-            if s > 0 or N['left'][lane[j]] < 0:
-                if s < 0: e = e - rt * lw[j]
-                a = yaw(-rt * s); half = min(9., max(L) * .55); yd = lp[j, 1]; g0 = rng.uniform(-half * .5, half * .5)
-                if hit(.62): stand('k_box', *(e + rt * s * 1.25 + f * (g0 + 2.0)), yd, a, .35, clear=.9, seed=rng.random())
-                v = rng.random()
-                if v < .34:
-                    k = 'fence_link' if v < .10 + nz * .1 else 'fence_wood' if v < .16 + nz * .05 else 'fence_picket'
-                    for t in np.arange(-half, half, 2.4):
-                        if abs(t - g0) > 2.6: o = e + rt * s * 2.6 + f * t; stand(k, *o, yd, a, .5, own=1.0, clear=1.6, sc=1, trunk=.45, house=1)
-                elif v < .56:
-                    for t in np.arange(-half, half, 1.7):
-                        if abs(t - g0) > 2.4 and hit(.85): o = e + rt * s * (1.9 + R(.1)) + f * (t + R(.15)); stand('k_rock_a' if hit(.7) else 'k_rock_c', *o, yd, rng.uniform(0, 6.28), .4, sc=rng.uniform(.5, .85), own=.9, clear=1.1)
-        if hit(.10 + nz * .1): o, a, *_ = at(pick(), .5, 4 + R(1)); [stand('k_rooster', *(o + rng.normal(0, 1.1, 2)), y0, rng.uniform(0, 6.28), .25, own=.5, sc=(1, .82, .8)[t], clear=1.5) for t in range(int(rng.integers(1, 4)))]
-    elif y == 'shop':
+    if y == 'shop':
         no = int((np.floor((P[:, 0].min() + P[:, 0].max()) / 2 / 9) * 7 + np.floor((P[:, 1].min() + P[:, 1].max()) / 2 / 9) * 11) % 42); sm = pg.area < 560
         if sm:
             for k, p_, r in (('k_ice', .9 if no in (0, 4, 12) else .3, 1.0), ('k_lp', .8 if no in (0, 10, 12, 16) else .12, 1.0), ('k_traps', .9 if no in (0, 3, 18) else .14, 1.35), ('k_buoys', .9 if no in (0, 3, 6, 18) else .16, 1.3), ('k_kayaks', .95 if no in (15, 1) else .05, 1.5)):
@@ -135,26 +282,179 @@ for b in bi:
             for t in range(5 if hit(p_) else 0):
                 i = pick(); o, a, *_ = at(i, rng.uniform(.05, .95), 1.2 if r < 1.5 else rng.uniform(3, 6))
                 if stand(k, *o, y0, a + R(.1), r, house=0, own=r + .4): break
-# --- cars in the yards and before the shops, for life/parked.ts (rows as `parked` in things.binz)
-def car(x, z, y, a, over=None):
-    s, c = np.sin(a), np.cos(a); h = [free(x + s * t, z + c * t, y, r=1.15, own=1.7, clear=1.0, house=over, slope=.2, trunk=1.5) for t in (-1.7, 0, 1.7)]
-    if any(v is None for v in h) or len(set(np.round(h, 0))) > 2: return False
-    out.setdefault('parked', []).append((x, h[1], z, a, 1, rng.random())); [mine.setdefault((int((x + s * t) // 4), int((z + c * t) // 4)), []).append((x + s * t, z + c * t, 1.5)) for t in (-1.7, 0, 1.7)]; return True
+# --- US-1: thirty years of it. Concrete poles down the side the old wooden line is not on, their wires and the drops to the shops; between the shops the tall signs, the marl
+# aprons with cars nose in, and the small gear of the roadside, a hundred metres at a time. Outside this stretch there is little but the poles.
+US = [l for l in range(len(ls) - 1) if N['kind'][l] == 0 and N['cls'][l] == 2 and N['right'][l] < 0 and lp[ls[l]][2] > 4950 and lp[ls[l]][2] < 6450]
+ne = np.array([.7071, -.7071]); nwv = np.array([-.7071, -.7071]); PT = {1: [], -1: []}
+for l in US:
+    for j in range(ls[l], ls[l + 1]):
+        f = ld[j]; rt = np.array([-f[1], f[0]]); d = float(rt @ nwv)
+        if abs(d) > .3: PT[1 if d > 0 else -1].append((float(lp[j, [0, 2]] @ ne), j))
+for k in PT: PT[k].sort()
+def at_s(side, s):
+    """the outer edge of that side of the highway, s metres north-east: point, way out, along, height"""
+    a = PT[side]; i = min(range(len(a)), key=lambda i: abs(a[i][0] - s)) if a else None
+    if i is None or abs(a[i][0] - s) > 40: return None
+    j = a[i][1]; f = ld[j].copy(); rt = np.array([-f[1], f[0]]); u = ne - rt * (rt @ ne); u /= np.hypot(*u)
+    return lp[j, [0, 2]] + rt * lw[j] / 2 + u * (s - a[i][0]), rt, u, float(lp[j, 1])
+TREE = {'palm_royal': (4.0, 17.0), 'palm_coconut': (4.5, 12.0), 'palm_sabal': (2.7, 9.4), 'oak': (6.0, 10.5), 'fig': (6.5, 11.0), 'seagrape': (3.0, 5.0), 'mangrove': (2.5, 4.0), 'poinciana': (6.0, 9.0)}
+TR = [(v[0], v[2], v[1], r * v[4], h * v[4]) for tb in (T, GD, X, FO) for k, (r, h) in TREE.items() if k in tb for v in tb[k] if 4900 < v[2] < 6500 and .2 < v[4] < 3]
+TRT = cKDTree(np.array([t[:2] for t in TR])) if TR else None
+def crowns(p, y):
+    """how many crowns a point is inside of"""
+    return sum(1 for i in TRT.query_ball_point(p, 8.0) if np.hypot(p[0] - TR[i][0], p[1] - TR[i][1]) < TR[i][3] * .8 and TR[i][2] + TR[i][4] * .4 < y < TR[i][2] + TR[i][4]) if TRT else 0
+def off_roofs(a, b, sag, lift=.4):
+    """no span through a house or a sign: sampled along its hanging line"""
+    for t in np.linspace(.03, .97, 24):
+        p = a + (b - a) * t; q = p[[0, 2]]; y = p[1] - sag * 4 * t * (1 - t)
+        for i in houses.query(Point(q), predicate='intersects'):
+            if y < B['base'][bi[i]] + B['height'][bi[i]] + lift + (1.2 if types[bi[i]] in (5, 6, 18) else 0): return False
+        for x, z, top, r in SIGNS:
+            if y < top + .25 and np.hypot(q[0] - x, q[1] - z) < r: return False
+    return True
+wires = []; SIGNS = []
+def span(a, b, sag=None): L_ = float(np.hypot(*(b - a)[[0, 2]])); wires.append((*a, *b))
+def pole_at(o, y0, yw, lx, ly, lz): c_, s_ = np.cos(yw), np.sin(yw); return np.array([o[0] + c_ * lx + s_ * lz, y0 + ly, o[1] - s_ * lx + c_ * lz])
+# tall signs first: the wires must go round them
+TALL = dict(k_tall_luna=(7.3, 1.9), k_tall_liq=(7.8, 1.5), k_tall_fish=(5.6, 1.8), k_tall_marine=(6.3, 1.7), k_tall_rooms=(7.6, 1.1), k_tall_dive=(5.8, 1.1), k_tall_multi_a=(5.9, 1.4), k_tall_multi_b=(5.6, 1.4), k_tall_multi_c=(6.3, 1.4), k_sign_diner=(5.2, 1.4), k_sign_bait=(6.5, 2.0), k_sign_motel=(8.3, 1.7), k_sign_gas=(7.0, 1.4))
+S0, S1 = float(np.array([-2970, 6030]) @ ne), float(np.array([-2440, 5590]) @ ne)
+def outer(o, side):
+    """beyond the whole highway on that side: not in the middle strip, not between the arms of a junction"""
+    d = {k: min(np.hypot(*(lp[j, [0, 2]] - o)) for _, j in PT[k]) for k in PT}; return d[side] < d[-side] - 5.0
+def seen(o, top, p, rt, fwd, y):
+    """how many crowns stand between those who drive towards it and the thing"""
+    n = 0
+    for back in (50, 26, 12):
+        e = p - rt * 2.5 - fwd * back
+        for t in np.linspace(.15, .93, 12): n += crowns(e + (o - e) * t, y + 1.4 + (top - 1.4) * t)
+    return n
+def seat(k, side, s, d0, d1, r, turn=0., tries=60, sightline=True, clear=1.6, jig=14.0, top=1.2, **kw):
+    """the best seen of the places d0..d1 off the road's edge near s, facing who drives up"""
+    best = None; found = 0
+    for t in range(tries):
+        e = at_s(side, s + R(jig) * min(1, t / 6 + .3))
+        if e is None: continue
+        p, rt, u, y = e; o = p + rt * rng.uniform(d0, d1); fwd = u if side < 0 else -u   # (the way the cars of this side go)
+        h = free(*o, y, r=r, clear=clear, **kw)
+        if h is None or not outer(o, side): continue
+        cost = (seen(o, top, p, rt, fwd, y) + crowns(o, h + top * .8) * 4 + (view(o, p - rt * 2 + (o - p) @ fwd * fwd, fwd) * 3 if top > 3 else 0) if sightline else 0) + (np.hypot(*(o - p)) - d0) * .25; found += 1
+        if best is None or cost < best[0]: best = (cost, o, h, rt, u, fwd)
+        if found >= (14 if sightline else 1): break
+    if best is None: return None
+    _, o, h, rt, u, fwd = best; put(k, o[0], h, o[1], yaw(-fwd) + turn + R(.05), 1, None, r); return o, h, rt, u
+order = {1: ['k_tall_multi_a', 'k_tall_fish', 'k_tall_rooms', 'k_sign_diner', 'k_tall_marine', 'k_tall_multi_c', 'k_tall_liq', 'k_sign_bait', 'k_tall_dive', 'k_tall_multi_b', 'k_sign_gas', 'k_tall_fish', 'k_tall_multi_a', 'k_tall_marine'],
+         -1: ['k_tall_dive', 'k_tall_multi_b', 'k_tall_liq', 'k_sign_bait', 'k_tall_multi_c', 'k_sign_diner', 'k_tall_fish', 'k_tall_marine', 'k_tall_multi_a', 'k_tall_rooms', 'k_tall_liq', 'k_tall_multi_b', 'k_sign_motel', 'k_tall_dive']}
+luna = np.array([-2821.3, 5808.6]); n = 0
+for side in (1, -1):
+    if abs(at_s(side, float(luna @ ne))[0] @ np.array([0, 1]) - luna[1]) < 80 and side == (1 if (luna - at_s(1, float(luna @ ne))[0]) @ at_s(1, float(luna @ ne))[1] > 0 else -1):
+        got = seat('k_tall_luna', side, float(luna @ ne) + 14, 2.2, 5, 1.5, top=6.1, trunk=2.0, house=.4)
+        if got: SIGNS.append((*got[0], got[1] + 7.3, 1.9)); n += 1
+    for i, s in enumerate(np.arange(S0 + 18, S1, 47.0)):
+        k = order[side][i % len(order[side])]; top, rr = TALL[k]
+        got = seat(k, side, s, 2.1, 7.0, .9, top=top * .8, clear=1.3, trunk=1.6, house=.6)
+        if got: SIGNS.append((*got[0], got[1] + top, rr)); n += 1
+print('tall signs', n, 'strip length', int(S1 - S0))
+# the aprons between the shops: crushed rock, two or three cars nose in, what a shop sets out at the edge of it
+gear = [('k_ice', .8), ('k_lp', .7), ('k_newsbox', .7), ('k_payphone', .45), ('k_kayaks', 1.4), ('k_plywood', .7), ('k_drum', .4)]; na = nc = 0
+for side in (1, -1):
+    for i, s in enumerate(np.arange(S0 + 45, S1 - 10, 68.0)):
+        for t in range(40):
+            e = at_s(side, s + R(12))
+            if e is None: continue
+            p, rt, u, y = e; d = rng.uniform(5.5, 8.5); o = p + rt * d
+            if not outer(o, side): continue
+            cells = [o + u * a + rt * b for a in (-4.5, -1.5, 1.5, 4.5) for b in (-3.2, 0, 3.2)]
+            hs = W.at(np.array([c_[0] for c_ in cells]), np.array([c_[1] for c_ in cells]), np.full(12, y))
+            okc = [c_ for c_, h_, k_ in zip(cells, hs[0], hs[1]) if np.isfinite(h_) and k_ in (4, 5, 7, 9, 13, 14) and abs(h_ - y) < .9 and road(*c_)[0] > 1.2 and not houses.query(Point(c_), predicate='dwithin', distance=.6).size and trunks.query(c_)[0] > 1.4]
+            if len(okc) < 9 or LOT.distance(Point(o)) < 8: continue
+            for c_ in okc:
+                h_ = float(W.at(c_[:1], c_[1:], np.array([y]))[0][0]); out.setdefault(pickn('k_drive_a', 'k_drive_b'), []).append((c_[0], h_, c_[1], (yaw(rt) + (np.pi if hit(.5) else 0) + R(.06)) % (2 * np.pi), 1, rng.random())); DRIVES.append((c_[0], c_[1]))
+            for b in (-1.2, 0):   # the mouth: from the asphalt's edge in
+                c_ = p + rt * (1.6 - b * 1.6) + u * R(.4); h_, k_, _ = W.at(c_[:1], c_[1:], np.array([y])); h_ = h_[0]
+                if np.isfinite(h_) and road(*c_)[0] > 1.4 and k_[0] not in (0, 6, 8): out.setdefault('k_drive_a', []).append((c_[0], float(h_), c_[1], (yaw(rt) + R(.05)) % (2 * np.pi), 1, rng.random()))
+            na += 1; k0 = rng.uniform(-1, 1)
+            for q in rng.permutation(4)[:int(rng.integers(2, 5))]:
+                c_ = o + u * ((q - 1.5) * 2.9 + k0) + rt * rng.uniform(.2, 1.2); nc += car(*c_, y, yaw(rt) + R(.05), .3)
+            for q in rng.permutation(len(gear))[:4]:
+                k, r_ = gear[q]; c_ = o + u * rng.uniform(-7.5, 7.5) + rt * rng.uniform(3.0, 5.5)
+                if k == 'k_drum': k = 'k_junk'
+                stand(k, *c_, y, yaw(-rt) + R(.08), r_, clear=2, trunk=r_ + .4, house=.15)
+            for q in range(int(rng.integers(2, 5))):
+                c_ = o + u * rng.uniform(-8, 8) + rt * rng.uniform(-3.5, -2.5); h_ = free(*c_, y, r=.25, clear=1.4)
+                h_ is not None and put('cone_tall' if q == 0 and hit(.4) else 'k_litter', c_[0], h_, c_[1], rng.uniform(0, 6.28), 1, None, .2)
+            break
+print('aprons', na, 'cars on them', nc)
+for side, k, s, d0, d1, r in ((1, 'k_shelter', .22, 2.6, 4.0, 1.8), (-1, 'k_shelter', .71, 2.6, 4.0, 1.8), (1, 'k_forsale', .48, 3.0, 4.5, 1.9), (-1, 'k_forsale', .30, 3.0, 4.5, 1.9), (-1, 'k_boat_trailer_b', .9, 3.5, 6, 2.0), (1, 'k_boat_tarp', .83, 6, 9, 2.0)):
+    print(k, bool(seat(k, side, S0 + (S1 - S0) * s, d0, d1, r, turn=np.pi / 2 if k.startswith('k_boat') or k == 'k_forsale' else 0, sightline=False, clear=1.3, jig=30, trunk=r)))
+# small print: five and more to every hundred metres a side
+ns = 0; small = ['k_route', 'k_plank0', 'k_plywood', 'sign_speed', 'k_plank3', 'k_mm0', 'k_plank6', 'k_plank1', 'sign_nopark', 'k_plank7', 'k_plywood', 'k_plank2', 'k_route', 'k_plank4', 'k_mm1', 'k_plank5']
+for side in (1, -1):
+    for i, s in enumerate(np.arange(S0 + 6, S1, 19.0)):
+        k = small[(i * 3 + (side > 0) * 5) % len(small)]; got = seat(k, side, s, 1.7, 4.0, .35, top=1.6, turn=R(.14), clear=1.3, jig=6, trunk=.8, house=.3, sightline=False); ns += got is not None
+        if hit(.3): seat(pickn('cone_tall', 'k_litter', 'k_litter', 'k_culvert'), side, s + 8, 1.6, 3.0, .3, turn=np.pi / 2, clear=1.0, sightline=False, jig=4, trunk=.6)
+print('small signs', ns)
+# the yellow store has its board over the door
+pl_ = poly.get(10784)
+if pl_ is not None:
+    P = B['pts'][st[10784]:st[10785]].astype(float); E = [(P[i], P[(i + 1) % len(P)], B['front'][st[10784] + i], B['gap'][st[10784] + i]) for i in range(len(P))]   # the same wall keys_look.ts takes for the front
+    p, q, *_ = max(E, key=lambda e: e[2] * 30 + min(np.hypot(*(e[1] - e[0])), 25) + min(e[3], 20) * .4); u = (q - p) / np.hypot(*(q - p)); nn = np.array([-u[1], u[0]]); m_ = p + (q - p) * .47
+    if pl_.contains(Point(m_ + nn * .5)): nn = -nn
+    put('k_lunaboard', *(m_ + nn * .09)[:1], float(B['base'][10784]) + min(3.24, B['height'][10784] - .8), (m_ + nn * .09)[1], yaw(nn), 1, None, .2); print('luna board', (m_ + nn * .09).round(1), round(float(B['height'][10784]), 1))
+# before the two shops of the story: what stands against such a wall, clear of the door and of who waits there
+for b_, L_ in ((10784, (('k_ice', .10, .62, 1., 0), ('k_newsbox', .245, .5, .4, .08), ('k_lp', .905, .62, .8, 0), ('k_bench', .70, .55, .8, .05), ('k_buckets', .335, .6, .4, .5))),
+               (10698, (('k_ice', .338, .62, 1., .03), ('k_bench', .672, .6, .8, .04), ('k_newsbox', .465, .5, .4, -.1), ('k_lp', .06, .62, .8, 0), ('k_picnic', .62, 4.6, 1.2, .4), ('k_picnic', .80, 5.2, 1.2, -.3)))):
+    if b_ not in poly: continue
+    P = B['pts'][st[b_]:st[b_ + 1]].astype(float); E = [(P[i], P[(i + 1) % len(P)], B['front'][st[b_] + i], B['gap'][st[b_] + i]) for i in range(len(P))]
+    p, q, *_ = max(E, key=lambda e: e[2] * 30 + min(np.hypot(*(e[1] - e[0])), 25) + min(e[3], 20) * .4); u = (q - p) / np.hypot(*(q - p)); nn = np.array([-u[1], u[0]])
+    if poly[b_].contains(Point((p + q) / 2 + nn * .5)): nn = -nn
+    for k_, s_, d_, r_, t_ in L_: o_ = p + (q - p) * s_ + nn * d_; put(k_, o_[0], float(W.at(o_[:1], o_[1:], np.array([float(B['base'][b_])]))[0][0]), o_[1], yaw(nn) + t_, 1, None, r_); print('before', b_, k_, o_.round(1))
+# the poles: every 45 m, where the crowns and the roofs let them
+PL = []; s = float((np.array([-3400, 6420]) @ ne)); end = float(np.array([-2000, 5040]) @ ne); k = 0
+while s < end:
+    best = None
+    for ds, d in ((0, 2.6), (0, 3.6), (-4, 2.6), (4, 2.6), (0, 4.8), (-4, 4.4), (4, 4.4), (0, 6.4), (-8, 2.6), (8, 2.6), (0, 8.5), (-8, 7.5), (8, 7.5), (-12, 3), (12, 3)):
+        e = at_s(1, s + ds)
+        if e is None: continue
+        p, rt, u, y = e; o = p + rt * d; h_, kd_, _ = W.at(o[0] + np.array([0, .5, -.5, 0, 0]), o[1] + np.array([0, 0, 0, .5, -.5]), np.full(5, y)); h = h_[0]
+        if np.isin(kd_, (0, 6, 8)).any() or not np.isfinite(h) or abs(h - y) > 1.6 or h < .3 or road(*o)[0] < 1.4 or houses.query(Point(o), predicate='dwithin', distance=1.6).size or trunks.query(o)[0] < 1.0 or taken.query(o)[0] < .8 or near_mine(*o, .5) or LOT.contains(Point(o)): continue
+        cost = crowns(o, h + 13.5) * 6 + crowns(o, h + 8) * 2 + abs(ds) * .1 + abs(d - 2.8) * .5 + (0 if outer(o, 1) else 3)
+        if PL:
+            a_, yb = PL[-1][0], PL[-1][1]
+            for t in (.2, .4, .6, .8): cost += crowns(a_ + (o - a_) * t, yb + 13) * 2 + crowns(a_ + (o - a_) * t, yb + 7.6) * .5
+            if not off_roofs(np.array([a_[0], yb + 7.4, a_[1]]), np.array([o[0], h + 7.4, o[1]]), .8): cost += 30
+        if best is None or cost < best[0]: best = (cost, o, float(h), u, rt, s + ds)
+    if best is None: s += 12; continue
+    _, o, h, u, rt, sb = best; yw = yaw(u); can = k % 4 == 2
+    put('k_cpole_t' if can else 'k_cpole', o[0], h - .05, o[1], yw, 1, None, .4); PL.append((o, h, yw, -1. if (np.cos(yw) * -rt[0] - np.sin(yw) * -rt[1]) < 0 else 1., rt)); s = sb + 45 + R(2.0); k += 1
+print('concrete poles', len(PL), 'crowns at the top wires', sum(crowns(o, h + 13.5) for o, h, *_ in PL), 'at the cables', sum(crowns(o, h + 8) for o, h, *_ in PL))
+for (a, ya, wa, sa, _), (b, yb_, wb, sb_, _) in zip(PL, PL[1:]):
+    if np.hypot(*(b - a)) > 95: continue
+    for lx, ly, lz in ((-.86, 13.72, .15), (.86, 13.72, .15), (0, 14.29, 0)): wires.append((*pole_at(a, ya, wa, lx, ly, lz), *pole_at(b, yb_, wb, lx, ly, lz)))
+    for off, ly in ((.2, 8.2), (.24, 8.1), (.215, 8.16), (.2, 7.5)): wires.append((*pole_at(a, ya, wa, off * sa, ly, 0), *pole_at(b, yb_, wb, off * sb_, ly - (.05 if off > .2 else 0), 0)))
+# the drops: from the nearest pole, concrete or the old wooden ones across, to the front of every shop and works by the road
+WP = [(np.array([v[0], v[2]]), float(v[1])) for v in KEY(X)['powerpole'] if 4950 < v[2] < 6450]; PW = [(o, h + 8.3) for o, h, *_ in PL] + [(o, h + 8.4) for o, h in WP]; PWT = cKDTree(np.array([p[0] for p in PW])); nd = 0
+for b in bi:
+    pg = poly[b]; c = np.array(pg.centroid.coords[0])
+    if types[b] not in (4, 11, 13) or road(*c)[0] > 45 or not 4950 < c[1] < 6450: continue
+    d_, ii = PWT.query(c, k=6)
+    for d, i in zip(d_, ii):
+        if d > 48: break
+        o, yo = PW[i]; q = np.array(pg.exterior.interpolate(pg.exterior.project(Point(o))).coords[0]); q = q + (c - q) / max(1e-6, np.hypot(*(c - q))) * .1
+        a_ = np.array([o[0], yo, o[1]]); e_ = np.array([q[0], float(B['base'][b] + min(B['height'][b], 6.0) - .25), q[1]]); L_ = np.hypot(*(q - o)); mid = road(*((o + q) / 2))[0]
+        ray = LineString([o, q]); blocked = any(j != bi.index(b) and ray.intersects(poly[bi[j]]) for j in houses.query(ray))
+        if L_ < 4 or blocked or not off_roofs(a_, a_ + (e_ - a_) * .93, L_ * .017, .15): continue
+        wires.append((*a_, *e_)); wires.append((*(a_ + (0, -.18, 0)), *(e_ + (0, -.1, 0)))); nd += 1; break
+print('drops to shops', nd, 'wire spans', len(wires))
+# --- cars before the shops, for life/parked.ts (rows as `parked` in things.binz); the homes have theirs above
 old = [tuple(v[[0, 2]]) for v in KEY(T)['parked']]
 for b in bi:
     y = yard(b); pg = poly[b]; c = np.array(pg.centroid.coords[0]); dr, j = road(*c)
-    if y not in ('home', 'shop') or LOT.contains(Point(c)) or dr > 48 or np.hypot(*(c - (-2934, 5768))) < 30: continue
+    if y != 'shop' or LOT.contains(Point(c)) or dr > 48: continue
     f = ld[j]; rt = np.array([-f[1], f[0]]); s = np.sign((c - lp[j, [0, 2]]) @ rt); y0 = float(B['base'][b]); away = yaw(rt * s)
-    if y == 'home':
-        want = int(rng.choice([0, 1, 1, 2]))
-        for t in range(24):
-            if want <= 0: break
-            under = types[b] == 18 and hit(.5); o = c + (rng.normal(0, 2.4, 2) if under else rng.normal(0, 9, 2)); want -= car(*o, y0, away + (np.pi if hit(.3) else 0) + R(.06), None if under and pg.buffer(-1).contains(Point(o)) else .5)
-    else:
-        e0 = c - rt * s * min(dr * .5, 14); n = int(rng.integers(1, 3 + int(pg.area > 300) * 4)); k0 = rng.uniform(-2, 2)
-        for t in range(30):
-            if n <= 0: break
-            o = c + f * (k0 + int(rng.integers(-7, 8)) * 3.1) - rt * s * (np.sqrt(pg.area) * .5 + rng.uniform(3.2, 5.2)); n -= car(*o, y0, away + R(.04), .7)
+    e0 = c - rt * s * min(dr * .5, 14); n = int(rng.integers(1, 3 + int(pg.area > 300) * 4)); k0 = rng.uniform(-2, 2)
+    for t in range(30):
+        if n <= 0: break
+        o = c + f * (k0 + int(rng.integers(-7, 8)) * 3.1) - rt * s * (np.sqrt(pg.area) * .5 + rng.uniform(3.2, 5.2)); n -= car(*o, y0, away + R(.04), .7)
 print('cars', len(out.get('parked', [])))
 # --- the lobster by the road, before the shell shop nearest to the highway; a few billboards
 BL = cKDTree(np.concatenate([lp[ls[l]:ls[l + 1]][:, [0, 2]] for l in big])); num = lambda P: int((np.floor((P[:, 0].min() + P[:, 0].max()) / 2 / 9) * 7 + np.floor((P[:, 1].min() + P[:, 1].max()) / 2 / 9) * 11) % 42)
@@ -201,6 +501,39 @@ def shore(x, z, r=2.2):
             if not np.isfinite(h) or h < .2: return a, d
     return None
 MB = (-2585, -2455, 6245, 6470); print('racks', some('k_rack', 4, MB, 5.2, lambda: Q * int(rng.integers(2)), clear=2, trunk=4), 'racks', some('k_rack', 2, (-1580, -1490, 5270, 5350), 5.2, 0., clear=2, trunk=4))
+# six places in ten on the shelves hold a boat
+held = 0
+for x, y, z, a, *_ in out.get('k_rack', []):
+    T_ = turn((x, z), a)
+    for lev in (.72, 3.22, 5.72):
+        for dx in (-3.85, -1.35, 1.35, 3.85):
+            if rng.random() > .62: continue
+            o = T_(dx + R(.05), -.4 + R(.18)); out.setdefault('k_racked', []).append((o[0], y + lev, o[1], (a + (np.pi if rng.random() < .25 else 0) + R(.02)) % (2 * np.pi), rng.uniform(.93, 1.02), rng.random())); held += 1
+    for d, da in ((6.0, 0), (7.5, .5), (-6.5, np.pi)):   # before a rack stands the truck that takes them down, where there is room
+        o = T_(R(2.0), d)
+        if len(out.get('k_forklift', [])) < 2 and stand('k_forklift', *o, y, a + np.pi + da, 1.7, clear=.8, trunk=2.0): break
+print('boats on shelves', held)
+def one(k, box, r, a, tries=900, **kw):
+    for t in range(tries):
+        x, z = rng.uniform(box[0], box[1]), rng.uniform(box[2], box[3])
+        if stand(k, x, z, 1.5, a() if callable(a) else a, r, **kw): return out[k][-1]
+    return None
+any_a = lambda: Q * int(rng.integers(4)) + R(.06)
+# the yard where hulls are washed and mended
+one('k_washpad', MB, 3.4, any_a, clear=1.0, house=1.5)
+for t in range(3):
+    p = one('k_stands', MB, 2.6, any_a, clear=1.2)
+    if p: out.setdefault('k_racked', []).append((p[0], p[1] + .46, p[2], p[3], 1.0, rng.random()))
+one('k_icehouse', (-2590, -2500, 6255, 6420), 2.0, any_a, clear=1.5, trunk=2.0)
+for t in range(12):
+    p = one('k_ropecoil', MB, .7, lambda: rng.uniform(0, 6.28))
+    if p: commit(lay([('k_buckets', 1.1, .3, 1, .45), ('k_floats', -1.0, -.2, 0, .4)], (p[0], p[2]), p[3], 1.5))
+n = 0
+for t in range(3000):   # power pedestals along the water
+    if n >= 9: break
+    x, z = rng.uniform(-2620, -2440), rng.uniform(6260, 6460); s_ = shore(x, z, 1.6)
+    if s_ and all(np.hypot(x - q[0], z - q[2]) > 9 for q in out.get('k_pedestal', [])): n += stand('k_pedestal', x, z, 1.5, s_[0], .3, own=1.0, kinds=(1, 2, 7, 12, 13, 9, 5, 4))
+print('pedestals', n)
 n = 0
 for t in range(6000):
     x, z = rng.uniform(-2620, -2440), rng.uniform(6260, 6460); s = shore(x, z)
@@ -209,10 +542,40 @@ for t in range(6000):
         if n % 6 in (0, 2, 5): [stand('k_pelican', x + rng.uniform(-2.6, 2.6), z + rng.uniform(-2.6, 2.6), 1.5, rng.uniform(0, 6.28), .25, own=.5, kinds=(1, 2, 7, 12, 13, 9, 5, 4)) for _ in range(5)]
         n += 1
     if n >= 11: break
-print('quay', n, 'traps', some('k_traps', 14, MB, 1.4, lambda: Q * int(rng.integers(4)) + R(.05)), some('k_skiff', 9, MB, 2.0, lambda: Q * int(rng.integers(4)) + R(.1), clear=1.6), some('k_tarp', 5, MB, 2.0, lambda: rng.uniform(0, 6.28)), some('k_ice', 1, (-2600, -2560, 6280, 6450), 1.2, Q))
+print('quay', n, 'traps', some('k_traps', 14, MB, 1.4, lambda: Q * int(rng.integers(4)) + R(.05)), some('k_skiff', 9, MB, 2.0, lambda: Q * int(rng.integers(4)) + R(.1), clear=1.6), some('k_tarp', 5, MB, 2.0, lambda: rng.uniform(0, 6.28)))
 for t in range(300):
     j = LT.query([-2598 + R(3), 6330 + R(30)])[1]; j = idx[j]; f = ld[j]; rt = np.array([-f[1], f[0]]); s = 1 if rt[0] > 0 else -1
     if stand('k_sign_marina', *(lp[j, [0, 2]] + rt * s * (lw[j] * (1.5 if s < 0 else .5) + 4)), lp[j, 1], yaw(-f), 1.9, clear=1.4, trunk=2.4): break
+# the sloop that the surge set on the flats, seen from the porch of the house; and the lobster boats lying at the marina
+o = np.array([-2943.5, 5754.9]) - np.array([.8115, -.5843]) * 38 - np.array([.5843, .8115]) * 16; put('k_wreck', o[0], .34, o[1], yaw(np.array([.8115, -.5843])) + .12, 1, .5, 6.5)
+n = 0
+for t in range(4000):
+    if n >= 2: break
+    x, z = rng.uniform(-2600, -2450), rng.uniform(6250, 6450); ring = [W.at(np.array([x + np.sin(a) * d]), np.array([z + np.cos(a) * d]), np.array([1.6]))[0][0] for d in (0, 3.0, 4.6) for a in np.arange(8) * np.pi / 4]
+    ring = np.array([h if np.isfinite(h) else -9 for h in ring])
+    s_ = shore(x, z, 9.0)
+    if (ring < -.8).all() and s_ and np.hypot(x + 2522, z - 6294) > 9 and BT.query([x, z])[0] > 8 and not near_mine(x, z, 8): put('k_workboat', x, 0., z, s_[0] + np.pi / 2, 1, None, 5); n += 1
+print('workboats', n)
+# the yard is crushed rock where boats are moved, not lawn; more of them hauled out, and lines and pails left on the docks
+for k_, n_, r_ in (('k_boat_trailer', 3, 2.2), ('k_boat_tarp', 2, 2.0), ('k_traps_b', 4, 1.0), ('k_pilings', 3, .8), ('k_tarproll', 3, .7), ('k_junk', 3, .8)):
+    some(k_, n_, MB, r_, any_a, clear=1.4)
+ng = 0
+for k_, v_ in [(k_, list(out.get(k_, []))) for k_ in ('k_rack', 'k_washpad', 'k_stands', 'k_icehouse', 'k_boat_trailer', 'k_boat_tarp', 'k_forklift')]:
+    for x, y, z, a, *_ in v_:
+        if not (MB[0] - 10 < x < MB[1] + 10 and MB[2] - 10 < z < MB[3] + 10): continue
+        T_ = turn((x, z), a)
+        for dx in np.arange(-6, 6.1, 3.0) if k_ == 'k_rack' else (-2.0, 1.0):
+            for dz in (-3.6, .4, 4.4, 8.4) if k_ == 'k_rack' else (-2.6, 1.6):
+                o = T_(dx + R(.4), dz + R(.4)); h_, kd, _ = W.at(o[:1], o[1:], np.array([y]))
+                if np.isfinite(h_[0]) and kd[0] in (9, 5, 4) and abs(h_[0] - y) < .4 and road(*o)[0] > 1.5 and not houses.query(Point(o), predicate='dwithin', distance=.8).size and not any(np.hypot(o[0] - q_[0], o[1] - q_[1]) < 2.4 for q_ in DRIVES):
+                    out.setdefault(pickn('k_drive_a', 'k_drive_b'), []).append((o[0], float(h_[0]), o[1], (a + R(.5)) % (2 * np.pi), 1.15, rng.random())); DRIVES.append((o[0], o[1])); ng += 1
+nq = 0
+for t in range(20000):
+    if nq >= 18: break
+    x, z = rng.uniform(-2600, -2450), rng.uniform(6260, 6440); h_, kd, _ = W.at(x + np.array([0, .7, -.7, 0, 0]), z + np.array([0, 0, 0, .7, -.7]), np.full(5, 1.0))
+    if not (np.isfinite(h_).all() and (kd == 12).all()) or near_mine(x, z, 2.6) or taken.query([x, z])[0] < .9 or np.hypot(x + 2522, z - 6294) < 5: continue
+    put(('k_ropecoil', 'k_buckets', 'k_ropecoil', 'k_floats', 'k_traps_b')[nq % 5], x, float(h_[0]), z, rng.uniform(0, 6.28), 1, None, .6); nq += 1
+print('yard gravel', ng, 'on the docks', nq)
 # --- canals and the bay: boats on lifts beside the walls, birds and iguanas on them, reef stone on bare shores
 sea = bx.read(P_ + 'ground/lines.binz')[0]['sea'].astype(float); sea = sea[sea[:, 1] > Z0]; cnt = 0; wh = lambda p, y=1.: W.at(p[:, 0], p[:, 1], np.full(len(p), y))[0]
 for w in sea:
@@ -253,7 +616,7 @@ for t in range(26000):
     b = hc[int(rng.integers(len(hc)))]; o = b + rng.normal(0, 17, 2); dr, j = road(*o)
     if dr < .5 or dr > 45: continue
     v = rng.random(); k, r, sc = ('tuft', .15, rng.uniform(.7, 1.5)) if v < .66 else ('bush_muhly', .5, rng.uniform(.6, 1.1)) if v < .74 else ('bush_seagrape', .9, rng.uniform(.55, 1.0)) if v < .88 else ('palm_sabal', 1.3, rng.uniform(.38, .55)) if v < .95 else ('plant_agave', .7, rng.uniform(.8, 1.3))
-    if k == 'tuft' and near_mine(*o, .5): continue
+    if (k == 'tuft' and near_mine(*o, .5)) or any(abs(o[0] - a) < 3 and np.hypot(o[0] - a, o[1] - b_) < 1.7 for a, b_ in DRIVES): continue
     n += stand(k, *o, lp[j, 1], rng.uniform(0, 6.28), r, sc=sc, own=r + .2, clear=.35 if k == 'tuft' else 2.0, house=.1, kinds=(4, 5, 9, 14))
 for l in big:   # shrubs that nobody planted, between the highway and the plots
     for p, f, j in walk(l, 9, 3):
@@ -263,4 +626,4 @@ for l in big:   # shrubs that nobody planted, between the highway and the plots
 print('green', n)
 GRAIN = np.array([32, 128, 32, 64, 32, 32.]); o = {}
 for k, v in out.items(): v = np.array(v); v = np.round(v[np.lexsort((v[:, 2], v[:, 0] // 64))] * GRAIN) / GRAIN; v[:, 5] = np.minimum(v[:, 5], 31 / 32); o[k] = v.astype('f4')
-f = os.environ.get('PROPS_OUT', P_ + 'props/') + 'keys.binz'; bx.write(f, o, {}); print({k: len(v) for k, v in o.items()}, os.path.getsize(f) // 1024, 'KB')
+o['wire'] = np.array(wires, 'f4').reshape(-1, 6); f = os.environ.get('PROPS_OUT', P_ + 'props/') + 'keys.binz'; bx.write(f, o, {}); print({k: len(v) for k, v in o.items()}, os.path.getsize(f) // 1024, 'KB')

@@ -4,7 +4,7 @@
 import sys, os, json, glob; ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..')); sys.path[:0] = [ROOT + '/tools/biscayne']; import bx, numpy as np
 P = ROOT + '/public/biscayne/props/'
 #: within reach at 8 and more of 13 places all over the map (ctx.sys.props.stream.here())
-COMMON = 'sign_name ac_big ac_unit bush_areca bush_ixora bush_liriope bush_seagrape bush_croton bush_green bush_bougain palm_sabal_a palm_sabal_b lamp_cobra tuft signal_6 signal_9 signal_ped hydrant plant_agave plant_bop sign_stop sign_speed boat_sail yacht_m bench_a bench_c bench_d planter_long bin bin_b meter hoop'.split()
+COMMON = 'sign_name ac_big ac_unit bush_areca bush_ixora bush_liriope bush_seagrape bush_croton bush_green bush_bougain palm_sabal_a palm_sabal_b lamp_cobra tuft signal_6 signal_9 signal_ped hydrant plant_agave plant_bop sign_stop sign_speed boat_sail yacht_m bench_a bench_c bench_d planter_long bin bin_b meter hoop bush_ham_a bush_ham_b bush_ham_e bush_ham_f plant_tall_a plant_tall_b plant_tall_c'.split()
 def diff(a, planes=False):
     d = np.ascontiguousarray(np.diff(a, axis=0, prepend=a[:1] * 0).T); return d.view(np.uint8).reshape(d.shape[1] * d.shape[0], -1).reshape(d.shape[0], d.shape[1], 2).transpose(0, 2, 1).copy().ravel() if planes else d.copy().ravel()   # (the same as in pack.py)
 def undo(d, s, t, planes=False):

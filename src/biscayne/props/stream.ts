@@ -8,16 +8,16 @@ import type { Knock } from './knock';
 import type { Wires } from './wires';
 /** The things of the city come and go in squares of 128 m, out of small files (props/t/*, made by blender/props/place_tiles.py): p = what stands in streets and gardens (files of 512 m), t = trees (1024 m, they are seen from far), b = boats, towers of the beach guards, bill boards of a whole region, l = the lamps of a region (only their light, which is seen from everywhere: they stay).
  *  A file is fetched when it is `AHEAD` from being needed, a square put down when it is within its reach, the nearest first (flow.ts), given up `SPARE` further out. A model is fetched when a thing of its kind is nearly near enough to be drawn */
-type Sort = 'p' | 't' | 'b' | 'l'; type Box = [number, number, number, number]; const AHEAD: Record<Sort, number> = { p: 330, t: 500, b: 700, l: 1500 }, SPARE = 170, S = 128;
+type Sort = 'p' | 't' | 'b' | 'l' | 'w'; type Box = [number, number, number, number]; const AHEAD: Record<Sort, number> = { p: 330, t: 500, b: 700, l: 1500, w: 70 }, SPARE = 170, S = 128;
 interface Tile { id: string; i: number; j: number; box: Box; block: Block; parts: [string, number, number][]; up: boolean; rows: [Kind, number][]; kinds: Kind[]; squares: number[]; d: number }
 interface Block { file: string; sort: Sort; box: Box; tiles: Tile[] | null; a: Record<string, any>; busy: boolean; d: number }
-export interface List { s: number; p: number[][]; t: number[][] }
+export interface List { s: number; p: number[][]; t: number[][]; w?: number[][] }
 /** south of this lies Key Largo (KEYS in place_tiles.py) */ const KEYS = 3300;
 export class Stream {
   private blocks: Block[] = []; private todo: Tile[] = []; private placed = new Set<Tile>(); private t = 0; private idle = 0; private at = [1e9, 0]; private open = 0; /** how far each sort is seen, m */ private reach: Record<Sort, number>; private asks: [Kind, number][] = []; private fines: Kind[] = []; private out = 0; /** nothing of the city is on its way */ get quiet() { return !this.todo.length && !this.open && !this.out; } /** milliseconds of the longest square */ worst = 0; count = { up: 0, down: 0, files: 0, models: 0 };
   constructor(private c: Ctx, private sc: Scatter, private P: Placer, private K: Knock, private F: FarField | null, private W: Wires | null, list: List) {
-    const q = c.quality === 'low' ? .6 : c.quality === 'medium' ? .8 : c.quality === 'ultra' ? 1.3 : 1; this.reach = { p: 360 * q, t: (F?.reach ?? 300) - 40, b: 1460 * q, l: 1e5 };
-    sc.wanted = (k) => this.want(k); const add = (file: string, sort: Sort, box: Box) => this.blocks.push({ file, sort, box, tiles: null, a: {}, busy: false, d: 1e9 }); for (const [sort, size] of [['p', 512], ['t', 1024]] as const) for (const [i, j] of list[sort]) add(`${sort}_${i}_${j}`, sort, [i * size, (i + 1) * size, j * size, (j + 1) * size]);
+    const q = c.quality === 'low' ? .6 : c.quality === 'medium' ? .8 : c.quality === 'ultra' ? 1.3 : 1; this.reach = { p: 360 * q, t: (F?.reach ?? 300) - 40, b: 1460 * q, l: 1e5, w: 90 * q };
+    sc.wanted = (k) => this.want(k); const add = (file: string, sort: Sort, box: Box) => this.blocks.push({ file, sort, box, tiles: null, a: {}, busy: false, d: 1e9 }); for (const [sort, size] of [['p', 512], ['t', 1024], ['w', 256]] as const) for (const [i, j] of list[sort] ?? []) add(`${sort}_${i}_${j}`, sort, [i * size, (i + 1) * size, j * size, (j + 1) * size]);
     for (const [r, z0, z1] of [['city', -3000, KEYS], ['keys', KEYS, 7700]] as const) { add('lamps_' + r, 'l', [-5000, 4700, z0, z1]); add('big_' + r, 'b', [-5000, 4700, z0, z1]); }
   }
   /** from the player and, when it looks from somewhere else, from the eye */
@@ -27,7 +27,7 @@ export class Stream {
     if (tables.wire) { this.W?.add(t.id, tables.wire); delete tables.wire; } P.piece = t.id; P.onlyLamps = sort === 'l'; this.sc.log = []; P.all(tables, ids); P.piece = ''; P.onlyLamps = false; t.up = true; this.placed.add(t); if (sort === 'l') return; P.finish(); t.rows = this.sc.log; t.squares = this.sc.file(t.id); t.kinds = [...new Set(t.rows.map((r) => r[0]))]; for (const k of t.kinds) this.sc.touch(k); if (sort === 't') this.F?.add(t.i, t.j, t.rows); this.count.up++; this.worst = Math.max(this.worst, performance.now() - t0); }
   private free(t: Tile) { t.up = false; this.placed.delete(t); this.sc.drop(t.id, t.squares); this.K.forget(t.rows); this.P.forget(t.id, t.rows, t.i * S, t.j * S, S); for (const k of t.kinds) this.sc.touch(k); if (t.block.sort === 't') this.F?.drop(t.i, t.j); this.W?.drop(t.id); t.rows = []; t.kinds = []; t.squares = []; this.count.down++; }
   /** the look of a kind */
-  private async dress(k: Kind) { if (k.asked) return; k.asked = true; this.out++; try { const m = (await loadModels(`m/${k.name}.binz`))[k.name]; k.dress(m.lods); this.count.models++; if (k.model.meta.fine) this.fines.push(k); } catch (e) { console.warn('props:', k.name, e); setTimeout(() => { k.asked = false; }, 4000); } finally { this.out--; } }
+  private async dress(k: Kind) { if (k.asked) return; k.asked = true; if (k.of) return void this.dress(k.of); /* (the other kind of the same model brings it) */ this.out++; try { const m = (await loadModels(`m/${k.name}.binz`))[k.name]; k.dress(m.lods); this.count.models++; if (k.model.meta.fine) this.fines.push(k); } catch (e) { console.warn('props:', k.name, e); setTimeout(() => { k.asked = false; }, 4000); } finally { this.out--; } }
   /** what came in the common file */ dressed(m: Record<string, Model>) { for (const n in m) { const k = this.P.kind(n); if (!k || k.levels.length) continue; k.asked = true; k.dress(m[n].lods); if (k.model.meta.fine) this.fines.push(k); } }
   /** a thing stood up by hand (the garden of the house, boats under way) needs its model, wherever it is */ want(k: Kind) { void this.dress(k); }
   /** what is wanted from here, the nearest first */
