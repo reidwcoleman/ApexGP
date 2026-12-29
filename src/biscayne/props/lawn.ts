@@ -8,6 +8,7 @@ import { rnd } from './place';
 import { clockNow } from './mats';
 import { seaDistJs } from '../ground/sea';
 import { maskAt } from '../ground/masks';
+import { lotRut } from '../ground/gate';
 const { Fn, attribute, cameraViewMatrix, cos, cross, float, fract, length, mix, select, normalize, positionPrevious, specularColor, specularColorBlended, specularF90, pow, max, sin, smoothstep, uniform, varying, vec2, vec3, vec4 } = TSL as any;
 /** Real blades of grass round the camera: a square of small tufts that rolls along with you, each asking the ground once whether it may grow there.
  *  Florida lawns are St Augustine: broad flat blades, mown to a hand's breadth or less, a dense even mat; only where a lawn ends does it creep over the edge.
@@ -23,11 +24,14 @@ interface Part { mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; buf: THRE
 const cloud = (d: ArrayLike<number>, x: number, z: number, s: number, off: number, ch: number) => { const u = (((x / s + off) % 1) + 1) % 1 * 256, v = (((z / s + off) % 1) + 1) % 1 * 256; return d[((v & 255) * 256 + (u & 255)) * 4 + ch] / 255; };
 const ss = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mx = (a: number, b: number, t: number) => a + (b - a) * t;
-/** metres to the asphalt, roughly: the ground is asked round about */
-const roadNear = (c: Ctx, x: number, z: number, y: number) => { for (const [r, d] of [[.95, .6], [1.9, 1.5], [3.3, 2.8]]) for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + r, q = c.ground.at(x + Math.sin(a) * r, z + Math.cos(a) * r, y); if (q?.kind === KIND.asphalt) return d; } return 6; };
+/** metres to the asphalt, roughly: the ground is asked round about, once for every half metre (both rings and four tufts share the answer: twelve questions a tuft were half a millisecond a frame at walking pace) */
+const roads = new Map<number, number>();
+const roadNear = (c: Ctx, x: number, z: number, y: number) => { const i = Math.floor(x * 2), j = Math.floor(z * 2), key = (i + 32768) * 65536 + j + 32768, had = roads.get(key); if (had !== undefined) return had; x = i / 2 + .25; z = j / 2 + .25; let all = true, near = 6;
+  out: for (const [r, d] of [[.95, .6], [1.9, 1.5], [3.3, 2.8]]) for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + r, q = c.ground.at(x + Math.sin(a) * r, z + Math.cos(a) * r, y); if (!q) all = false; else if (q.kind === KIND.asphalt) { near = d; break out; } }
+  if (all) { if (roads.size > 30000) roads.clear(); roads.set(key, near); } return near; };
 /** how much dry grass stands here: ground/keys.ts `amount`, on the processor. Above .5 there is thatch under foot */
 const thatch = (nz: ArrayLike<number>, x: number, z: number, y: number, d: number) => { const [lit, yard, track, bare] = maskAt(x, z).map((v) => v / 255);
-  let a = mx(.04, .50, ss(.75, 1.5, d)); a = mx(a, .90, ss(2.7, 4.4, d)); a = mx(a, .33, yard); a -= bare * .95 + track * 1.1 + lit * .30 + ss(1.45, .95, y) * .45;
+  let a = mx(.04, .50, ss(.75, 1.5, d)); a = mx(a, .90, ss(2.7, 4.4, d)); a = mx(a, .33, yard); const [rut, crest] = lotRut(x, z); /* the house's drive: none in the tracks, a crest between */ a -= bare * .95 + track * 1.1 + rut * 2 + lit * .30 + ss(1.45, .95, y) * .45; a += crest * .40;
   return a + (cloud(nz, x, z, 29, .2, 2) - .5) * .85 + (cloud(nz, x, z, 5.3, .8, 1) - .5) * .70 + (cloud(nz, x, z, 2.1, .37, 0) - .5) * .55 + (cloud(nz, x, z, .71, .63, 1) - .5) * .45 + (cloud(nz, x, z, .23, .11, 2) - .5) * .30; };
 export class Lawn {
   private rows: Float32Array; private at: Int32Array; /** the first metres in fine blades, the rest in fewer, broader ones */ private parts: Part[]; private last = new THREE.Vector4(1e9, 0, 0, 0); count = 0; private dirty = true; private wait = 0;
@@ -52,7 +56,7 @@ export class Lawn {
       this.rows[o + 6] = (h?.kind === KIND.dirt ? 2 : 0) + lush * .99; this.rows[o + 7] = 0;
       if (south && h && h.y >= .82 && (h.kind === KIND.grass || h.kind === KIND.dirt || h.kind === KIND.sand || h.kind === KIND.median)) { const pic = this.c.sys.ground?.kit?.noise?.image?.data;
         if (pic) { const d = roadNear(this.c, x, z, h.y), here = thatch(pic, x, z, h.y, d), lie = cloud(pic, x, z, .93, .13, 0) * .7 + cloud(pic, x, z, 3.3, .3, 1) * .3 /* clumps and the gaps between them */;
-          if (here > .42 + (rnd(sd, 9) - .5) * .20 && lie > .31 + rnd(sd, 10) * .1 ? true : rnd(sd, 11) < (d < 1 ? .012 : .035)) { const mown = d < 2.9 || maskAt(x, z)[1] > 120, high = mown ? .040 + rnd(sd, 3) * .030 : .055 + ss(.40, .68, lie) * .075 + rnd(sd, 3) * rnd(sd, 3) * .050;
+          if (here > .42 + (rnd(sd, 9) - .5) * .20 && lie > .31 + rnd(sd, 10) * .1 ? true : rnd(sd, 11) < (d < 1 ? .012 : .035) && lotRut(x, z)[0] < .2) { const mown = d < 2.9 || maskAt(x, z)[1] > 120, high = mown ? .040 + rnd(sd, 3) * .030 : .055 + ss(.40, .68, lie) * .075 + rnd(sd, 3) * rnd(sd, 3) * .050;
             this.rows[o + 3] = high / .035; this.rows[o + 6] = 4 + (cloud(pic, x, z, 5.3, .8, 2)) * .99; } } }
       if (!south) { /* does the edge of a lawn run through this square? then its tuft stands on the edge */ const soft = (q: any) => !!q && (q.kind === KIND.grass || q.kind === KIND.median), a0 = Math.floor(rnd(sd, 7) * 8) * Math.PI / 4; if (h && h.kind !== KIND.dirt && h.kind !== KIND.sand) for (const e of [a0, a0 + Math.PI / 2]) { const L = STEP * .96, ex = Math.sin(e), ez = Math.cos(e), q = this.c.ground.at(x + ex * L, z + ez * L, y); if (!q || soft(q) === soft(h) || q.kind === KIND.dirt || q.kind === KIND.sand || Math.abs(q.y - h.y) > .3) continue; let lo = 0, hi = L; for (let b = 0; b < 4; b++) { const m = (lo + hi) / 2; if (soft(this.c.ground.at(x + ex * m, z + ez * m, y)) === soft(h)) lo = m; else hi = m; } const out = soft(h) ? 1 : -1, m = (lo + hi) / 2 - out * .015; this.rows[o] = x + ex * m; this.rows[o + 2] = z + ez * m; this.rows[o + 1] = Math.max(h.y, q.y) - .006; this.rows[o + 3] = .75 + rnd(sd, 3) * .6; this.rows[o + 7] = (out > 0 ? e : e + Math.PI) % 6.2832 + 7; break; } } this.dirty = true; } if (performance.now() - t0 > (NEAR ? 1 : .5)) { this.wait = (this.wait + k) % N; break; } }
     const f = new THREE.Vector3(); this.c.camera.getWorldDirection(f); const l = this.last; if (!this.dirty && Math.abs(l.x - cam.x) + Math.abs(l.y - cam.z) < .25 && Math.abs(l.z - f.x) + Math.abs(l.w - f.z) < .06) return; l.set(cam.x, cam.z, f.x, f.z); this.dirty = false;

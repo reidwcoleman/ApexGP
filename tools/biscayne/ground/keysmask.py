@@ -6,7 +6,6 @@ import os, sys, numpy as np
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')); sys.path.insert(0, ROOT + '/tools/biscayne'); import bx
 PUB = ROOT + '/public/biscayne/'; T = 256
 LOT = np.array([(-2951.6, 5760.7), (-2935.4, 5749.1), (-2917.3, 5774.2), (-2933.5, 5785.9)])
-LANE_END, DRIVE_YAW = np.array([-2920.0, 5778.0]), -2.518   # (docs/biscayne/KEYS.md: the drive runs from the lane's end toward the water)
 HOMES = (5, 6, 18, 19)   # house, villa, stilt house, trailer (tools/biscayne/geo: building types)
 SHOPS = (0, 1, 2, 4, 11)   # what the Keys draw as a shop or a works (src/biscayne/build/keys_look.ts), under 2300 m2
 
@@ -54,14 +53,14 @@ def lot():
     for off in (-.42, 0, .42):
         o = np.array([-u[1], u[0]]) * off * wide
         out.append((*(c + o - u * (long - wide * .7)), *(c + o + u * (long - wide * .7)), wide * .62, 1))
-    f = np.array([np.sin(DRIVE_YAW), np.cos(DRIVE_YAW)]); r = np.array([-f[1], f[0]])
-    for side in (-.82, .82):
-        t = -5.
-        while t < 24.:
-            L = 1.6 + 2.4 * rng(t, side)
-            p0 = LANE_END + f * t + r * (side + .12 * np.sin(t * .31 + side)); p1 = LANE_END + f * (t + L) + r * (side + .12 * np.sin((t + L) * .31 + side))
-            out.append((*p0, *p1, .24 + .10 * rng(t, side, 3), 2))
-            t += L + (.0 if rng(t, side, 4) < .7 else .5)
+    # the tracks themselves are drawn by ground/keys.ts (src/biscayne/ground/gate.ts, RUT: the same numbers, house frame); these strokes keep the lawn's blades out of them
+    at = np.array([-2934.78, 5769.57]); ax = np.array([.8115, -.5843]); az = np.array([.5843, .8115])
+    for side in (-.785, .785):
+        z = 1.4
+        while z < 16.6:
+            a = 7.115 + .25 * np.clip((z - 10.5) / 5.9, 0, 1) + side; z1 = min(z + 1.5, 16.6); b = 7.115 + .25 * np.clip((z1 - 10.5) / 5.9, 0, 1) + side
+            out.append((*(at + ax * a + az * z), *(at + ax * b + az * z1), .15, 2))
+            z = z1
     # under the house (on stilts) nothing grows
     at = np.array([-2934.78, 5769.57]); yaw = .624; a = np.array([np.cos(yaw), -np.sin(yaw)])
     out.append((*(at - a * 2.), *(at + a * 2.), 3.2, 3))
