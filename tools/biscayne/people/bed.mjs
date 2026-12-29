@@ -55,12 +55,18 @@ const rnd = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; 
 
 // ---- the sheet: tucked at the head and along the wall, hanging unevenly on the room side
 function sheet() {
-  const nx = 52, nz = 72, C = grid(nx, nz, (u, v) => { const x = -3.07 + u * 1.55, z = 2.17 + v * 1.90, over = Math.max(0, x - MAT.x1); return [Math.min(x, MAT.x1) + over * .05, MAT.top + .02 - over + .006 * wave(x, z), z]; }, 1.012);
-  C.tie(.06); for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (i === 0 || j === nz - 1) C.pin[j * nx + i] = 1;
+  const nx = 52, nz = 72, C = grid(nx, nz, (u, v) => { const x = -3.07 + u * 1.47, z = BOARD + .002 + v * 1.833, over = Math.max(0, x - MAT.x1); return [over ? MAT.x1 + .012 + over * .08 : x, MAT.top + .02 - over + .006 * wave(x, z), z]; /* (what hangs starts beside the mattress: started on it, it was lifted back and folded over) */ }, 1.012);
+  C.tie(.06);
+  /* tucked in along the wall, the head and the foot: left free, the foot rolled under and the sheet was torn open at its corner. What hangs stays as hung: left free it crept back up onto the bed. (The foot edge starts inside the footboard: begun beyond it, the next rows were pushed back over it) */
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (i !== 0 && j !== 0 && j !== nz - 1 && C.x[k * 3] <= MAT.x1) continue; C.pin[k] = 1; if (j === 0 && C.x[k * 3] <= MAT.x1) C.x[k * 3 + 1] = C.prev[k * 3 + 1] = MAT.top - .012; }
   for (let s = 0; s < 240; s++) step(C, [], { iters: 8, stiff: .9, thick: .006, grip: .5, damp: .97 });
   /* creases where he has turned in it: long ridges that run into each other, strongest round the hollow */
   for (let k = 0; k < C.n; k++) { const i = k * 3, X = C.x[i], Z = C.x[i + 2]; if (C.x[i + 1] < MAT.top - .07) continue; const a = X + .10 * Math.sin(Z * 7 + 1) + .05 * Math.sin(Z * 17), b = Z + .09 * Math.sin(X * 8) + .04 * Math.sin(X * 19 + 2), r = (v) => (1 - Math.abs(Math.sin(v))) ** 2.4, used = .35 + .65 * bump(Math.hypot(X + 2.38, (Z - 3.1) * .7), .6);
-    C.x[i + 1] += used * (.011 * r(a * 9 + b * 4) * (.5 + .5 * Math.sin(b * 5 + 1)) + .008 * r(b * 12 - a * 7 + 2) * (.5 + .5 * Math.sin(a * 6)) + .004 * r(a * 23 + b * 15)) - .002; }
+    C.x[i + 1] += 1.7 * used * (.011 * r(a * 9 + b * 4) * (.5 + .5 * Math.sin(b * 5 + 1)) + .008 * r(b * 12 - a * 7 + 2) * (.5 + .5 * Math.sin(a * 6)) + .004 * r(a * 23 + b * 15)) - .002; }
+  /* none of it on top of the mattress may be turned over: it would be looked through from above */
+  let turned = 0; for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, q = [a, a + 1, a + nx, a + nx + 1]; if (q.some((k) => C.x[k * 3 + 1] < MAT.top - .07 || C.x[k * 3] > MAT.x1 - .004)) continue;
+    for (const [o, u, v] of [[a, a + 1, a + nx], [a + nx + 1, a + nx, a + 1]]) { const ux = C.x[u * 3] - C.x[o * 3], uz = C.x[u * 3 + 2] - C.x[o * 3 + 2], vx = C.x[v * 3] - C.x[o * 3], vz = C.x[v * 3 + 2] - C.x[o * 3 + 2]; if (ux * vz - uz * vx <= 0) { turned++; if (process.env.WHERE && turned % 6 === 1) console.log("turned", i, j, C.x[a * 3].toFixed(3), C.x[a * 3 + 1].toFixed(3), C.x[a * 3 + 2].toFixed(3), C.x[(a + 1) * 3].toFixed(3), C.x[(a + nx) * 3 + 2].toFixed(3)); break; } } }
+  console.log('sheet: cells turned over on the mattress', turned);
   return C;
 }
 // ---- the quilt

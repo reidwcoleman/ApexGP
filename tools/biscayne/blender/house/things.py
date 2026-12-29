@@ -80,8 +80,8 @@ def furnish(s):
     # ---- the bed nobody makes: the mattress with its hollow, the sheet as it fell when simulated (people/bed.mjs); the quilt is the game's own, it moves
     bx_, bz = -2.38, 3.12; s.model('old_bed_frame', (bx_, FL, bz), 0, (1.42, .82, 1.0), 8300); s.m(CLOTH, '#b9b2a0'); s.cushion((bx_, FL + .385, bz), (1.25, .20, 1.91), k=9, n=14)
     B = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bed.json'))); P = np.array(B['p'], float).reshape(B['nz'], B['nx'], 3).transpose(1, 0, 2) + V(0, FL, 0)
-    s.m(CLOTH, '#c9c5ba', .92, kind='plain'); s.grid(P, two=False)
-    s.m(CLOTH, '#bdb8ab', .94); [s.grid(np.stack([edge, edge + V(0, -.10, 0)], 1), two=True) for edge in (P[:, -1], P[0, :])]
+    s.m(CLOTH, '#c9c5ba', .92, wear=.001, kind='plain'); s.grid(P, two=False)      # (that trace of wear marks the sheet for housebake.py)
+    s.m(CLOTH, '#bdb8ab', .94); [s.grid(np.stack([edge, edge + V(0, -.10, 0)], 1), two=True) for edge in (P[:, -1], P[0, :], P[:, 0])]
     s.m(CLOTH, '#b7b1a2', .95); s.tube([tuple(q) for q in P[-1, 2:-2:2]], .0055, 6, caps=False)      # (the hem that hangs on the room side)
     headrest(s, bx_ + .02, FL + .545, 3.83, .64, .42, '#d3cdbc', (-2.38, 3.80)); pillow(s, (-2.85, FL + .648, 3.80), .46, .38, .155, RY(-8) @ RZ(14), '#c4bfae')
     garment(s, -3.045, FL + 1.62, -1.02, '#7a3f38', ax='z', kind='plain', seed=9); s.m(TIN, '#6d665a', .6, .6); s.tube([(-3.1, FL + 1.64, -1.02), (-3.02, FL + 1.635, -1.02)], .005, 6)      # (on a nail: lying on the bed it was a stiff red card the quilt cut through)

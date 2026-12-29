@@ -59,12 +59,21 @@ def run(parts, sp):
         if i == 7: o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = Vector(bl((0, 0, -1))).to_track_quat('Z', 'Y')      # (an area lamp shines along its -z)
         both(5 if i == 8 else i, GAIN['lamp'], {'DIRECT', 'INDIRECT'}, add=i == 5); bpy.data.objects.remove(o)
     for k, d in parts.items():
-        if k not in leave and k != 'probes': smooth(d, {'room': 7, 'stuff': 3, 'curtain': 4}.get(k, 2))
+        if k not in leave and k != 'probes': smooth(d, {'room': 7, 'stuff': 3, 'curtain': 4}.get(k, 2)); cloth(d) if k == 'stuff' else None
 def smooth(d, n):
     """what chance has left: every corner takes the mean of its neighbours on the same face, n times"""
     k = np.round(np.c_[d['p'] * 1000, d['n'] * 3]).astype(int); _, inv = np.unique(k, axis=0, return_inverse=True); inv = inv.ravel(); m = inv.max() + 1; f = inv[d['f']]; e = np.r_[f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]; e = np.r_[e, e[:, ::-1]]; c = np.bincount(inv, minlength=m); q = np.bincount(e[:, 0], minlength=m); l = np.stack([np.bincount(inv, d['light'][:, i], m) / c for i in range(8)], 1)
     for _ in range(n): l = l * .4 + .6 * np.where(q[:, None] > 0, np.stack([np.bincount(e[:, 0], l[e[:, 1], i], m) for i in range(8)], 1) / np.maximum(q, 1)[:, None], l)
     d['light'] = l[inv]
+def cloth(d, n=3):
+    """the sheet: smoothed over its neighbours whichever way its creases face, or its light lies on it in grey clouds"""
+    at = np.abs(d['par'][:, 2] - .001) < 1e-4
+    if not at.any(): return
+    k = np.round(d['p'] * 1000).astype(int); _, inv = np.unique(k[at], axis=0, return_inverse=True); inv = inv.ravel(); m = inv.max() + 1; to = np.full(len(at), -1); to[at] = inv
+    f = to[d['f']]; f = f[(f >= 0).all(1)]; e = np.r_[f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]; e = np.r_[e, e[:, ::-1]]; c = np.bincount(inv, minlength=m); q = np.bincount(e[:, 0], minlength=m)
+    l = np.stack([np.bincount(inv, d['light'][at][:, i], m) for i in range(d['light'].shape[1])], 1) / c[:, None]
+    for _ in range(n): l = l * .4 + .6 * np.where(q[:, None] > 0, np.stack([np.bincount(e[:, 0], l[e[:, 1], i], m) for i in range(l.shape[1])], 1) / np.maximum(q, 1)[:, None], l)
+    d['light'][at] = l[inv]
 def means(parts):
     """how light the air of the room is: for people who stand in it"""
     d = parts['room']; m = (np.abs(d['p'][:, 0]) < 3) & (d['p'][:, 1] < 5.3); return [float(v) for v in d['light'][m].mean(0)]
