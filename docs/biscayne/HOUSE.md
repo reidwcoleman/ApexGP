@@ -32,3 +32,9 @@ Floor of the room 2.75 m above the ground, porch to the bay with the outside sta
 * `house_look.mjs` = pictures in the house's own metres, `house_test.mjs` = floors and widths along the ways through it.
 * The four stations are drawn in `house/tv.ts`, 12 pictures a second, only when somebody is near.
 * **Files** (Dec 27): `house.binz` = what is seen from the road, `rooms.binz` = what is within the walls, fetched straight after the first picture; until then a dark box stands inside. After `house.py`: `node tools/biscayne/split.mjs house`, else the loader finds no rooms.
+
+## The bed, the waking shot, the light on him
+* After `people/anims.mjs` (the clips `bed`, `bed_up`, `bed_down`): `node tools/biscayne/people/bedcheck.mjs` (nothing of him more than 4 cm into the mattress), then `node tools/biscayne/people/bed.mjs` (sheet -> `blender/house/bed.json`, quilt and contact points -> `house/quilt.binz`), then `house.py -- 64` and `split.mjs house`.
+* The quilt is drawn by `src/biscayne/house/quilt.ts`, posed by the clip's own time (`sys/house.ts`). It takes its light from the sheet under it, which is baked bare; it must be made before the page lets the sheet's numbers go.
+* The waking shot is `Home.film` (`play/home.ts`), a camera handed to `foot.shot`.
+* He is lit from probes baked with the room (`house.py`, meta `probes`; `sys/house.ts` `manLight`; `ROOM.dir` in `gfx/light.ts`). At night with the lamps off `moon` in `sys/house.ts` keeps the rooms readable (about 10 to 15 of 255).

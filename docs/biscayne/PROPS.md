@@ -124,3 +124,5 @@
 * **US-1** (keys.py): per 100 m of road edge tall signs, small signs, cars nose in on limerock, one drive of crushed rock, what a shop sets out, a boat for sale or a trailer, muhly in clumps; along the middle block too.
 * A Blender run that prints no model line has built nothing: look at the date of `assets-src/biscayne/props/build/<name>.npz`.
 
+
+**Keys woods** (`orchard()` in place_tiles.py): where eight or more trees stand within 20 m, two sizes of noise say where they are thick; those in thin places move to the thick ones, so crowns join into patches with clearings between. No trees are added.
