@@ -56,8 +56,6 @@ def blob(s, x, z, rx, rz, col, cov, rot_=0, y=.012, rough=1.0, seed=0):
     s.grid(G, uv=G[..., [0, 2]], w=W, N=np.broadcast_to((0, 1, 0), G.shape)); face_to(s, (0, 1, 0))
 def decals(s):
     """the lot's history written on its ground (the ground itself is the map's)"""
-    for k, x in enumerate((6.33, 7.90)):          # two ruts from the lane to where the truck stands
-        strip(s, [(x + .25, 16.4), (x + .12, 13.6), (x - .03, 10.5), (x + .02, 7.5), (x, 4.0), (x + .03 * (k * 2 - 1), 1.7)], .52, '#7a705f', 1.05, seed=80 + k)
     blob(s, 7.1, 4.3, 1.5, 3.1, '#8a806d', .42, seed=3); blob(s, 7.08, 6.25, .50, .66, '#2e2922', .76, 15, .016, .55, seed=4); [blob(s, 7.08 + dx, 6.25 + dz, r_, r_ * 1.2, '#29241e', .66, 0, .017, .5, seed=40 + k) for k, (dx, dz, r_) in enumerate(((.52, -.3, .06), (-.38, .62, .09), (.1, .86, .04), (-.6, -.18, .05)))]; blob(s, 7.5, 5.6, .16, .2, '#242019', .9, 0, .018, .3, seed=5); blob(s, 6.85, 2.3, .22, .27, '#332d24', .7, 40, .017, .4, seed=6)
     strip(s, [(6.2, 3.9), (5.6, 2.4), (5.1, .6), (4.7, -.8), (4.05, -1.25)], .62, '#968a73', .92, seed=82)          # truck to stair
     strip(s, [(3.9, -1.0), (2.6, -1.8), (1.55, -3.6), (.9, -5.9), (-.5, -7.6), (-1.9, -9.6), (-2.45, -12.2), (-2.57, -16.2)], .56, '#8a7f69', .9, y=.014, seed=83)          # stair to dock, under the house
@@ -416,8 +414,8 @@ def porch_things(s):
     s.model('painted_wooden_chair_02', (-2.62, FL, -5.95), 2.4, 1.0, 520, tint=(.95, .72, .66))          # (the other chair does not match)
     s.model('wooden_crate_01', (-1.95, FL, -6.0), .35, .78, 390); s.m(WOOD, '#8a7a5e', wear=.4); s.board((-2.2, FL + .335, -6.0), (-1.7, FL + .325, -6.02), .40, .022)
     s.m(CONC, '#c9c2ac', .25); s.lathe([(0, 0), (.035, 0), (.042, .085), (.038, .088), (.03, .012), (0, .012)], 12, at=(-1.86, FL + .347, -5.94)); s.art('mag', (-2.02, FL + .349, -6.04), .2, .27, RY(25) @ RX(-90))
-    s.model('rubber_boots', (.62, FL, -4.55), 2.8, .95, 455, only='boots_dirty_l|boots_dirt_r'); rodfish(s, (2.25, FL + .02, -4.6), (2.45, FL + 2.1, -4.40), '#2d4a55'); rodfish(s, (2.45, FL + .02, -4.62), (2.58, FL + 2.0, -4.40), '#6d2f24')
-    s.model('plastic_crate_02', (2.75, FL, -4.65), .1, 1, 390); rope(s, [(2.6, FL + .26, -4.7), (2.75, FL + .29, -4.55), (2.9, FL + .27, -4.7), (2.75, FL + .30, -4.8), (2.62, FL + .29, -4.66)], .011, '#a99f80', 24)
+    s.model('rubber_boots', (.62, FL, -4.55), 2.8, .95, 455, only='boots_dirty_l|boots_dirt_r'); rodfish(s, (2.93, FL + .02, -4.6), (3.03, FL + 2.1, -4.40), '#2d4a55'); rodfish(s, (3.08, FL + .02, -4.62), (3.14, FL + 2.0, -4.40), '#6d2f24')      # (clear of the screen door, which folds back to x 2.75)
+    s.model('plastic_crate_02', (3.08, FL, -4.95), .1, 1, 390); rope(s, [(2.93, FL + .26, -5.0), (3.08, FL + .29, -4.85), (3.23, FL + .27, -5.0), (3.08, FL + .30, -5.1), (2.95, FL + .29, -4.96)], .011, '#a99f80', 24)
     # flowers, once, in a paint tin
     s.push((.3, FL, -4.6)); s.m(TIN, '#a8a598', .6, .5, wear=.55, kind='rust'); s.lathe([(0, .004), (.12, .004), (.122, .25), (.128, .26), (.118, .262), (.115, .02), (0, .02)], 16); s.m(CONC, '#6f8f9a', .6); s.lathe([(.1225, .07), (.1235, .18)], 16); s.m(WOOD, '#33291d', 1.2); s.lathe([(0, .235), (.116, .24)], 12)
     for k in range(26):
@@ -427,8 +425,8 @@ def porch_things(s):
     # a towel over the rail, one corner nearly on the floor
     g = lambda u, v: V(-1.62 + u * .62 + .012 * math.sin(v * 9 + u * 3), FL + (.975 - (v - .42) * 1.15 - .05 * (v - .42) * u if v > .42 else .975 - (.42 - v) * .75), -6.65 + (-.055 if v < .40 else .055 if v > .46 else (v - .43) * 1.8) + .012 * math.sin(u * 11 + v * 4))
     cloth(s, g, 8, 16, '#9a6a5c', kind='cloth')
-    # a wind chime of shells on the porch roof's beam
-    c = V(2.62, porchy(-6.65) - .24, -6.65); s.m(WOOD, '#8d7d62', wear=.6); s.lathe([(0, 0), (.085, 0), (.085, .016), (0, .016)], 12, at=c)
+    # a wind chime of shells on the porch roof's beam (at the far end: before the water of the first look over the bay its shells, mirrored by the sea, made a dark patch)
+    c = V(3.8, porchy(-6.65) - .24, -6.65); s.m(WOOD, '#8d7d62', wear=.6); s.lathe([(0, 0), (.085, 0), (.085, .016), (0, .016)], 12, at=c)
     rope(s, [c + V(0, .016, 0), c + V(0, .10, 0)], .002, '#8d8064', 3)
     for k in range(7):
         a = k / 7 * 6.28; p = c + V(.068 * math.cos(a), 0, .068 * math.sin(a)); n = 3 + k % 3; drop = .075

@@ -16,7 +16,7 @@ def run(parts, sp):
     try: P = bpy.context.preferences.addons['cycles'].preferences; P.compute_device_type = 'METAL'; P.get_devices(); [setattr(d, 'use', d.type == 'METAL') for d in P.devices]; c.device = 'GPU'
     except Exception as e: print('no metal', e)
     mt = bpy.data.materials.new('w'); mt.use_nodes = True; n = mt.node_tree; b = n.nodes['Principled BSDF']; a = n.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'alb'; n.links.new(a.outputs[0], b.inputs['Base Color']); b.inputs['Roughness'].default_value = 1; b.inputs['Specular IOR Level'].default_value = 0; mt.use_backface_culling = False
-    ob = {}; leave = {'far', 'porch1', 'glass', 'door_glass', 'door_mesh', 'fence', 'decal'}
+    ob = {}; leave = {'far', 'porch1', 'glass', 'door_glass', 'door_mesh', 'fence', 'decal', 'letters'}
     for k, d in parts.items():
         d['light'] = np.ones((len(d['p']), 8)) * [[.7] + [0] * 7]
         if k == 'decal':          # (flat marks lie on one another: baked they would shade each other black. Open sky, less under the house)

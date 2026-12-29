@@ -41,13 +41,10 @@ def nail(s, p, n, r=.0055, col='#3a2a20'):
 # ------------------------------------------------------------------ the walls
 ROW = .137
 PINK, PINKSUN = lin('#cdada1'), lin('#e0cfc3')
-SPRAY = np.load(SRC + 'build/spray.npy'); SP = (.98, 3.00, 2.05, .42)      # (on the lane gable: from x, from y, width, height)
-def spray_at(e, y):
-    u = (e - SP[0]) / SP[2] * (SPRAY.shape[1] - 1); v = (1 - (y - SP[1]) / SP[3]) * (SPRAY.shape[0] - 1); inside = (u >= 0) & (u < SPRAY.shape[1] - 1) & (v >= 0) & (v < SPRAY.shape[0] - 1)
-    i, j = np.clip(u.astype(int), 0, SPRAY.shape[1] - 2), np.clip(v.astype(int), 0, SPRAY.shape[0] - 2); f, g = u - i, v - j
-    return np.where(inside, SPRAY[j, i] * (1 - f) * (1 - g) + SPRAY[j, i + 1] * f * (1 - g) + SPRAY[j + 1, i] * (1 - f) * g + SPRAY[j + 1, i + 1] * f * g, 0)
+SPRAY = np.load(SRC + 'build/spray.npy'); SP = (-.76, 2.58, 3.28, .62)      # (the words painted on the lane gable: from x, from y, width, height; pics.py lettering())
+SIGN = []      # (the boards of that gable the words cross, as siding() lays them; words() puts the paint on)
 SUNW = {'x-': 1.0, 'z+': .7, 'z-': .5, 'x+': .0}
-NEWBOARD = {('z+', 4, 0), ('x-', 9, 1), ('x+', 2, 1), ('z-', 15, 0), ('x-', 2, 2)}      # (five boards replaced by bare newer wood)
+NEWBOARD = {('z+', 11, 0), ('x-', 9, 1), ('x+', 2, 1), ('z-', 15, 0), ('x-', 2, 2)}      # (five boards replaced by bare newer wood)
 LEAKS = [(1.62, 6.3, 3.55, .10, .34), (-2.95, 5.35, 4.05, .06, .25)]                  # (two places the roof lets the rain down the lane gable)
 
 def wallcolour(w, e, y, row, seed):
@@ -68,19 +65,68 @@ def wallcolour(w, e, y, row, seed):
         for dx, wd, long in ((-.29, .035, 1.05), (.27, .028, .75), (-.05, .09, .42)):
             d = (e - x - dx - .02 * np.sin(y * 9 + dx * 30)) / wd; rust = np.maximum(rust, np.exp(-d * d) * smooth01((y - (3.66 - long)) / long) * (y < 3.70))
         C = C * (1 - .72 * rust[:, None]) + lin('#8a5436') * .72 * rust[:, None]
-        k = np.clip(spray_at(e, y) * 1.15, 0, .96); C = C * (1 - k[:, None]) + lin('#33222a') * k[:, None]
     return np.clip(C / MEAN[SIDING], 0, 4)
 
 def wallwear(w, e, y, row, c0, c1, base):
-    """how much paint has gone, and why"""
-    wear = base + [.42, .33, .24, .15][row] * np.ones(len(e)) if row < 4 else np.full(len(e), base)
-    d = np.minimum(e - c0, c1 - e); wear = wear + .42 * np.exp(-(d / .085) ** 2)          # salt gets in at the butt joints
+    """how much paint has gone, and why: at the butt joints, under the sills, on the lowest boards. The middle of a wall is still nine tenths painted (the shader adds the nail lines)"""
+    wear = base + [.50, .36, .22, .10][row] * np.ones(len(e)) if row < 4 else np.full(len(e), base)
+    d = np.minimum(e - c0, c1 - e); wear = wear + .68 * np.exp(-(d / .09) ** 2)          # salt gets in at the butt joints
     for o in on(w):
         if o['sort'] == 'door': continue
-        sill = FL + o['y0']; inw = smooth01((o['w'] / 2 + .2 - np.abs(e - o['c'])) / .15); wear = wear + .34 * inw * smooth01((y - (sill - .8)) / .65) * (y < sill + .02)
-    if w == 'z+': wear = wear + .20 * smooth01((y - YW + .2) / .5) * (.7 + .3 * vnoise(e, y * 2, 4))       # (the gable to the south takes the weather)
-    wear = wear + .05 * (w in ('x-', 'z-')) + .14 * np.clip(vnoise(e / .85, y / .5, 9 + len(w)) - .25, 0, 1) - .06 * smooth01((y - (YW - .45)) / .4) * (w[0] == 'x')
-    return np.clip(wear, .015, .85)
+        sill = FL + o['y0']; inw = smooth01((o['w'] / 2 + .2 - np.abs(e - o['c'])) / .15); wear = wear + .46 * inw * smooth01((y - (sill - .6)) / .5) * (y < sill + .02)
+    if w == 'z+': wear = wear + .07 * smooth01((y - YW + .2) / .5) * (.7 + .3 * vnoise(e, y * 2, 4))       # (the gable to the south takes the weather)
+    wear = wear + .02 * (w in ('x-', 'z-')) + .30 * np.clip(vnoise(e / .85, y / .5, 9 + len(w)) - .62, 0, 1) - .03 * smooth01((y - (YW - .45)) / .4) * (w[0] == 'x')
+    if w == 'z+':          # (whoever painted the words scraped and primed first: the boards under them are whole)
+        k = smooth01((SP[2] / 2 + .25 - np.abs(e - SP[0] - SP[2] / 2)) / .2) * smooth01((SP[3] / 2 + .14 - np.abs(y - SP[1] - SP[3] / 2)) / .1); wear = wear * (1 - k) + .01 * k
+    return np.clip(wear, .004, .85)
+
+def words(s):
+    """the paint of the words, 2 mm proud of the boards it crosses: each board its own piece, so the letters break where the boards lap, as paint does"""
+    pt, al, n = frame('z+'); side = al @ np.cross(V(0, 1, 0), n); sh, sw = SPRAY.shape
+    def mask(e, y):
+        u = np.clip((e - SP[0]) / SP[2] * sw - .5, 0, sw - 1.001); v = np.clip((1 - (y - SP[1]) / SP[3]) * sh - .5, 0, sh - 1.001); i, j = u.astype(int), v.astype(int); f, g = u - i, v - j
+        m = SPRAY[j, i] * (1 - f) * (1 - g) + SPRAY[j, i + 1] * f * (1 - g) + SPRAY[j + 1, i] * (1 - f) * g + SPRAY[j + 1, i + 1] * f * g
+        return np.where((e >= SP[0]) & (e <= SP[0] + SP[2]) & (y >= SP[1]) & (y <= SP[1] + SP[3]), m, 0)
+    nn = unit(n + V(0, .14, 0)); s.m(SIDING, '#33222a', .8); faces = 0
+    for bd in SIGN:
+        y, c0, c1, a, b, lift, bow, sagrow, o, row, f0, f1, i, j = (bd[k] for k in ('y', 'c0', 'c1', 'a', 'b', 'lift', 'bow', 'sagrow', 'o', 'row', 'f0', 'f1', 'i', 'j'))
+        lo, hi = max(i, SP[0]), min(j, SP[0] + SP[2])
+        if hi - lo < .02: continue
+        E = np.linspace(lo, hi, max(1, int(np.ceil((hi - lo) / .016))) + 1); Fr = np.linspace(f0, f1, max(1, int(np.ceil((f1 - f0) * ROW / .017))) + 1)
+        sag = lambda e: sagrow * np.sin(np.pi * np.clip((e - a) / (b - a), 0, 1)) * 2
+        M = np.array([mask(E, y + f * ROW + sag(E)) for f in Fr])          # [row, column]
+        if M.max() < .5: continue
+        keys, pts, F = {}, [], []
+        def v(key, e, f):
+            if key not in keys: keys[key] = len(pts); pts.append((e, f))
+            return keys[key]
+        def quad(c0_, r, c1_): F.extend(((v((r, c0_), E[c0_], Fr[r]), v((r, c1_), E[c1_], Fr[r]), v((r + 1, c0_), E[c0_], Fr[r + 1])), (v((r, c1_), E[c1_], Fr[r]), v((r + 1, c1_), E[c1_], Fr[r + 1]), v((r + 1, c0_), E[c0_], Fr[r + 1]))))
+        for r in range(len(Fr) - 1):
+            run = None
+            for c in range(len(E) - 1):
+                cs = [(r, c), (r, c + 1), (r + 1, c + 1), (r + 1, c)]; val = [M[q] for q in cs]; ins = [q >= .5 for q in val]
+                if all(ins):          # (full cells in a row are one strip)
+                    if run is None: run = c
+                    if c + 1 - run >= 6: quad(run, r, c + 1); run = None
+                    continue
+                if run is not None: quad(run, r, c); run = None
+                if not any(ins): continue
+                poly = []
+                for k in range(4):
+                    p, q = cs[k], cs[(k + 1) % 4]
+                    if ins[k]: poly.append(v(p, E[p[1]], Fr[p[0]]))
+                    if ins[k] != ins[(k + 1) % 4]:          # (where the rim crosses this side)
+                        t_ = (.5 - val[k]) / (val[(k + 1) % 4] - val[k]); poly.append(v(('x', *sorted([p, q])), E[p[1]] + (E[q[1]] - E[p[1]]) * t_, Fr[p[0]] + (Fr[q[0]] - Fr[p[0]]) * t_))
+                F.extend((poly[0], poly[k], poly[k + 1]) for k in range(1, len(poly) - 1))
+            if run is not None: quad(run, r, len(E) - 1)
+        e, f = (np.array(q) for q in zip(*pts)); t = (e - c0) / max(c1 - c0, .01); off = .019 * (1 - f) + .004 + (lift + bow * np.sin(np.pi * t)) * (1 - f) + .0022
+        P = [pt(q, y + g * ROW + sag(q), h) for q, g, h in zip(e, f, off)]; T = np.stack([e / 1.6 + o, (row + .93 - .84 * f) / 6], 1); F = np.array(F); F = F if side > 0 else F[:, ::-1]
+        W = np.zeros((len(e), 4)); W[:, 0] = .8; W[:, 3] = KIND['plain']; s.keep = True; s.raw(P, [nn] * len(e), T, F, col=np.repeat(s.tint[None], len(e), 0), w=W); s.keep = False; faces += len(F)
+    print('words on the gable: triangles', faces)
+
+def rake(y):
+    """half the gable's width at height y, under the roof's slope"""
+    return (7.0 - y) * 2 - .02
 
 def siding(s):
     for w in ('x-', 'x+', 'z-', 'z+'):
@@ -97,23 +143,23 @@ def siding(s):
                 cuts = [A]; q = A + rng.uniform(.9, 3.9)
                 while q < B - .7: cuts.append(q); q += rng.uniform(2.4, 4.2)
                 if all(abs(c - d) > .3 for c in cuts[1:] for d in last): break
+            if w[0] == 'z' and y > YW - .3: h0 = min(X1, rake(y)); cuts[0] = -h0; B = h0          # (in the gable a board reaches as far as its lower edge does; its end is sawn to the slope of the roof, below)
             last = cuts[1:]; cuts.append(B); sagrow = rng.normal(0, .0028)
             for seg, (c0, c1) in enumerate(zip(cuts, cuts[1:])):
-                tone = rng.uniform(.94, 1.065); base = .035 + .07 * rng.random() ** 1.6 + (.18 if rng.random() < .06 else 0); o = rng.random(); lift = rng.uniform(0, .004) + (.015 if rng.random() < .035 else 0); bow = rng.uniform(0, .006) * (rng.random() < .5); bare = (w, rowi, seg) in NEWBOARD; row = rng.integers(0, 6); warm = V(1, 1 + rng.normal(0, .012), 1 + rng.normal(0, .018))
+                tone = rng.uniform(.94, 1.065); base = .004 + .034 * rng.random() ** 2 + (.24 if rng.random() < .08 else 0); o = rng.random(); lift = rng.uniform(0, .004) + (.015 if rng.random() < .035 else 0); bow = rng.uniform(0, .006) * (rng.random() < .5); bare = (w, rowi, seg) in NEWBOARD; row = rng.integers(0, 6); warm = V(1, 1 + rng.normal(0, .012), 1 + rng.normal(0, .018))
                 hole = [dict(c=c0 + (c1 - c0) * .63, w=.52, y0=y - FL - .01, y1=y1 - FL + .01)] if (w, rowi, seg) == ('x+', 6, 0) else []          # (a piece is broken out)
                 for i, j, q, r in cut(c0 + .002, c1 - .002, y, y1, ops + hole):
                     if j - i < .02: continue
-                    m = max(1, int(round((j - i) / .53))); xs = [np.linspace(i, j, m + 1), np.array([i + .045, j - .045, i + .10, j - .10])]
-                    text = w == 'z+' and r > SP[1] and q < SP[1] + SP[3] and j > SP[0] and i < SP[0] + SP[2]
-                    if text: xs.append(np.arange(max(i, SP[0]), min(j, SP[0] + SP[2]), .017))
-                    S = np.unique(np.round(np.concatenate(xs), 4)); S = S[(S >= i - 1e-4) & (S <= j + 1e-4)]; f0, f1 = (q - y) / ROW, (r - y) / ROW; rows = np.linspace(f0, f1, 7 if text else 2); nr, ns = len(rows), len(S)
+                    m = max(1, int(round((j - i) / .53))); xs = [np.linspace(i, j, m + 1), np.array([i + .05, j - .05, i + .17, j - .17])]          # (the last pair keeps an end's wear to its end: without it the corners carried it half a metre along the board)
+                    S = np.unique(np.round(np.concatenate(xs), 4)); S = S[(S >= i - 1e-4) & (S <= j + 1e-4)]; f0, f1 = (q - y) / ROW, (r - y) / ROW; rows = np.array([f0, f1]); nr, ns = len(rows), len(S)
+                    if w == 'z+' and r > SP[1] and q < SP[1] + SP[3] and j > SP[0] and i < SP[0] + SP[2]: SIGN.append(dict(y=y, c0=c0, c1=c1, a=a, b=b, lift=lift, bow=bow, sagrow=sagrow, o=o, row=row, f0=f0, f1=f1, i=i, j=j))
                     t = (S - c0) / max(c1 - c0, .01); ysag = sagrow * np.sin(np.pi * np.clip((S - a) / (b - a), 0, 1)) * 2
                     oo = lambda f: .019 * (1 - f) + .004 + (lift + bow * np.sin(np.pi * t)) * (1 - f)
                     P, N, T, E, Y = [], [], [], [], []; nn = unit(n + V(0, .14, 0)); side = al @ np.cross(V(0, 1, 0), n)
                     for f in rows:
-                        o_ = oo(f); yy = y + f * ROW + ysag
-                        for k in range(ns): P.append(pt(S[k], yy[k], o_[k])); N.append(nn)
-                        T += list(np.stack([S / 1.6 + o, np.full(ns, (row + .93 - .84 * f) / 6)], 1)); E.append(S); Y.append(yy)
+                        o_ = oo(f); yy = y + f * ROW + ysag; hw = max(0, rake(y + f * ROW)); Sf = np.clip(S, -hw, hw) if w[0] == 'z' else S
+                        for k in range(ns): P.append(pt(Sf[k], yy[k], o_[k])); N.append(nn)
+                        T += list(np.stack([Sf / 1.6 + o, np.full(ns, (row + .93 - .84 * f) / 6)], 1)); E.append(Sf); Y.append(yy)
                     o0 = oo(f0)
                     U_ = sorted({0, ns - 1, *range(0, ns, 3)})
                     for k in U_: P.append(pt(S[k], y + f0 * ROW + ysag[k], o0[k])); N.append(V(0, -1, 0)); P.append(pt(S[k], y + f0 * ROW + ysag[k], 0)); N.append(V(0, -1, 0)); T += [(S[k] / 1.6 + o, (row + .95) / 6)] * 2
@@ -122,7 +168,8 @@ def siding(s):
                         for k in range(ns - 1): p0 = rr * ns + k; F += [(p0, p0 + 1, p0 + ns), (p0 + 1, p0 + ns + 1, p0 + ns)]
                     base_ = nr * ns
                     for k in range(len(U_) - 1): p0 = base_ + 2 * k; F += [(p0, p0 + 1, p0 + 2), (p0 + 2, p0 + 1, p0 + 3)]
-                    F = np.array(F); F = F if side > 0 else F[:, ::-1]
+                    F = np.array(F); Q = np.array(P); F = F[np.linalg.norm(np.cross(Q[F[:, 1]] - Q[F[:, 0]], Q[F[:, 2]] - Q[F[:, 0]]), axis=1) > 1e-7]; F = F if side > 0 else F[:, ::-1]          # (where the saw cut drew corners together no face is left)
+                    if not len(F): continue
                     E = np.concatenate(E + [np.repeat(S[U_], 2)]); Y = np.concatenate(Y + [np.repeat((y + f0 * ROW + ysag)[U_], 2)])
                     if bare:
                         s.m(WOOD, '#a48e6c', 1.05); s.keep = False; TT = np.stack([np.array(T)[:, 1] * ROW * 6, np.array(T)[:, 0] * 1.6], 1); s.raw(P, N, TT, F)
@@ -209,7 +256,7 @@ def lane_gable(s, poles):
         q = [P[i, k] for k in range(nz)] + [V(x, top - drop - .10, Z + .03)]; f = [(k, k + 1, nz) for k in range(nz - 1)]; sgn = -1 if i == 0 else 1; e = np.cross(q[f[0][1]] - q[f[0][0]], q[f[0][2]] - q[f[0][0]]); f = f if e[0] * sgn > 0 else [t[::-1] for t in f]; s.m(TIN, '#8f968e', .8, .45, wear=.4, kind='rust'); s.raw(np.array(q), [(sgn, 0, 0)] * len(q), np.array(q)[:, 1:], f); s.raw(np.array(q) - V(sgn * .004, 0, 0), [(-sgn, 0, 0)] * len(q), np.array(q)[:, 1:], [t[::-1] for t in f])
         s.tube([V(x, top - .02, Z + .03), V(x, top - drop, Z + .02 + out)], .007, 5)
     # two patches of sheet metal nailed over rot
-    for x, y, w_, h_, tilt, col in ((2.55, 2.78, .62, .40, 2.5, '#8f8d85'), (-1.25, 5.42, .34, .44, -6, '#777b78')):
+    for x, y, w_, h_, tilt, col in ((-2.36, 2.76, .60, .38, 2.5, '#8f8d85'), (-1.25, 5.42, .34, .44, -6, '#777b78')):
         R = RZ(tilt); ex, ey = R @ V(1, 0, 0), R @ V(0, 1, 0); c_ = V(x, y, Z + .036); s.m(TIN, col, .9, .5, wear=.55, kind='rust'); s.board(c_ - ey * h_ / 2, c_ + ey * h_ / 2, w_, .004, up=(0, 0, 1), seg=4)
         for i in (-1, -.34, .33, 1):
             for j in (-1, 0, 1):
@@ -559,9 +606,10 @@ def doors():
     d.board((-w / 2, .2, 0), (-w / 2, .86, 0), w - .22, .016, up=(0, 0, 1), seg=4); d.board((-w / 2, .98, 0), (-w / 2, 1.93, 0), .03, .03, up=(0, 0, 1), seg=4); d.board((-.12, 1.45, 0), (-w + .12, 1.45, 0), .03, .03, up=(0, 0, 1), seg=3); d.m(TIN, '#8d7a4c', .6, .8)
     for z in (-1, 1): d.lathe([(0, 0), (.026, 0), (.026, .006), (.010, .012), (.010, .035), (.026, .045), (.028, .062), (.018, .074), (0, .076)], 14, at=(-w + .065, .95, .019 * z), R=RX(90 * z))
     out['door_front'] = (d, (hx, FL, hz)); g = H(); g.m(CONC, '#a9b8b0', .1, kind='glass'); g.rect((-w + .11, .98, 0), (w - .22, 0, 0), (0, .95, 0), 4, 4); out['door_glass'] = (g, (hx, FL, hz))
-    d = H(); d.m(WOOD, TRIM, wear=.55, kind='paint')
-    for x in (-.045, -w + .045): d.board((x, .02, 0), (x, h - .01, 0), .09, .026, up=(0, 0, 1), seg=8)
-    for y, t in ((.10, .16), (1.0, .08), (h - .055, .09)): d.board((-.09, y, 0), (-w + .09, y, 0), t, .024, up=(0, 0, 1), seg=4)
+    d = H(); d.m(WOOD, TRIM, wear=.4, kind='paint')      # (the screen door: a painted frame wide enough to read as one, a middle rail and a brace against sagging)
+    for x in (-.058, -w + .058): d.board((x, .02, 0), (x, h - .01, 0), .116, .030, up=(0, 0, 1), seg=8)
+    for y, t in ((.12, .20), (1.0, .12), (h - .065, .11)): d.board((-.115, y, 0), (-w + .115, y, 0), t, .028, up=(0, 0, 1), seg=4)
+    d.board((-.115, .235, 0), (-w + .115, .925, 0), .05, .022, up=(0, 0, 1), seg=4)
     d.m(TIN, '#6d6558', .9, .6); d.tube([(-w + .05, .98, -.02), (-w + .05, .99, -.05), (-w + .05, 1.10, -.05), (-w + .05, 1.11, -.02)], .006, 6); out['door_screen'] = (d, (hx, FL, hz - .10)); g = H(); g.m(CLOTH, '#5b5f5c', kind='screen'); g.rect((-.07, .17, .0), (-w + .14, 0, 0), (0, .80, 0), 14, 14, f=lambda P: P + np.stack([0 * P[..., 0], 0 * P[..., 0], -.11 * np.exp(-((P[..., 0] + .68) ** 2 / .03 + (P[..., 1] - .24) ** 2 / .012))], 2))
     g.rect((-.07, 1.03, .0), (-w + .14, 0, 0), (0, .92, 0), 6, 6); out['door_mesh'] = (g, (hx, FL, hz - .10))
     d = H(True); hx, hz = L['doors'][1]['hinge']; d.m(WOOD, '#a8a08c', wear=.3, kind='paint'); d.board((.05, .01, -.47), (.05, 2.03, -.47), .925, .034, up=(1, 0, 0), seg=14)

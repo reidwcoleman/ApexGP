@@ -18,8 +18,11 @@ for t in TILES:
     if t == 'concrete_wall_008': c = c * np.array([1.0, .99, .95])
     h = np.argsort(np.argsort(h.ravel())).reshape(N, N) / (N * N) * 255                                               # (evenly spread: a limit of .3 takes three tenths of the wood)
     if t == 'wood_peeling_paint_weathered':      # the siding: the flakes of a real peeling board say where paint goes first; the paint itself is neutral, the colour is the shader's
-        bare = ndimage.gaussian_filter(c[..., 0] - c[..., 2], 1.2) > 22; d = np.where(bare, -ndimage.distance_transform_edt(bare, sampling=(2.6, 1)), ndimage.distance_transform_edt(~bare, sampling=(2.6, 1))); nz = lambda s, seed: (lambda q: q / q.std())(ndimage.gaussian_filter(np.random.default_rng(seed).normal(0, 1, (N, N)), s, mode='wrap'))
-        d = d + 7 * nz((1.2, 9), 1) + 9 * nz((8, 45), 2) + 3 * nz((.8, 3), 4); h = np.argsort(np.argsort(d.ravel())).reshape(N, N) / (N * N) * 255
+        bare = ndimage.gaussian_filter(c[..., 0] - c[..., 2], 1.2) > 22      # (the photograph's own bare wood: taken out of the paint's lightness below)
+        # where paint goes first: few, broad patches drawn out along the grain (some 4-10 cm by 20-60 cm on the wall), their rims ragged. (Fine noise here made black dashes all over every board.)
+        nz = lambda s, seed: (lambda q: q / q.std())(ndimage.gaussian_filter(np.random.default_rng(seed).normal(0, 1, (N, N)), s, mode='wrap'))
+        big = ndimage.binary_closing(ndimage.gaussian_filter(c[..., 0] - c[..., 2], (3, 7), mode='wrap') > 22, np.ones((5, 13))); d = np.where(big, -ndimage.distance_transform_edt(big, sampling=(2.0, 1)), ndimage.distance_transform_edt(~big, sampling=(2.0, 1)))
+        d = .2 * np.clip(d, -60, 60) + 30 * nz((20, 75), 2) + 5 * nz((7, 22), 1) + 1.6 * nz((1.6, 4), 4); h = np.argsort(np.argsort(d.ravel())).reshape(N, N) / (N * N) * 255
         lum = c.mean(2); lum = np.where(bare, np.median(lum[~bare]), lum); pv = lum - ndimage.gaussian_filter(lum, 14, mode='wrap'); wd = np.rot90(np.asarray(im(f'{S}tex/rough_wood_c.jpg', N, 'L'), float)); gr = wd - ndimage.gaussian_filter(wd, 7, mode='wrap')
         g = 186 * (1 + .060 * pv / pv.std() + .055 * gr / gr.std() + .020 * nz(30, 3) + .030 * nz((1, 22), 5)) - 40 * np.clip(-gr / gr.std() - 2.0, 0, 1); c = np.dstack([g, g, g]).clip(0, 255)
     if t == 'distressed_painted_planks':           # the boards inside: their grooves and grain stay, the orange patches go (what wear there is, the corners say: at hands, frames, the chair)
@@ -80,17 +83,48 @@ while bx < 1016: w = int(rg.integers(16, 34)); c = rg.integers(40, 170); c = tup
 for i in range(4): x, y, w, h = (int(v * N) for v in art[f'photo{i}']); q = A.crop((x + 8, y + 8, x + 120, y + 104)).filter(ImageFilter.GaussianBlur(1.6)); A.paste(Image.blend(q, Image.new('RGB', q.size, (196, 164, 128)), .34), (x + 8, y + 8))      # (old colour prints, seen through dusty glass)
 a = np.asarray(A.filter(ImageFilter.GaussianBlur(.6)), float); g = rg.normal(0, 1, (N, N)); g = np.asarray(Image.fromarray((g * 30 + 128).clip(0, 255).astype('u1')).filter(ImageFilter.GaussianBlur(9)), float); a = (a * (.90 + (g - 128)[..., None] / 90 * .5) * np.array([1, .985, .93])).clip(0, 255)      # (yellowed, handled)
 alb.append(np.dstack([a, np.full((N, N), 200)]).astype('u1')); nr.append(np.dstack([np.full((N, N), 128), np.full((N, N), 128), np.full((N, N), 190)]).astype('u1')); mean.append([1, 1, 1])
-# the words sprayed on the lane gable after the water: a mask of 1.9 x .36 m for the boards' corners (shell.py)
-sw, sh = 760, 144; M = Image.new('L', (sw, sh), 0); md = ImageDraw.Draw(M); fnt = ImageFont.truetype('/System/Library/Fonts/MarkerFelt.ttc', 92, index=1); wx = 12; rs = np.random.default_rng(11)
-for ch in '5769 STILL HERE':
-    w_ = md.textlength(ch, font=fnt); G_ = Image.new('L', (int(w_) + 30, sh), 0); dy = rs.integers(-6, 7); gd = ImageDraw.Draw(G_)
-    if ch == '9':      # (by hand, round head and straight leg: the font's 9 reads as an a on boards)
-        t = 27 + dy; gd.ellipse((13, t, 59, t + 45), outline=255, width=12); gd.line([(54, t + 20), (53, t + 52), (50, t + 73)], fill=255, width=13, joint='curve')
-    else: gd.text((15, 18 + dy), ch, font=fnt, fill=255)
-    M.paste(255, (int(wx) - 15, 0), G_.rotate(rs.uniform(-7, 5), resample=Image.BICUBIC)); wx += w_ * 1.02 if ch != ' ' else 30
-md = ImageDraw.Draw(M)
-for dx in (58, 236, 391, 590): md.line([(dx, 92), (dx + rs.integers(-2, 3), 100 + rs.integers(14, 40))], fill=190, width=4)      # (it ran)
-mk = np.asarray(M.filter(ImageFilter.GaussianBlur(2.2)), float) / 255; fade = ndimage.gaussian_filter(rs.normal(0, 1, (sh, sw)), 10); fade = fade / fade.std(); np.save(B + 'spray.npy', (mk * np.clip(.82 + .18 * fade, .35, 1)).astype('f4'))
+# the words painted on the lane gable after the water, with a 7 cm brush: a mask of 3.28 x .62 m (320 dots a metre), strokes 5 cm wide, capitals 42 cm high; shell.py lays it on the boards
+# every letter is its brush strokes, in its own box (0..1 across, 0..1 down) and how wide it is in metres; C = a round stroke
+C = 'c'
+GLYPH = {'5': (.18, [[(.92, .0), (.14, .02), (.09, .45)], [C, (.09, .45), (.46, .37), (.80, .43), (.96, .65), (.88, .89), (.56, 1.0), (.22, .98), (.02, .87)]]),
+ '7': (.18, [[(.0, .03), (.98, .0)], [C, (.98, .0), (.68, .36), (.46, .68), (.37, 1.0)]]),
+ '6': (.18, [[C, (.84, .07), (.53, .01), (.24, .18), (.07, .48), (.04, .76), (.21, .96), (.52, 1.0), (.83, .91), (.96, .70), (.83, .49), (.55, .42), (.27, .47), (.07, .66)]]),
+ '9': (.18, [[C, (.94, .28), (.76, .50), (.46, .57), (.16, .50), (.03, .29), (.16, .08), (.47, .0), (.80, .07), (.94, .28), (.93, .57), (.83, 1.0)]]),
+ 'S': (.18, [[C, (.92, .12), (.63, .0), (.27, .02), (.07, .20), (.17, .40), (.50, .50), (.84, .60), (.96, .80), (.77, .97), (.42, 1.0), (.05, .88)]]),
+ 'T': (.19, [[(.0, .03), (1.0, .0)], [(.52, .03), (.48, 1.0)]]),
+ 'I': (.035, [[(.5, .0), (.45, 1.0)]]),
+ 'L': (.15, [[(.07, .0), (.02, .99), (.98, .97)]]),
+ 'H': (.165, [[(.04, .0), (.01, 1.0)], [(.96, .01), (.99, 1.0)], [(.03, .53), (.97, .48)]]),
+ 'E': (.15, [[(.96, .01), (.06, .02), (.03, .99), (.99, .97)], [(.05, .50), (.80, .48)]]),
+ 'R': (.17, [[(.05, 1.0), (.06, .01), (.55, .0)], [C, (.55, .0), (.88, .11), (.93, .30), (.70, .48), (.06, .52)], [(.40, .52), (.97, 1.0)]])}
+def rounded(pts, n=6):
+    """a curve through the points (Catmull-Rom): a hand does not paint a six with corners"""
+    P = np.array(pts, float); P = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]]); out = []
+    for a, b, c, d in zip(P, P[1:], P[2:], P[3:]):
+        for t in np.linspace(0, 1, n, endpoint=False): out.append(.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return out + [P[-2]]
+def lettering(text='5769 STILL HERE', gap=.07, space=.11, W=3.28, H=.62, dpm=320, k=3):
+    sw, sh = int(W * dpm), int(H * dpm); rs = np.random.default_rng(11); M = Image.new('L', (sw * k, sh * k), 0); md = ImageDraw.Draw(M); D = dpm * k; top, cap = .07, .42
+    total = sum(space if ch == ' ' else GLYPH[ch][0] + gap for ch in text) - gap; x = (W - total) / 2; ends = []
+    def dot(p, r, v=255): md.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=v)
+    for ch in text:
+        if ch == ' ': x += space; continue
+        wd, strokes = GLYPH[ch]; lean = rs.uniform(.0, .035); dy = rs.uniform(-.016, .016); tall = rs.uniform(.95, 1.04)
+        for st in strokes:
+            q = [np.array(((x + u * wd + lean * cap * (1 - v)) * D, (top + dy + cap * tall * v) * D)) + rs.normal(0, .0025 * D, 2) for u, v in (st[1:] if st[0] == C else st)]
+            if st[0] == C: q = rounded(q)
+            wide = .025 * D * rs.uniform(.96, 1.08)      # (half of 5 cm)
+            for a, b in zip(q, q[1:]):
+                n = max(2, int(np.linalg.norm(b - a) / (.008 * D))); side = np.array([a[1] - b[1], b[0] - a[0]]) / max(np.linalg.norm(b - a), 1e-9); bow = rs.normal(0, .004 * D)
+                for i in range(n + 1): t = i / n; dot(a + (b - a) * t + side * bow * np.sin(np.pi * t), wide * (1 + .07 * np.sin(t * 7 + a[0])))
+            ends.append(q[-1] if q[-1][1] > q[0][1] else q[0])
+        x += wd + gap
+    low = [e for e in ends if e[1] > (top + cap * .9) * D]
+    for i in rs.choice(len(low), 5, replace=False):      # (it ran)
+        a = low[i] + (rs.uniform(-.008, .008) * D, 0); l = rs.uniform(.045, .10) * D; md.line([tuple(a), (a[0] + rs.uniform(-2, 2) * k, a[1] + l)], fill=255, width=int(.014 * D)); dot((a[0], a[1] + l), .0095 * D)
+    mk = np.asarray(M.filter(ImageFilter.GaussianBlur(k * .8)).resize((sw, sh), Image.LANCZOS), float) / 255
+    rag = ndimage.gaussian_filter(rs.normal(0, 1, (sh, sw)), 2.2); return np.clip(mk + .06 * rag / rag.std() * (mk > .03) * (mk < .97), 0, 1).astype('f4')
+np.save(B + 'spray.npy', lettering())
 if __name__ == '__main__':
     SIZE = {3: 768, 4: 768, 5: 512, 6: 512, 7: 768, 8: 512, 10: 640, 11: 512}      # (soft pictures need no more; the game brings all to 1024. Alpha from 96 up: a canvas forgets the colour of clear dots)
     q = int(sys.argv[1]) if len(sys.argv) > 1 else 80; tot = 0
