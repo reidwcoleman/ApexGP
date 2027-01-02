@@ -178,6 +178,9 @@ export class Stage {
   private slow = 0;
   private fast = 0;
   private frameAvg = 16;
+  private settling = 5;
+  /** drawn at a menu's easy pace: says nothing about how fast this machine is */
+  easy = false;
   /** Chromebook mode, when it's the processor that can't keep up and not the GPU (fewer pixels would change
    * nothing): how much decoration to leave out, 0–2 (see ArenaView.setWork). It only goes up, until the next arena */
   work = 0;
@@ -298,6 +301,7 @@ export class Stage {
   /** a time of day (and the arena, for the image light and the city glow) */
   setLook(t: TimeLook, map: MapLook = this.map): void {
     this.look = t;
+    this.settling = Math.max(this.settling, this.lean ? 1.5 : 4);
     // (rain and storms get their own grade by day: cooler, flatter, a little desaturated)
     // (and overcast, fog and a blizzard theirs)
     const own = t.wx === 'rain' || t.wx === 'storm' || t.wx === 'cloudy' || t.wx === 'fog' || t.wx === 'blizzard';
@@ -351,7 +355,7 @@ export class Stage {
     this.fill.intensity = t.fillI;
     this.bloom.intensity = t.bloom;
     this.bloom.luminanceMaterial.threshold = t.bloomThreshold;
-    sc.environment = this.envFor(t, map);
+    if (!this.lean) sc.environment = this.envFor(t, map);
     sc.environmentIntensity = t.envI;
     // (Chromebook mode: no image light on the stadium: its lookups on every lit pixel of the pitch, the
     // stands and the walls are the biggest cost left. The sky light takes its share instead; the cars
@@ -385,14 +389,18 @@ export class Stage {
    * prefiltered for roughness. Cars and the ball reflect this, so their paint carries the actual
    * stands, lights, pitch and sky of the arena they're in (cached per arena and time) */
   private capCache = new Map<string, THREE.Texture>();
-  captureEnv(hide: THREE.Object3D[]): THREE.Texture {
-    // (Chromebook mode: the image light itself, this sky over the trees, the boards and the grass. Six pictures of the
-    // whole arena showed hardly more in the paint, and drawing into a picture compiled every program a second time)
-    if (this.lean) return this.envFor(this.look, this.map);
+  private rawCache = new Map<string, THREE.CubeTexture>();
+  /** the same capture, sharp (normal mode: what a clear coat mirrors) */
+  raw: THREE.CubeTexture | null = null;
+  captureEnv(hide: THREE.Object3D[]): THREE.Texture | null {
+    // (Chromebook mode: none at all. The cars mirror the sky's own photograph, one look-up in their shader (car.ts),
+    // so no soft copies of it are made while loading nor read on every pixel of them)
+    if (this.lean) return null;
     const k = this.look.id + (this.look.wx ?? '') + '/' + this.map.id + PHOTO_U.uPhoto.value;
     const hit = this.capCache.get(k);
+    this.raw = this.rawCache.get(k) ?? null;
     if (hit) return hit;
-    const rt = new THREE.WebGLCubeRenderTarget(this.lean ? 256 : 512, { type: THREE.HalfFloatType, generateMipmaps: false });
+    const rt = new THREE.WebGLCubeRenderTarget(this.quality === 2 ? 1024 : 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cam = new THREE.CubeCamera(0.5, 6000, rt);
     cam.position.set(0, 2.5, 0);
     const was = hide.map((o) => o.visible);
@@ -408,7 +416,8 @@ export class Stage {
     const pm = new THREE.PMREMGenerator(this.renderer);
     const env = pm.fromCubemap(rt.texture).texture;
     pm.dispose();
-    rt.dispose();
+    this.rawCache.set(k, rt.texture);
+    this.raw = rt.texture;
     this.capCache.set(k, env);
     return env;
   }
@@ -515,6 +524,9 @@ export class Stage {
       this.composer.render(dt);
     }
     this.watch(dt);
+    // (the first seconds of an arena are its programs and pictures going over to the card, not its pace: judged
+    // from them, every menu came up at half its resolution)
+    if (this.easy || (this.settling -= dt) > 0) return;
     // (a frame over 100 ms is a hitch or a throttled background window, not the GPU's pace)
     if (!this.autoQuality || dt > 0.1) return;
     this.frameAvg += (dt * 1000 - this.frameAvg) * 0.05;

@@ -64,7 +64,7 @@ try {
   // (a ball that won't load is a plain grey one)
   const worlds = Promise.all([loadWorlds(`${import.meta.env.BASE_URL}boost/`, firstArenas()), loadBall(`${import.meta.env.BASE_URL}boost/`).catch((e) => console.warn('[boost] the ball did not load', e))]);
   // (the HUD's faces, so the first frame of the menu is already in them)
-  await Promise.all([document.fonts.load('800 40px "Unbounded"'), document.fonts.load('700 16px "Barlow"'), document.fonts.load('500 16px "Barlow"')]).catch(() => undefined);
+  await Promise.all([document.fonts.load('800 40px "Barlow Condensed"'), document.fonts.load('700 16px "Barlow"'), document.fonts.load('500 16px "Barlow"')]).catch(() => undefined);
   if (chromebook()) document.documentElement.classList.add('lean');
   set(0.25, 'Starting the physics');
   await physics;

@@ -905,7 +905,7 @@ export const GLSL_CITY = /* glsl */ `
 vec3 cityIn(vec3 b, vec3 w, vec3 r, float lod){
   vec3 t = (b * sign(r) - w) / (sign(r) * max(abs(r), 1e-3));
   vec3 q = w + r * min(t.x, min(t.y, t.z)) - vec3(0.0, 2.5, 0.0);
-  return textureLod(uCity, vec3(-q.x, q.y, q.z), lod).rgb;
+  return textureLod(uCity, q, lod).rgb;
 }
 vec3 cityAt(vec3 w, vec3 r, float lod){ return cityIn(vec3(70.0, 74.0, 90.0), w, r, lod); }`;
 

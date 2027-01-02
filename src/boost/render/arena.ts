@@ -2789,7 +2789,7 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
     x.fillStyle = '#000';
     x.fillRect(0, 0, 512, 128);
     x.fillStyle = '#fff';
-    x.font = '800 92px "Unbounded", "Titillium Web", Arial, sans-serif';
+    x.font = '800 92px "Barlow Condensed", "Titillium Web", Arial, sans-serif';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     x.fillText(String(v), 256, 68);

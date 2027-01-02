@@ -44,6 +44,7 @@ const ICON = {
   garage: svg('<path d="M3 15l2-5.5C5.5 8 6.6 7 8 7h8c1.4 0 2.5 1 3 2.5L21 15v3h-2.5M5.5 18H3v-3"/><circle cx="7.5" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/><path d="M9.5 17.5h5M3 13h18"/>'),
   controls: svg('<path d="M6.5 8h11a4.5 4.5 0 0 1 4.3 5.8l-1 3.4a2.4 2.4 0 0 1-4.1.9L14.6 16H9.4l-2.1 2.1a2.4 2.4 0 0 1-4.1-.9l-1-3.4A4.5 4.5 0 0 1 6.5 8z"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
+  key: svg('<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 12h.01M11 12h.01M15 12h.01"/>'),
   go: svg('<path d="M7 4.5v15l12-7.5z"/>'),
   ball: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2l3.3 2.4-1.3 3.9h-4l-1.3-3.9z"/><path d="M12 3.5v3.7M15.3 9.6l3.7-1.2M14 13.5l2.3 3.2M10 13.5l-2.3 3.2M8.7 9.6L5 8.4"/>'),
   heat: svg('<circle cx="14.5" cy="12.5" r="5.5"/><path d="M14.5 9.6c1.6 1 2 2.6 1.2 3.9-.6 1-1.9 1.3-2.8.7"/><path d="M8.5 9.5H2.5M8 12.5H4.5M8.5 15.5H2.5"/>'),
@@ -177,9 +178,6 @@ function asBuilds(p: Profile, raw: { builds?: unknown }): Build[] {
   });
 }
 
-/** the menu's note on how you play when no controller is in */
-const KB_LABEL = chromebook() ? 'Chromebook keyboard · controller' : 'Keyboard & mouse · controller';
-
 /** the camera set-ups: the real game's own default, and the wide one most of its best players use */
 const CAM_PRESETS = {
   default: { fov: 90, dist: 260, height: 100, angle: -3, stiff: 0.3, swivel: 2.5, trans: 1 },
@@ -298,6 +296,7 @@ export class UI {
   private cap: { act: Act; kind: 'key' | 'pad'; slot: number } | null = null;
   profile: Profile;
   private feedEl: HTMLElement;
+  /** the match set up last (kept between visits): what the main page's Play starts */
   private playSize = 2;
   private playSkill = 0.55;
   private playMin = 5;
@@ -328,17 +327,28 @@ export class UI {
   private html(): string {
     const p = this.profile;
     return `
-<div class="menu" id="m-menu">
+<div class="menu" id="m-menu" data-s="s-main">
+  <header class="nav">
+    <button class="logo" data-go="s-main" aria-label="Boostball, main page"><i class="lg"></i><b>Boost</b><em>ball</em></button>
+    <nav class="tabsnav" id="navtabs"><button data-go="s-main" class="on">Play</button><button data-go="s-garage">Garage</button><button data-go="s-stats">Career</button><button id="b-binds">Controls</button></nav>
+    <div class="topbar">
+      <div class="chip live" id="tb-live" hidden><i class="dot"></i><b id="tb-live-n"></b></div>
+      <button class="career" id="b-career" data-go="s-stats"><span id="cr-badge"></span><span class="cr-txt"><b id="cr-rank">Unranked</b><em id="cr-line">Finish a match to get rated</em></span><span class="cr-num"><b id="cr-num">700</b></span></button>
+      <div class="chip me"><i class="av" id="tb-av"></i><b id="tb-name"></b></div>
+    </div>
+  </header>
   <div class="side">
-    <div class="logo"><b>BOOST</b><i>BALL</i><small>Rocket-powered car soccer</small></div>
     <div class="screen" id="s-main">
-      <button class="mbtn primary" id="b-friends"><i class="ic">${ICON.friends}</i><span>Play with friends<em>Online lobby · share a code</em></span><b class="n">01</b></button>
-      <div class="joinrow" id="join-main"><input type="text" class="jcode" id="i-code-main" maxlength="200" placeholder="CODE" aria-label="Friend's lobby code" autocomplete="off" spellcheck="false" /><button class="jbtn" id="b-join-main"><span>Join a friend<em>Type their 4-letter code</em></span><i class="ic">${ICON.go}</i></button></div>
-      <button class="mbtn" data-go="s-play"><i class="ic">${ICON.bots}</i><span>Play vs bots<em>1v1 · 2v2 · 3v3</em></span><b class="n">02</b></button>
-      <button class="mbtn" id="b-free"><i class="ic">${ICON.free}</i><span>Free play<em>Just you and the ball</em></span><b class="n">03</b></button>
-      <button class="mbtn" data-go="s-garage"><i class="ic">${ICON.garage}</i><span>Garage<em>Car · paint · boost · goal explosion</em></span><b class="n">04</b></button>
-      <button class="mbtn" id="b-binds"><i class="ic">${ICON.controls}</i><span>Controls<em id="pad-status">${KB_LABEL}</em></span><b class="n">05</b></button>
-      <button class="career" id="b-career" data-go="s-stats"><span id="cr-badge"></span><span class="cr-txt"><small>Your skill</small><b id="cr-rank">Unranked</b><em id="cr-line">Finish a match to get rated</em></span><span class="cr-num"><b id="cr-num">700</b><small>Stats</small></span></button>
+      <div class="next">
+        <h1 id="hm-title"></h1>
+        <p id="tb-look"></p>
+        <div class="nx-row"><button class="cta" id="b-quick">${ICON.go}<span>Play</span></button><button class="ghost" data-go="s-play" id="b-change">Change match</button></div>
+      </div>
+      <div class="tiles">
+        <button class="tile" id="b-friends"><i class="ic">${ICON.friends}</i><span><b>Play with friends</b><em>Make a lobby, send the code</em></span></button>
+        <div class="tile joinrow" id="join-main"><i class="ic">${ICON.key}</i><input type="text" class="jcode" id="i-code-main" maxlength="200" placeholder="Code" aria-label="Friend's lobby code" autocomplete="off" spellcheck="false" /><button class="jbtn" id="b-join-main">Join</button></div>
+        <button class="tile" id="b-free"><i class="ic">${ICON.free}</i><span><b>Free play</b><em>Just you and the ball</em></span></button>
+      </div>
       <button class="mbtn back" id="b-games"><i class="ic">${ICON.back}</i><span>All games</span></button>
     </div>
     <div class="screen" id="s-stats" hidden>
@@ -346,34 +356,34 @@ export class UI {
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
     <div class="screen" id="s-play" hidden>
-      <div class="playgrid"><div class="pcol">
-      <div class="mhead">Game mode</div>
-      <div class="modes" id="seg-mode">
-        <button class="mode on" data-mode="soccar"><i class="mi">${ICON.ball}</i><span><b>Soccar</b><em>The classic. Hit it in.</em></span></button>
-        <button class="mode hs" data-mode="heat"><i class="mi">${ICON.heat}</i><span><b>Heatseeker</b><em>Every touch sends it hunting a goal.</em></span></button>
+      <div class="playgrid">
+        <div class="pcol parena">
+          <h2 class="sh">Choose an arena</h2>
+          <div class="arenas" id="seg-map">${arenaCards(p.map)}</div>
+        </div>
+        <div class="pcol pset">
+          <h2 class="sh">Match</h2>
+          <div class="modes" id="seg-mode">
+            <button class="mode on" data-mode="soccar"><i class="mi">${ICON.ball}</i><span><b>Soccar</b><em>The classic. Hit it in.</em></span></button>
+            <button class="mode hs" data-mode="heat"><i class="mi">${ICON.heat}</i><span><b>Heatseeker</b><em>Every touch hunts a goal.</em></span></button>
+          </div>
+          <div class="prow"><span>Team size</span><div class="seg" id="seg-size"><button data-v="1">1v1</button><button data-v="2" class="on">2v2</button><button data-v="3">3v3</button></div></div>
+          <div class="prow"><span>Bot skill</span><div class="seg" id="seg-skill"><button data-v="0.3">Rookie</button><button data-v="0.55" class="on">Pro</button><button data-v="0.85">All-Star</button></div></div>
+          <div class="prow"><span>Length</span><div class="seg" id="seg-min"><button data-v="3">3 min</button><button data-v="5" class="on">5 min</button><button data-v="10">10 min</button></div></div>
+          <h3 class="sh3">Time of day</h3>
+          <div class="pills ${MAPS[asMap(p.map)].hours ? 'set' : ''}" data-set="${MAPS[asMap(p.map)].hours ?? ''}" id="seg-time">${timePills(p.time)}</div>
+          <h3 class="sh3">Weather</h3>
+          <div class="pills ${MAPS[asMap(p.map)].still ? 'set' : ''} ${MAPS[asMap(p.map)].warm ? 'warm' : ''}" data-set="${MAPS[asMap(p.map)].still ?? ''}" id="seg-weather">${weatherPills(p.weather)}</div>
+          <details class="more" id="p-more"><summary>Mutators<em id="mut-sum"></em></summary><div class="muts" id="seg-mut">${mutRows(p.mut)}</div></details>
+        </div>
       </div>
-      <div class="row3">
-        <div><div class="mhead">Team size</div><div class="seg" id="seg-size"><button data-v="1">1v1</button><button data-v="2" class="on">2v2</button><button data-v="3">3v3</button></div></div>
-        <div><div class="mhead">Bot skill</div><div class="seg" id="seg-skill"><button data-v="0.3">Rookie</button><button data-v="0.55" class="on">Pro</button><button data-v="0.85">All-Star</button></div></div>
-        <div><div class="mhead">Length</div><div class="seg" id="seg-min"><button data-v="3">3 min</button><button data-v="5" class="on">5 min</button><button data-v="10">10 min</button></div></div>
-      </div>
-      <div class="mhead">Time of day</div>
-      <div class="pills ${MAPS[asMap(p.map)].hours ? 'set' : ''}" data-set="${MAPS[asMap(p.map)].hours ?? ''}" id="seg-time">${timePills(p.time)}</div>
-      <div class="mhead">Weather</div>
-      <div class="pills ${MAPS[asMap(p.map)].still ? 'set' : ''} ${MAPS[asMap(p.map)].warm ? 'warm' : ''}" data-set="${MAPS[asMap(p.map)].still ?? ''}" id="seg-weather">${weatherPills(p.weather)}</div>
-      <button class="mbtn primary go" id="b-go"><i class="ic">${ICON.go}</i><span>Kick off<em>Into the arena</em></span></button>
-      </div><div class="pcol">
-      <div class="mhead">Arena</div>
-      <div class="arenas" id="seg-map">${arenaCards(p.map)}</div>
-      <div class="mhead">Mutators <small>twists on the physics</small></div>
-      <div class="muts" id="seg-mut">${mutRows(p.mut)}</div>
-      </div></div>
-      <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
+      <div class="pfoot"><button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button><p id="pf-sum"></p><button class="cta" id="b-go">${ICON.go}<span>Kick off</span></button></div>
     </div>
     <div class="screen" id="s-online" hidden>
-      <div class="hint">Got a code from a friend? Type it in to join their lobby. Or make your own and send them yours. Up to 8 cars; empty seats can be filled with bots.</div>
-      <div class="field"><label>Join with a code</label><input type="text" class="code-in" id="i-code" maxlength="200" placeholder="ABCD" autocomplete="off" spellcheck="false" /></div>
-      <button class="mbtn primary" id="b-join"><i class="ic">${ICON.go}</i><span>Join lobby<em>Into your friend's lobby</em></span></button>
+      <h2 class="sh">Play with friends</h2>
+      <div class="hint">Up to 8 cars. Bots can fill the empty seats.</div>
+      <div class="field"><label>Your friend's code</label><input type="text" class="code-in" id="i-code" maxlength="200" placeholder="ABCD" autocomplete="off" spellcheck="false" /></div>
+      <button class="cta wide" id="b-join"><span>Join lobby</span></button>
       <div class="msg" id="online-msg"></div>
       <div class="or"><span>or</span></div>
       <button class="mbtn" id="b-host"><i class="ic">${ICON.friends}</i><span>Create a lobby<em>Get a code to send your friends</em></span></button>
@@ -382,7 +392,7 @@ export class UI {
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
     <div class="screen ${p.gTeam === 1 ? 'orange' : ''}" id="s-garage" hidden>
-      <div class="field"><label>Car name <small>shown over your car in online matches</small></label><input type="text" class="i-name" id="i-name" maxlength="16" value="${esc(p.name)}" spellcheck="false" /></div>
+      <div class="field gname"><label>Driver name</label><input type="text" class="i-name" id="i-name" maxlength="16" value="${esc(p.name)}" spellcheck="false" /></div>
       <div class="bteam" id="g-team"><span class="bt-sw"><button data-t="0" class="b ${p.gTeam !== 1 ? 'on' : ''}">Blue car</button><button data-t="1" class="o ${p.gTeam === 1 ? 'on' : ''}">Orange car</button></span><button class="bt-cp" id="g-copy">Copy to ${p.gTeam === 1 ? 'blue' : 'orange'}</button></div>
       <div class="tabs" id="g-tabs"><button data-tab="car" class="on">Car</button><button data-tab="paint">Paint</button><button data-tab="extras">Wheels &amp; extras</button><button data-tab="trail">Boost</button><button data-tab="boom">Goal explosion</button></div>
       <div class="pane" data-pane="car">
@@ -424,21 +434,15 @@ export class UI {
       <button class="mbtn" data-go="s-garage"><i class="ic">${ICON.garage}</i><span>Equip it first<em>Car · paint · boost · explosion</em></span></button>
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
-    <div class="foot">An original fan-made game. Physics tuned to the published numbers of the rocket-car genre.</div>
-  </div>
-  <div class="topbar">
-    <div class="chip live" id="tb-live" hidden><i class="dot"></i><span><small>Online now</small><b id="tb-live-n"></b></span></div>
-    <div class="chip look"><i class="tb-art" id="tb-art"></i><span><small>Next match</small><b id="tb-look"></b></span></div>
-    <div class="chip me"><i class="av" id="tb-av"></i><span><small>Driver</small><b id="tb-name"></b></span></div>
   </div>
   <div class="carcard" id="carcard">
-    <div class="cc-head"><small>Your car</small><b id="cc-body"></b></div>
+    <div class="cc-head"><b id="cc-body"></b></div>
     <div class="cc-rows">
       <div><i class="cc-sw" id="cc-paint"></i><span><small>Paint</small><b id="cc-finish"></b></span></div>
       <div><i class="cc-sw" id="cc-trail"></i><span><small>Boost</small><b id="cc-trail-n"></b></span></div>
       <div><i class="cc-sw" id="cc-boom"></i><span><small>Goal explosion</small><b id="cc-boom-n"></b></span></div>
     </div>
-    <button class="cc-go" data-go="s-garage">Open garage</button>
+    <button class="cc-go" data-go="s-garage">Customize</button>
   </div>
   <div class="showbar" id="showbar" hidden>
     <button class="sb-btn" id="sb-boost"><i class="sb-ic jet"></i><span>Hold to boost</span></button>
@@ -575,18 +579,38 @@ export class UI {
         f(b.getAttribute('data-v')!);
       });
     };
-    seg('#seg-size', (v) => (this.playSize = Number(v)));
-    seg('#seg-skill', (v) => (this.playSkill = Number(v)));
-    seg('#seg-min', (v) => (this.playMin = Number(v)));
+    const keep = () => {
+      try {
+        localStorage.setItem('boostball.match', JSON.stringify([this.playSize, this.playSkill, this.playMin, this.lastMode]));
+      } catch {
+        /* private mode */
+      }
+      this.topbar();
+    };
+    seg('#seg-size', (v) => ((this.playSize = Number(v)), keep()));
+    seg('#seg-skill', (v) => ((this.playSkill = Number(v)), keep()));
+    seg('#seg-min', (v) => ((this.playMin = Number(v)), keep()));
     const pickMode = (v: string) => {
       this.lastMode = v === 'heat' ? 'heat' : 'soccar';
       this.$('#s-play').classList.toggle('heat', this.lastMode === 'heat');
+      this.$('#seg-mode').querySelectorAll<HTMLElement>('[data-mode]').forEach((x) => x.classList.toggle('on', x.dataset.mode === this.lastMode));
     };
+    try {
+      const [n, k, m, mode] = JSON.parse(localStorage.getItem('boostball.match') ?? '[]') as unknown[];
+      if ([1, 2, 3].includes(n as number)) this.playSize = n as number;
+      if ([0.3, 0.55, 0.85].includes(k as number)) this.playSkill = k as number;
+      if ([3, 5, 10].includes(m as number)) this.playMin = m as number;
+      if (mode === 'heat') pickMode('heat');
+      for (const [id, v] of [['#seg-size', this.playSize], ['#seg-skill', this.playSkill], ['#seg-min', this.playMin]] as const)
+        this.$(id).querySelectorAll('button').forEach((x) => x.classList.toggle('on', Number(x.getAttribute('data-v')) === v));
+    } catch {
+      /* nothing kept: the usual match */
+    }
     this.$('#seg-mode').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]');
       if (!b) return;
-      this.$('#seg-mode').querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
       pickMode(b.dataset.mode!);
+      keep();
     });
     seg('#seg-map', (v) => {
       this.profile.map = asMap(v);
@@ -676,7 +700,7 @@ export class UI {
     });
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) sbBoost.addEventListener(ev, () => hold(false));
     this.$('#sb-boom').addEventListener('click', () => this.onPreview('boom'));
-    this.$('#b-go').addEventListener('click', () => this.onPlay(this.playSize, this.playSkill, this.playMin, this.lastMode));
+    for (const id of ['#b-go', '#b-quick']) this.$(id).addEventListener('click', () => this.onPlay(this.playSize, this.playSkill, this.playMin, this.lastMode));
     this.$('#b-free').addEventListener('click', () => this.onFreeplay());
     this.$('#b-games').addEventListener('click', () => (location.href = './play.html?pick'));
     this.$('#b-host').addEventListener('click', () => this.onHost());
@@ -931,11 +955,17 @@ export class UI {
     const m = MAPS[asMap(p.map)];
     const t = TIMES[asTime(p.time)];
     const wx = asPick(p.weather);
-    this.$('#tb-look').textContent = `${m.name}${m.always ? '' : ` · ${t.name}`}${wx === 'clear' || m.still ? '' : ' · ' + (wx === 'random' ? 'Random weather' : WEATHERS[weatherIn(m, wx)].name)}`;
-    (this.$('#tb-art') as HTMLElement).style.background = m.theme.css;
-    this.$('#tb-name').textContent = p.name || 'Rookie';
-    (this.$('#tb-av') as HTMLElement).textContent = (p.name || 'R').trim().charAt(0).toUpperCase();
-    (this.$('#tb-av') as HTMLElement).style.background = `linear-gradient(140deg, ${hex(p.accent)}, #1d5ae6)`;
+    const sky = `${m.always ? '' : t.name}${wx === 'clear' || m.still ? '' : `${m.always ? '' : ', '}${wx === 'random' ? 'random weather' : WEATHERS[weatherIn(m, wx)].name.toLowerCase()}`}`;
+    const bots = { 0.3: 'Rookie', 0.55: 'Pro', 0.85: 'All-Star' }[this.playSkill] ?? 'Pro';
+    const mut = mutText(asMut(p.mut));
+    const game = `${this.playSize}v${this.playSize}${this.lastMode === 'heat' ? ' Heatseeker' : ''}`;
+    this.$('#hm-title').textContent = `${game} at ${m.name}`;
+    this.$('#tb-look').textContent = [`${bots} bots`, `${this.playMin} minutes`, sky, mut].filter(Boolean).join(' · ');
+    this.$('#pf-sum').textContent = `${game} · ${m.name} · ${bots} bots · ${this.playMin} min`;
+    this.$('#mut-sum').textContent = mut || 'None';
+    this.$('#tb-name').textContent = /^player$/i.test(p.name || 'Player') ? 'Guest' : p.name;
+    (this.$('#tb-av') as HTMLElement).textContent = (/^player$/i.test(p.name || 'Player') ? 'G' : p.name).trim().charAt(0).toUpperCase();
+    (this.$('#tb-av') as HTMLElement).style.background = `${p.main >= 0 ? hex(p.main) : '#1458ff'}`;
     // the car card: what you've got equipped, each with its swatch
     this.$('#cc-body').textContent = BODIES[p.body]?.name ?? '';
     (this.$('#cc-paint') as HTMLElement).style.background = `linear-gradient(135deg, ${p.main >= 0 ? hex(p.main) : '#2f7bff'} 0 55%, ${hex(p.accent)} 55%)`;
@@ -1080,7 +1110,6 @@ export class UI {
     this.padPS = ps;
     const label = name ? (ps ? 'PlayStation controller connected' : 'Controller connected') : 'No controller connected';
     this.$('#b-pad').textContent = name ? `${label} · ${name.replace(/\s*\(.*$/, '').slice(0, 40)}` : `${label} · plug one in or pair it over Bluetooth, then press a button`;
-    this.$('#pad-status').textContent = name ? (ps ? 'PlayStation controller ready' : 'Controller ready') : KB_LABEL;
     if (!this.$('#o-binds').hidden) this.drawBinds();
   }
 
@@ -1104,6 +1133,10 @@ export class UI {
       }).join('');
   }
 
+  /** something lies over nearly all of the picture */
+  covered(): boolean {
+    return this.$('#m-menu').dataset.s === 's-play' || ['#o-pause', '#o-binds', '#o-setup'].some((id) => !this.$(id).hidden);
+  }
   /** a menu or overlay is up (the pad drives the focus ring, not the car) */
   menuOpen(): boolean {
     return ['#m-menu', '#m-lobby', '#o-pause', '#o-end', '#o-binds', '#o-setup'].some((id) => !this.$(id).hidden);
@@ -1201,6 +1234,10 @@ export class UI {
 
   screen(id: string): void {
     this.root.querySelectorAll('#m-menu .screen').forEach((s) => ((s as HTMLElement).hidden = s.id !== id));
+    this.$('#m-menu').dataset.s = id;
+    const tab = id === 's-garage' || id === 's-stats' ? id : 's-main';
+    this.$('#navtabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.go === tab));
+    if (id === 's-play') this.$<HTMLDetailsElement>('#p-more').open ||= !!mutText(asMut(this.profile.mut));
     // (the showroom's boost / explosion buttons: on the main screen's turntable and in the garage)
     this.$('#showbar').hidden = id !== 's-main' && id !== 's-garage';
     if (this.$('#showbar').hidden) this.onShowBoost(false);
@@ -1684,7 +1721,7 @@ export class UI {
     const card = this.$('#b-career');
     const placed = h && h.rate.games >= PLACEMENTS;
     this.$('#cr-badge').outerHTML = `<span id="cr-badge">${h ? emblem(h.rate.r, placed ? 'md' : 'md', !placed) : emblem(0, 'md', true)}</span>`;
-    this.$('#cr-rank').textContent = !h ? 'Unranked' : placed ? rank(h.rate.r).name : `Placement ${h.rate.games}/${PLACEMENTS}`;
+    this.$('#cr-rank').textContent = !h ? 'Unranked' : placed ? rank(h.rate.r).name : `Placement ${h.rate.games} of ${PLACEMENTS}`;
     this.$('#cr-num').textContent = h && placed ? String(Math.round(h.rate.r)) : '–';
     const list = h ? LISTS.find((l) => l.id === h.list)?.name ?? '' : '';
     this.$('#cr-line').textContent = h ? `${list} · ${c.wins}W ${c.losses}L · ${c.goals} goals` : 'Finish a match to get rated';
@@ -1747,7 +1784,7 @@ function emblem(r: number, size: 'sm' | 'md' | 'lg' = 'md', placing = false): st
   const id = 'e' + Math.random().toString(36).slice(2, 8);
   const chev = (k: number) => `<path d="M30 ${50 - k * 9} l20 -11 l20 11" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>`;
   const inner = placing
-    ? '<text x="50" y="62" text-anchor="middle" font-family="Unbounded, sans-serif" font-weight="800" font-size="30" fill="#fff">?</text>'
+    ? '<text x="50" y="62" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="800" font-size="30" fill="#fff">?</text>'
     : rk.div < 0
       ? '<path d="M50 28 l6 13 14 2 -10 10 3 14 -13 -7 -13 7 3 -14 -10 -10 14 -2z" fill="#fff"/>'
       : [0, 1, 2].slice(0, rk.div + 1).map((k) => chev(k - 1)).join('');
@@ -1852,7 +1889,7 @@ function statsHTML(c: Career): string {
   }).join('');
   const sec = (t: string, tiles: string) => `<div class="mhead sm">${t}</div><div class="st-tiles">${tiles}</div>`;
   return `<div class="mhead">Your stats</div>
-    <div class="st-head">${emblem(h.rate.r, 'lg', !placed)}<div><small>${LISTS.find((l) => l.id === h.list)?.name}</small><b>${placed ? Math.round(h.rate.r) : `Placement ${h.rate.games}/${PLACEMENTS}`}</b><span>${placed ? `${hr.name}${hr.next ? ` · ${hr.toNext} to ${hr.next}` : ''} · ±${Math.round(h.rate.rd)}` : `${PLACEMENTS - h.rate.games} more to get your rank`}</span><i class="bar"><b style="width:${Math.round((placed ? hr.into : h.rate.games / PLACEMENTS) * 100)}%;background:${placed ? hr.color : '#8a93a8'}"></b></i></div></div>
+    <div class="st-head">${emblem(h.rate.r, 'lg', !placed)}<div><small>${LISTS.find((l) => l.id === h.list)?.name}</small><b>${placed ? Math.round(h.rate.r) : `Placement ${h.rate.games} of ${PLACEMENTS}`}</b><span>${placed ? `${hr.name}${hr.next ? ` · ${hr.toNext} to ${hr.next}` : ''} · ±${Math.round(h.rate.rd)}` : `${PLACEMENTS - h.rate.games} more to get your rank`}</span><i class="bar"><b style="width:${Math.round((placed ? hr.into : h.rate.games / PLACEMENTS) * 100)}%;background:${placed ? hr.color : '#8a93a8'}"></b></i></div></div>
     <div class="st-lists">${lists}</div>
     ${trend(c, h.list)}
     <div class="mhead sm">Skill areas</div>

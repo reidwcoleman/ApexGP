@@ -30,7 +30,7 @@ interface Spec {
 const SPECS: Spec[] = [
   { wf: [51.25, -2.5, 14.5, 39, 12.5], wr: [-33.8, 0.5, 17.5, 40, 15.5], rim: 0, arch: 0, waist: 21, head: [70.5, 11.5, 6.2], tail: [-55, 21.5, 20.5] },
   { wf: [50.3, -3.1, 14, 40.5, 12.5], wr: [-34.75, -1.6, 15.5, 41.5, 15], rim: 2, arch: 2.6, waist: 17, head: [74, 30, 2.8], tail: [-57, 25, 15] },
-  { wf: [50, -4.17, 14.5, 41.5, 12], wr: [-35.4, 0.33, 19, 42.5, 18], rim: 1, arch: 0, waist: 15.5, head: [75, 37, -1], tail: [-61, 32, 12] },
+  { wf: [50, -4.17, 14.5, 41.5, 12], wr: [-35.4, 0.33, 19, 42.5, 18], rim: 1, arch: 2.2, waist: 15.5, head: [66, 33.5, 10], tail: [-61, 30, 14] },
   { wf: [51.5, -2.86, 15.5, 38.5, 12.5], wr: [-35.75, -1.36, 17, 39.5, 15], rim: 0, arch: 2.2, waist: 13.5, head: [64, 19.6, 6], tail: [-57, 26.5, 12] },
   { wf: [51.25, -2.53, 14.5, 38.5, 12.5], wr: [-34, -0.03, 17, 39.5, 15], rim: 1, arch: 2.4, waist: 21, head: [76, 24, 6], tail: [-53.5, 24.6, 14] },
   { wf: [51.25, -1.81, 17, 37.5, 14], wr: [-33.75, -1.81, 17, 37.5, 15], rim: 2, arch: 2.4, waist: 25, head: [71.5, 26.7, 10.4], tail: [-50, 33.7, 18.5] },
@@ -38,7 +38,7 @@ const SPECS: Spec[] = [
 // RocketSim's ride height for each hitbox class (where the origin settles on flat ground)
 const REST = [17.03, 17.07, 18.67, 18.36, 17.03, 18.81];
 
-const GROUPS = ['paint', 'glass', 'carbon', 'accent', 'metal', 'grille', 'head', 'tail'] as const;
+const GROUPS = ['paint', 'glass', 'carbon', 'accent', 'metal', 'grille', 'head', 'tail', 'black', 'lens'] as const;
 export type CarGeos = Record<(typeof GROUPS)[number] | 'tyre' | 'rim' | 'rimBack' | 'caliper', THREE.BufferGeometry>;
 export interface Rig {
   /** wheels in the car frame: x, y, drawn radius, resting centre z, tyre width */
@@ -117,6 +117,19 @@ export async function loadCarBodies(base: string): Promise<void> {
   }
 }
 
+/** a brake caliper: a block curved over the disc's rear quarter */
+function caliper(): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(1, 1, 1, 14, 2, 3), p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    // (round the wheel's axis y: an arc of the disc's edge, its ends and its face eased off)
+    const u = p.getX(i) * 2, y = p.getY(i), v = p.getZ(i);
+    const a = u * 0.5 + 2.6, r = 0.46 + v * (0.2 - 0.05 * u * u);
+    p.setXYZ(i, Math.cos(a) * r, 0.02 + y * (0.24 - 0.06 * u * u), Math.sin(a) * r);
+  }
+  g.computeVertexNormals();
+  return prep(g);
+}
+
 /** a part nobody made: one triangle of no size */
 const none = () => prep(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)));
 
@@ -137,11 +150,13 @@ export function carModel(body: number): { g: CarGeos; rig: Rig } {
     grille: part('grille'),
     head: part('head'),
     tail: part('tail'),
+    black: part('black'),
+    lens: part('lens'),
     tyre: at('wheel_carbon') ?? prep(new THREE.CylinderGeometry(1, 1, 1, 24)),
     rim: at(`rim${sp.rim}_metal`) ?? prep(new THREE.CylinderGeometry(0.6, 0.6, 1.02, 16)),
     rimBack: at(`rim${sp.rim}_carbon`) ?? none(),
     // (a caliper over the disc's rear quarter: it doesn't spin)
-    caliper: prep(new RoundedBoxGeometry(0.34, 0.16, 0.2, 2, 0.05)).translate(0, 0.14, 0.38).rotateY(0.7),
+    caliper: caliper(),
   } as CarGeos;
   if (g.grille.attributes.position.count > 3) {
     // the mesh texture, projected flat onto the front

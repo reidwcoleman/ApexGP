@@ -11,7 +11,7 @@ from mathutils.bvhtree import BVHTree
 LOW = bool(os.environ.get('BB_LOW'))
 SC = None
 MATS = {}
-GROUPS = ('paint', 'glass', 'carbon', 'accent', 'metal', 'grille', 'head', 'tail')
+GROUPS = ('paint', 'glass', 'carbon', 'accent', 'metal', 'grille', 'head', 'tail', 'black', 'lens')
 
 
 def start():
@@ -115,37 +115,158 @@ def pair(f, *a, **k):
     return [f(*a, s=1, **k), f(*a, s=-1, **k)]
 
 
-def hull(name, secs, mat='paint', kinks=(), step=7.0, bev=0.8, windows=(), angle=20, frame=0.9, seal=0.45, lean=(0, 0)):
-    """a body: half sections (x, [(y, z) from the floor's middle up and over to the top's middle]),
-    mirrored. windows: (from section, to section, first strip, last strip): glass there, inset
-    behind a seal. lean: how far the front and back faces slope (x per cm of height)"""
-    m = len(secs[0][1])
-    x_f, x_r = secs[0][0], secs[-1][0]
+# ------------------------------------------------------------------ sculpted surfaces
+def rounded(ring, rad, bulge, k, p):
+    """a closed outline of corners turned into a smooth one: each corner rolled over by its own radius, each
+    side between two crowned outward by `bulge` of its length. Every corner gives k + 1 points, every side p"""
+    n = len(ring)
+    P = [Vector(q) for q in ring]
+    c = sum(P, Vector()) / n
+    cut = []
+    for i in range(n):
+        a, b, d = P[i - 1], P[i], P[(i + 1) % n]
+        la, lb = (a - b).length, (d - b).length
+        cut.append((min(rad[i], la * 0.46), min(rad[i], lb * 0.46)))
+    out = []
+    for i in range(n):
+        a, b, d = P[i - 1], P[i], P[(i + 1) % n]
+        la, lb = max(1e-4, (a - b).length), max(1e-4, (d - b).length)
+        s, e = b + (a - b) * (cut[i][0] / la), b + (d - b) * (cut[i][1] / lb)
+        for q in range(k + 1):
+            t = q / k
+            out.append(s * (1 - t) ** 2 + b * 2 * t * (1 - t) + e * t * t)
+        f = d + (b - d) * (cut[(i + 1) % n][0] / lb)
+        u = f - e
+        # (outward, in the section's own plane)
+        o = Vector((0, u.z, -u.y))
+        if o.length > 1e-5:
+            o.normalize()
+            if o.dot((e + f) / 2 - c) < 0:
+                o = -o
+        h = bulge[i] * u.length
+        for q in range(p):
+            t = (q + 1) / (p + 1)
+            out.append(e + u * t + o * h * 4 * t * (1 - t))
+    return out
+
+
+def eased(rs, fixed, times=6):
+    """rows of points eased along the car (the light runs over them in one line), the fixed rows kept"""
+    n = len(rs)
+    for _ in range(times):
+        was = [[p.copy() for p in r] for r in rs]
+        for i in range(1, n - 1):
+            if i in fixed:
+                continue
+            for j in range(len(rs[0])):
+                rs[i][j] = was[i][j] * 0.5 + (was[i - 1][j] + was[i + 1][j]) * 0.25
+    return rs
+
+
+def domed(r, x, d, deep, steps):
+    """the rounded edge of an end face: rings drawn in from r by `deep`, going forward (d = 1) or back"""
+    c = sum(r, Vector()) / len(r)
+    out = []
+    for q in range(1, steps + 1):
+        a = q / steps * math.pi / 2
+        g = []
+        for p in r:
+            v = Vector((0, p.y - c.y, p.z - c.z))
+            m = v.length
+            k = max(0.0, 1 - deep * (1 - math.cos(a)) / max(m, 1e-3))
+            g.append(Vector((p.x + d * deep * math.sin(a), c.y + v.y * k, c.z + v.z * k)))
+        out.append(g)
+    return out
+
+
+# each kind of section's corners: how far each rolls over, and how much the side after it is crowned
+ROUND = {
+    7: ((2, 2.5, 5, 4.5, 6, 9, 14), (0, .02, .035, .05, .03, .03, .0)),
+    9: ((2, 2.5, 6, 4, 3.2, 3.6, 5, 9, 14), (0, .02, .04, .05, .02, .05, .03, .02, .0)),
+    6: ((.5, .5, 1.0, 5.5, 10, 16), (0, 0, .045, .05, .03, .0)),
+}
+
+
+def hull(name, secs, mat='paint', kinks=(), step=7.0, bev=0.8, windows=(), angle=20, frame=1.25, seal=0.5, lean=(0, 0), rad=None, dome=(2.6, 2.2), ease=5, soft=1.0):
+    """a body: half sections (x, [(y, z) from the floor's middle up and over to the top's middle]), mirrored,
+    its corners rolled over, its sides crowned, eased along its length, its ends rounded off. windows: (from
+    section, to section, first strip, last strip): glass there, inset behind a seal, a dark lining inside.
+    lean: how far the front and back faces slope (x per cm of height)"""
+    k, p = (2, 1) if LOW else (4, 3)
+    half = len(secs[0][1])
+    R0, B0 = ROUND[half]
+    R0 = [r * soft for r in (rad or R0)]
+    # (once round: the left side's corners, then the right's the other way)
+    R1 = list(R0) + list(reversed(R0[1:-1]))
+    B1 = list(B0[:-1]) + list(reversed(B0[:-1]))
     rings = []
-    for i, (x, half) in enumerate(secs):
+    for i, (x, h) in enumerate(secs):
         ln = lean[0] if i == 0 else lean[1] if i == len(secs) - 1 else 0
-        pts = [Vector((x + ln * z, y, z)) for (y, z) in half]
-        rings.append(pts + [Vector((p.x, -p.y, p.z)) for p in reversed(pts[1:-1])])
-    rs, rows = through(rings, kinks, step)
+        pts = [Vector((x + ln * z, y, z)) for (y, z) in h]
+        rings.append(rounded(pts + [Vector((q.x, -q.y, q.z)) for q in reversed(pts[1:-1])], R1, B1, k, p))
+    rs, rows = through(rings, kinks, step * (0.62 if LOW else 0.46))
+    eased(rs, {0, len(rs) - 1} | {rows[q] for q in kinks}, ease if not LOW else 1)
+    # (the rounded ends stay inside the length drawn)
+    for r, d in ((rs[0], -dome[0]), (rs[-1], dome[1])):
+        for q in r:
+            q.x += d
+    lead = []
+    if dome[0]:
+        lead = list(reversed(domed(rs[0], rs[0][0].x, 1, dome[0], 2 if LOW else 4)))
+    tail = domed(rs[-1], rs[-1][0].x, -1, dome[1], 2 if LOW else 4) if dome[1] else []
+    off = len(lead)
+    rs = lead + rs + tail
+    rows = [q + off for q in rows]
     bm = bmesh.new()
-    vs = [[bm.verts.new(p) for p in r] for r in rs]
+    vs = [[bm.verts.new(q) for q in r] for r in rs]
     n = len(vs[0])
+    per = k + 1 + p
+    m = len(R1)
     glass = set()
     for (i0, i1, j0, j1) in windows:
         for r in range(rows[i0], rows[i1]):
             for j in range(j0, j1 + 1):
-                glass.add((r, j))
-                glass.add((r, n - 1 - j))
+                for c in (j, m - 1 - j):
+                    for q in range(c * per + k // 2, (c + 1) * per + k // 2):
+                        glass.add((r, q % n))
     for r, (a, b) in enumerate(zip(vs, vs[1:])):
         for j in range(n):
-            k = (j + 1) % n
-            f = bm.faces.new((a[j], b[j], b[k], a[k]))
+            q = (j + 1) % n
+            f = bm.faces.new((a[j], b[j], b[q], a[q]))
             f.material_index = 1 if (r, j) in glass else 0
     bm.faces.new(list(reversed(vs[0])))
     bm.faces.new(vs[-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    crisp(bm, bev, None, angle, 0)
-    # the windows: each pane a patch of its own, a frame of paint, a dark seal stepping in, the glass
+    if windows:
+        _panes(bm, angle, frame, seal)
+        # the cabin's lining: the shell again, just inside, facing in
+        bi = bmesh.new()
+        idx = {}
+        bm.normal_update()
+        for f in bm.faces:
+            if LOW or f.material_index != 0 or f.calc_center_median().z < min(q[1] for q in secs[0][1]) + 2:
+                continue
+            vv = []
+            for v in reversed(f.verts):
+                if v not in idx:
+                    idx[v] = bi.verts.new(v.co - v.normal * 0.9)
+                vv.append(idx[v])
+            if len(vv) < 30:
+                bi.faces.new(vv)
+        if bi.faces:
+            new(name + '_in', bi, 'black')
+        else:
+            bi.free()
+    o = new(name, bm, mat)
+    if windows:
+        o.data.materials.append(MATS['glass'])
+        o.data.materials.append(MATS['black'])
+        split(o)
+    return o
+
+
+def _panes(bm, angle, frame, seal):
+    """each patch of glass a pane of its own: a frame of paint, a dark seal stepping in, the glass"""
     bm.faces.ensure_lookup_table()
     left = {f for f in bm.faces if f.material_index == 1}
     panes = []
@@ -162,18 +283,12 @@ def hull(name, secs, mat='paint', kinks=(), step=7.0, bev=0.8, windows=(), angle
                         pane.append(g)
         panes.append(pane)
     for pane in panes:
-        r = bmesh.ops.inset_region(bm, faces=pane, thickness=frame, depth=0, use_even_offset=True)
+        r = bmesh.ops.inset_region(bm, faces=pane, thickness=frame, depth=0, use_even_offset=not LOW)
         for f in r['faces']:
             f.material_index = 0
-        r = bmesh.ops.inset_region(bm, faces=pane, thickness=seal, depth=-0.55, use_even_offset=True)
+        r = bmesh.ops.inset_region(bm, faces=pane, thickness=seal, depth=-0.3, use_even_offset=not LOW)
         for f in r['faces']:
             f.material_index = 2
-    o = new(name, bm, mat)
-    if panes:
-        o.data.materials.append(MATS['glass'])
-        o.data.materials.append(MATS['carbon'])
-        split(o)
-    return o
 
 
 def split(o):
@@ -323,21 +438,42 @@ def arms(name, x, y0, y1, z, s=1, wide=8):
     tube(name + '_axle', [(x, y0 - 3, z), (x, y1 + 1, z)], 1.3, 'metal', s, 8)
 
 
-def fender(name, st, mat='paint', s=1, thick=1.7, step=5.0, bev=0.5, kinks=()):
-    """a sheet fender swept over a wheel: sections (x, inner (y, z), crest (y, z), outer (y, z)[, thickness])"""
+def fender(name, st, mat='paint', s=1, thick=1.7, step=5.0, bev=0.5, kinks=(), roll=4.5):
+    """a sheet fender swept over a wheel: sections (x, inner (y, z), crest (y, z), outer (y, z)[, thickness]),
+    its crest rolled over in one curve, its edges hemmed, its tips rounded"""
+    k, p = (2, 1) if LOW else (4, 2)
     rings = []
     for q in st:
         x, (yi, zi), (ym, zm), (yo, zo) = q[:4]
         t = q[4] if len(q) > 4 else thick
-        rings.append([(x, yi, zi), (x, ym, zm), (x, yo, zo), (x, yo - 0.7, zo - t * 0.9), (x, ym - 0.4, zm - t), (x, yi, zi - t)])
-    return skin(name, rings, mat, kinks, step, bev, 26, s)
+        r = [(x, yi, zi), (x, ym, zm), (x, yo, zo), (x, yo - 0.9, zo - t * 0.9), (x, ym - 0.5, zm - t), (x, yi, zi - t)]
+        rings.append(rounded(r, (0.5, roll, 0.9, 0.9, roll, 0.5), (.04, .05, 0, -.05, -.04, 0), k, p))
+    rs, rows = through(rings, kinks, step * (0.6 if LOW else 0.5))
+    eased(rs, {0, len(rs) - 1}, 2 if LOW else 6)
+    rs = list(reversed(domed(rs[0], 0, 1 if rs[0][0].x > rs[-1][0].x else -1, 0.7, 2))) + rs + domed(rs[-1], 0, -1 if rs[0][0].x > rs[-1][0].x else 1, 0.7, 2)
+    return loft(name, rs, mat, s)
+
+
+def loft(name, rs, mat, s=1, caps=True):
+    """rings as they are, skinned"""
+    bm = bmesh.new()
+    vs = [[bm.verts.new((p.x, p.y * s, p.z)) for p in r] for r in rs]
+    n = len(vs[0])
+    for a, b in zip(vs, vs[1:]):
+        for j in range(n):
+            bm.faces.new((a[j], b[j], b[(j + 1) % n], a[(j + 1) % n]))
+    if caps:
+        bm.faces.new(list(reversed(vs[0])))
+        bm.faces.new(vs[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return new(name, bm, mat)
 
 
 def flare(name, wx, wz, R, yin, yout, s=1, a0=-8, a1=188, rise=7.0, mat='paint', lip=2.0, tip0=0.0, tip1=0.0, seg=None, square=0.0):
     """a wide-body arch bolted over a cut one: its skin from the body's side out to a lip round the wheel
     square: how far the arch's corners push out from a circle"""
     rings = []
-    n = seg or 9
+    n = seg or (9 if LOW else 22)
     for i in range(n + 1):
         t = i / n
         a = math.radians(a0 + (a1 - a0) * t)
@@ -353,7 +489,7 @@ def flare(name, wx, wz, R, yin, yout, s=1, a0=-8, a1=188, rise=7.0, mat='paint',
     return skin(name, rings, mat, (), 5.0, 0.55, 26, s)
 
 
-def lip(o, wx, wz, R, s=1, a0=-20, a1=200, mat='accent', square=0.0, w=1.5, h=0.55, n=None):
+def lip(o, wx, wz, R, s=1, a0=-20, a1=200, mat='paint', square=0.0, w=1.9, h=0.7, n=None):
     """a slim rolled lip round a wheel's opening, lying on the body's own skin: it hides the cut's edge and
     draws the arch in one clean line"""
     n = n or (18 if LOW else 40)
@@ -490,11 +626,17 @@ def inlay(o, name, poly, d, mat, thick=0.5, sink=0.0, both=True, bev=0.2, div=3,
 
 
 def _inlay(o, name, poly, d, mat, thick, s, bev, div):
+    if LOW:
+        if mat == 'lens':
+            return None
+        bev = 0
     D = Vector((d[0], d[1] * s, d[2])).normalized()
     P = [Vector((x, y * s, z)) for (x, y, z) in poly]
     bm = bmesh.new()
     f = bm.faces.new([bm.verts.new(p) for p in P])
-    if len(P) == 4 and not LOW:
+    if LOW:
+        div = min(div, max(1, round(max((P[1] - P[0]).length, (P[2] - P[1]).length) / 9)))
+    if len(P) == 4 and div:
         bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=div, use_grid_fill=True)
     bad = False
     ns = {}
@@ -505,6 +647,14 @@ def _inlay(o, name, poly, d, mat, thick, s, bev, div):
         else:
             bad = True
             ns[v] = -D
+    if bad:
+        # (what runs off the edge of the body is left out)
+        gone = [v for v in bm.verts if ns[v] == -D]
+        bmesh.ops.delete(bm, geom=gone, context='VERTS')
+        ns = {v: n for v, n in ns.items() if v.is_valid}
+        if not bm.faces:
+            bm.free()
+            return None
     top = {v: bm.verts.new(v.co - D * thick) for v in list(bm.verts)}
     faces = list(bm.faces)
     rim = [e for e in bm.edges if len(e.link_faces) == 1]
@@ -522,14 +672,21 @@ def _inlay(o, name, poly, d, mat, thick, s, bev, div):
 
 
 def lamp(name, x, y, z, r, s=1, d=(1, 0, 0), deep=3.0, mat='head', house='metal'):
-    """a round lamp in its own bucket"""
-    lathe(name + '_b', [(-deep, r * 0.55), (-deep * 0.4, r * 1.05), (0, r * 1.18), (0.5, r * 1.18), (0.5, r * 0.95), (-0.2, r * 0.9)], (x, y, z), house, d, 18, s, False)
-    lathe(name, [(-0.4, r * 0.92), (0.25, r * 0.7), (0.5, 0.05)], (x, y, z), mat, d, 16, s, False)
+    """a round lamp: its bucket, a bright bowl, a projector lens in the middle, a ring of light round it, a
+    domed clear cover"""
+    lathe(name + '_b', [(-deep, r * 0.5), (-deep * 0.4, r * 1.04), (-0.1, r * 1.16), (0.35, r * 1.2), (0.6, r * 1.12), (0.5, r * 1.0), (-0.3, r * 0.97)], (x, y, z), house, d, 32, s, False)
+    lathe(name + '_r', [(-0.3, r * 0.97), (-0.9, r * 0.8), (-1.7, r * 0.5), (-2.0, r * 0.3)], (x, y, z), 'metal', d, 24, s, False)
+    lathe(name, [(-0.55, r * 0.95), (-0.15, r * 0.9), (-0.15, r * 0.74), (-0.6, r * 0.7)], (x, y, z), mat, d, 28, s, False)
+    lathe(name + '_p', [(-1.6, r * 0.5), (-0.5, r * 0.5), (-0.5, r * 0.42)], (x, y, z), 'black', d, 20, s, False)
+    lathe(name + '_q', [(-0.6, r * 0.42), (-0.1, r * 0.34), (0.15, r * 0.18), (0.2, 0.02)], (x, y, z), mat, d, 18, s, False)
+    if not LOW:
+        lathe(name + '_c', [(0.3, r * 1.0), (0.75, r * 0.78), (1.0, r * 0.42), (1.08, 0.02)], (x, y, z), 'lens', d, 24, s, False)
 
 
 def thruster(name, x, y, z, r, s=1, L=11):
     """a rocket bell: a throat, a flared nozzle with a rolled lip, a collar with bolts"""
     lathe(name, [(6, r * 0.5), (0, r * 0.62), (-L * 0.35, r * 0.8), (-L * 0.8, r * 1.04), (-L, r * 1.12), (-L - 0.7, r * 1.06), (-L * 0.8, r * 0.92), (-L * 0.3, r * 0.68), (1.5, r * 0.45)], (x, y, z), 'metal', (1, 0, 0), 22, s, False)
+    lathe(name + '_k', [(1.2, 0.01), (1.2, r * 0.6)], (x, y, z), 'black', (1, 0, 0), 20, s, False)
     lathe(name + '_c', [(3.5, r * 0.6), (3.5, r * 1.02), (0.6, r * 1.02), (0.6, r * 0.6)], (x, y, z), 'carbon', (1, 0, 0), 20, s, False)
     lathe(name + '_r', [(-L * 0.42, r * 0.8), (-L * 0.42, r * 0.99), (-L * 0.55, r * 1.02), (-L * 0.55, r * 0.8)], (x, y, z), 'accent', (1, 0, 0), 20, s, False)
 
@@ -573,6 +730,65 @@ def wing(name, x0, x1, z, span, mat='accent', camber=1.6, up=2.5, sweep=4.0, thi
     return o
 
 
+def cabin(x0, x1, zf, w, zr, s=1.0, seats=(0,), wheel=True):
+    """what's behind the glass: a floor, a dash with a binnacle and a wheel, bucket seats with harness slots, a
+    hoop behind them (x0 the screen's foot, x1 behind the seats, zf the floor, w its half width, zr the roof)"""
+    box('tub', x1 - 3, x0 + 2, -w, w, zf - 1.2, zf + 0.4, 'black', 0)
+    H = zr - zf
+    solid('dash', [(x0 + 1, w, zf), (x0 + 1, -w, zf), (x0 - 5, w, zf), (x0 - 5, -w, zf), (x0 + 1, w, zf + H * 0.05), (x0 + 1, -w, zf + H * 0.05), (x0 - 4, w, zf + H * 0.13), (x0 - 4, -w, zf + H * 0.13)], 'black', 0.8)
+    for y in (w * 0.46, -w * 0.46):
+        xs = x1 + 6
+        # the seat: a back with bolsters, a headrest, a base
+        skin('seat', [[(xs - 1.5 - q * 0.9, y - a, zf + q * H * 0.17), (xs + 2.4 - q * 0.9, y - a * 1.05, zf + q * H * 0.17), (xs + 1.0 - q * 0.9, y, zf + q * H * 0.17), (xs + 2.4 - q * 0.9, y + a * 1.05, zf + q * H * 0.17), (xs - 1.5 - q * 0.9, y + a, zf + q * H * 0.17)] for (q, a) in ((0, w * 0.26), (1.6, w * 0.32), (2.9, w * 0.32), (3.7, w * 0.2), (4.5, w * 0.17))], 'carbon', (), 4, 0.4)
+        box('pad', xs - 1, xs + 8, y - w * 0.27, y + w * 0.27, zf, zf + H * 0.2, 'carbon', 0.8)
+    if not LOW:
+        y = w * 0.46
+        c, ax = Vector((x0 - 7.5, y, zf + H * 0.36)), Vector((-1, 0, 0.35)).normalized()
+        u = Vector((0, 1, 0))
+        v = ax.cross(u)
+        tube('sw', [tuple(c + (u * math.cos(t / 20 * math.tau) + v * math.sin(t / 20 * math.tau)) * w * 0.2) for t in range(21)], 0.5, 'carbon', 1, 6, 0)
+        tube('swc', [tuple(c), tuple(c - ax * 5)], 0.6, 'black', 1, 6)
+        solid('bin', [(x0 - 5, y - 3, zf + H * 0.1), (x0 - 5, y + 3, zf + H * 0.1), (x0 - 2, y - 3, zf + H * 0.1), (x0 - 2, y + 3, zf + H * 0.1), (x0 - 4.6, y - 2.4, zf + H * 0.24), (x0 - 4.6, y + 2.4, zf + H * 0.24)], 'black', 0.3)
+        tube('hoop', [(x1 + 1, w * 0.94, zf), (x1 + 1, w * 0.86, zf + H * 0.5), (x1 + 1, w * 0.62, zr - 2.4), (x1 + 1, -w * 0.62, zr - 2.4), (x1 + 1, -w * 0.86, zf + H * 0.5), (x1 + 1, -w * 0.94, zf)], 0.8, 'metal', 1, 8)
+        tube('brace', [(x1 + 1, w * 0.8, zf + H * 0.3), (x1 + 1, -w * 0.6, zr - 2.6)], 0.6, 'metal', 1, 7)
+
+
+def handle(o, x, y, z, L=5.0, s=1):
+    """a door handle: a dark cup in the skin, a bar across it"""
+    q = [(x - L / 2, y * s, z - 1.1), (x + L / 2, y * s, z - 1.0), (x + L / 2, y * s, z + 0.9), (x - L / 2, y * s, z + 1.0)]
+    _inlay(o, 'cup', [(a, abs(b), c) for a, b, c in q], (0, -1, 0), 'black', 0.12, s, 0, 1)
+    _inlay(o, 'bar', [(x - L / 2 + 0.3, y, z + 0.0), (x + L / 2 - 0.3, y, z + 0.1), (x + L / 2 - 0.3, y, z + 0.9), (x - L / 2 + 0.3, y, z + 0.9)], (0, -1, 0), 'paint', 0.65, s, 0.15, 1)
+
+
+def lit(o, name, poly, d, mat='head', rows=1, s=1, thick=0.5, gap=0.35, pad=1.2, cover=True):
+    """a modern lamp let into the skin: a gloss black panel to the outline (four points: lower near, lower far,
+    upper far, upper near), strips of light across it, a clear cover over the lot"""
+    P = [Vector(p) for p in poly]
+    _inlay(o, name + '_h', poly, d, 'black', thick * 0.5, s, 0.1, 3)
+    at = lambda u, v: tuple((P[0].lerp(P[1], u)).lerp(P[3].lerp(P[2], u), v))
+    L = max((P[1] - P[0]).length, 1)
+    e = min(0.3, pad / L)
+    for i in range(rows):
+        v0, v1 = (i + gap) / rows, (i + 1 - gap) / rows
+        _inlay(o, name, [at(e, v0), at(1 - e, v0), at(1 - e, v1), at(e, v1)], d, mat, thick, s, 0.06, 4)
+    if cover and not LOW:
+        _inlay(o, name + '_c', poly, d, 'lens', thick + 0.25, s, 0.15, 3)
+
+
+def wiper(o, x, y0, y1, d=(-0.6, 0, -1)):
+    """a wiper lying across the foot of the screen"""
+    h = onto(o, [(x - 6 * (i / 8) * 0.5, y0 + (y1 - y0) * i / 8, 60) for i in range(9)], d, 0.5)
+    if len(h) > 2:
+        tube('wip', [tuple(p) for p, _ in h], 0.28, 'black', 1, 5, 0)
+
+
+def grip(o, name, pts, r, mat, d, lift=0.0, s=1, seg=8):
+    """a rod laid along the skin through points dropped on it along d"""
+    h = onto(o, [(x, y * s, z) for x, y, z in pts], (d[0], d[1] * s, d[2]), lift)
+    if len(h) > 1:
+        tube(name, [tuple(p) for p, _ in h], r, mat, 1, seg, 2)
+
+
 def empty(name, p):
     e = bpy.data.objects.new(name, None)
     e.location = p
@@ -608,54 +824,79 @@ def lathe_y(name, prof, mat, seg, blocks=None):
 
 
 def tyre(name):
-    G = 0.035
-    pr = [(0.64, -0.4), (0.7, -0.5), (0.86, -0.52), (0.955, -0.44), (0.985, -0.3), (0.99, -0.14), (0.99 - G, -0.12), (0.99 - G, -0.06), (1.0, -0.04), (1.0, 0.04), (0.99 - G, 0.06), (0.99 - G, 0.12), (0.99, 0.14), (0.985, 0.3), (0.955, 0.44), (0.86, 0.52), (0.7, 0.5), (0.64, 0.4)]
-    bl = [0, 0, 0.0, 0.045, 0.04, 0.0, 0, 0, 0, 0, 0, 0, 0.0, 0.04, 0.045, 0.0, 0, 0]
+    """a low tyre: a rounded shoulder, a bulging sidewall with a rim protector, tread cut into the crown"""
+    G = 0.028
+    pr = [(0.67, -0.38), (0.7, -0.455), (0.735, -0.475), (0.8, -0.5), (0.875, -0.505), (0.935, -0.47), (0.972, -0.4), (0.99, -0.3), (0.997, -0.155), (0.998 - G, -0.15), (0.998 - G, -0.1), (1.0, -0.095), (1.0, 0.095), (0.998 - G, 0.1), (0.998 - G, 0.15), (0.997, 0.155), (0.99, 0.3), (0.972, 0.4), (0.935, 0.47), (0.875, 0.505), (0.8, 0.5), (0.735, 0.475), (0.7, 0.455), (0.67, 0.38)]
+    bl = [0] * 6 + [0.018, 0.024, 0.0] + [0] * 6 + [0.0, 0.024, 0.018] + [0] * 6
     if LOW:
-        pr = [(0.64, -0.4), (0.72, -0.5), (0.88, -0.51), (0.985, -0.34), (1.0, 0), (0.985, 0.34), (0.88, 0.51), (0.72, 0.5), (0.64, 0.4)]
+        pr = [(0.67, -0.4), (0.74, -0.48), (0.88, -0.5), (0.97, -0.38), (1.0, -0.1), (1.0, 0.1), (0.97, 0.38), (0.88, 0.5), (0.74, 0.48), (0.67, 0.4)]
         bl = None
-    return lathe_y(name, pr, 'carbon', 36 if LOW else 96, bl)
+    return lathe_y(name, pr, 'carbon', 32 if LOW else 144, bl)
 
 
-def spoke(name, pts, mat, a, bev=0.012):
-    """a spoke's solid (x along the radius, y out, z across) turned to angle a"""
+def spoke(name, st, mat, a):
+    """a spoke: stations (radius, face y, half width, depth, sideways) from the hub out to the rim, its face
+    chamfered and hollowed a little down the middle; turned to angle a"""
+    c, n = math.cos(a), math.sin(a)
+    rs = []
+    for (r, y, w, d, z) in st:
+        ring = [(y - d, -w), (y - 0.035, -w * 1.02), (y, -w * 0.72), (y - 0.012, 0), (y, w * 0.72), (y - 0.035, w * 1.02), (y - d, w)]
+        if LOW:
+            ring = [ring[0], ring[2], ring[4], ring[6]]
+        rs.append([Vector((r * c - (q + z) * n, yy, r * n + (q + z) * c)) for (yy, q) in ring])
+    return loft(name, rs, mat)
+
+
+def nut(name, r, a, y0, y1, R=0.02, mat='metal', seg=6):
     bm = bmesh.new()
-    vs = [bm.verts.new((x * math.cos(a) - z * math.sin(a), y, x * math.sin(a) + z * math.cos(a))) for (x, y, z) in pts]
-    r = bmesh.ops.convex_hull(bm, input=vs)
-    bmesh.ops.delete(bm, geom=[g for g in r['geom_interior'] if isinstance(g, bmesh.types.BMVert)], context='VERTS')
-    bmesh.ops.dissolve_limit(bm, angle_limit=0.02, verts=bm.verts, edges=bm.edges)
+    lo, hi = [], []
+    for k in range(seg):
+        q = k / seg * math.tau
+        x, z = r * math.cos(a) + R * math.cos(q), r * math.sin(a) + R * math.sin(q)
+        lo.append(bm.verts.new((x, y0, z)))
+        hi.append(bm.verts.new((x, y1, z)))
+    bm.faces.new(hi)
+    for k in range(seg):
+        bm.faces.new((lo[k], lo[(k + 1) % seg], hi[(k + 1) % seg], hi[k]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    if not LOW:
-        crisp(bm, bev, 1, 30)
     return new(name, bm, mat)
 
 
 def rim(name, kind):
-    seg = 30 if LOW else 56
-    lathe_y(name + '_barrel', [(0.66, 0.46), (0.665, 0.5), (0.63, 0.51), (0.6, 0.44), (0.57, 0.3), (0.55, 0.0), (0.55, -0.36), (0.6, -0.42)], 'metal', seg)
-    lathe_y(name + '_back', [(0.55, 0.02), (0.2, 0.05), (0.001, 0.05)], 'carbon', seg)
-    lathe_y(name + '_hub', [(0.16, 0.12), (0.15, 0.36), (0.11, 0.41), (0.001, 0.42)], 'metal', 16 if LOW else 24)
+    seg = 20 if LOW else 72
+    # the barrel: a stepped lip, the well behind it
+    lathe_y(name + '_barrel', [(0.68, 0.43), (0.7, 0.475), (0.685, 0.5), (0.655, 0.495), (0.64, 0.45), (0.625, 0.44), (0.61, 0.38), (0.595, 0.1), (0.59, -0.36), (0.64, -0.42)], 'metal', seg)
+    # the brake: a disc on its bell, and the dark behind it
+    lathe_y(name + '_disc', [(0.24, 0.02), (0.5, 0.02), (0.505, 0.0), (0.505, -0.05), (0.5, -0.07), (0.26, -0.07)], 'carbon', seg)
+    lathe_y(name + '_bell', [(0.24, 0.02), (0.23, 0.09), (0.2, 0.1), (0.001, 0.1)], 'carbon', 16 if LOW else 32)
+    lathe_y(name + '_well', [(0.59, -0.2), (0.001, -0.22)], 'carbon', 16 if LOW else 32)
+    # the centre: a hub, a cap, five nuts
+    lathe_y(name + '_hub', [(0.19, 0.1), (0.18, 0.24), (0.15, 0.27), (0.085, 0.275)], 'metal', 16 if LOW else 36)
+    lathe_y(name + '_cap', [(0.085, 0.27), (0.082, 0.315), (0.07, 0.33), (0.001, 0.335)], 'metal', 12 if LOW else 28)
+    if not LOW:
+        for k in range(5):
+            nut(name + '_nut', 0.132, (k + 0.5) / 5 * math.tau, 0.26, 0.31, 0.022, 'carbon')
     if kind == 0:
-        # five split spokes, chiselled down the middle
+        # five pairs of slim spokes, each pair opening out to the rim, the whole face hollow
         for k in range(5):
             a = k / 5 * math.tau
-            for sd in (1, -1):
-                spoke(name + '_sp', [(0.1, 0.38, sd * 0.01), (0.1, 0.34, sd * 0.09), (0.1, 0.2, sd * 0.05), (0.61, 0.44, sd * 0.055), (0.61, 0.4, sd * 0.15), (0.61, 0.28, sd * 0.1)], 'metal', a)
+            for d in (1, -1):
+                spoke(name + '_sp', [(0.14, 0.275, 0.042, 0.12, d * 0.035), (0.3, 0.265, 0.034, 0.12, d * 0.062), (0.48, 0.335, 0.032, 0.11, d * 0.1), (0.63, 0.45, 0.038, 0.12, d * 0.135)], 'metal', a)
     elif kind == 1:
-        # a turbine: eleven blades, swept
-        for k in range(11):
-            a = k / 11 * math.tau
-            spoke(name + '_bl', [(0.13, 0.34, -0.03), (0.13, 0.22, 0.05), (0.13, 0.3, 0.03), (0.6, 0.44, 0.1), (0.6, 0.28, 0.24), (0.6, 0.4, 0.2)], 'metal', a)
+        # ten blades, deep in the middle, flicked at the rim
+        for k in range(10):
+            a = k / 10 * math.tau
+            spoke(name + '_bl', [(0.14, 0.225, 0.036, 0.1, 0), (0.28, 0.2, 0.024, 0.1, 0.004), (0.46, 0.28, 0.022, 0.1, 0.018), (0.63, 0.455, 0.036, 0.12, 0.04)], 'metal', a)
     else:
-        # a beadlock: six fat spokes, a ring of bolts round the lip
+        # six broad spokes, pierced, a beadlock ring bolted round the lip
         for k in range(6):
             a = k / 6 * math.tau
-            spoke(name + '_sp', [(0.1, 0.36, 0.1), (0.1, 0.36, -0.1), (0.1, 0.2, 0.12), (0.1, 0.2, -0.12), (0.58, 0.36, 0.13), (0.58, 0.36, -0.13), (0.58, 0.2, 0.17), (0.58, 0.2, -0.17)], 'metal', a)
-        lathe_y(name + '_ring', [(0.7, 0.47), (0.7, 0.55), (0.58, 0.55), (0.58, 0.47)], 'metal', seg)
+            for d in (1, -1):
+                spoke(name + '_sp', [(0.15, 0.285, 0.05, 0.14, d * 0.035), (0.32, 0.3, 0.032, 0.13, d * 0.078), (0.48, 0.33, 0.034, 0.12, d * 0.094), (0.61, 0.4, 0.05, 0.12, d * 0.072)], 'metal', a)
+        lathe_y(name + '_ring', [(0.715, 0.47), (0.71, 0.535), (0.69, 0.55), (0.62, 0.55), (0.6, 0.53), (0.6, 0.44)], 'metal', seg)
         if not LOW:
-            for k in range(12):
-                a = (k + 0.5) / 12 * math.tau
-                spoke(name + '_bolt', [(0.64 + dx * 0.022, y, dz * 0.022) for (dx, dz) in ((1, 0), (0.5, 0.87), (-0.5, 0.87), (-1, 0), (-0.5, -0.87), (0.5, -0.87)) for y in (0.54, 0.585)], 'metal', a, 0)
+            for k in range(20):
+                nut(name + '_bolt', 0.655, (k + 0.5) / 20 * math.tau, 0.545, 0.58, 0.018, 'carbon')
 
 
 # ------------------------------------------------------------------ finishing
@@ -691,7 +932,30 @@ def join(prefix, parts, smooth=36):
     return out
 
 
-def shade(objs, extra=(), rays=56, reach=34.0, floor=None):
+# how much of each material's mesh is kept (the sculpted bodies are laid out far finer than they need to be drawn)
+KEEP = dict(paint=0.3, glass=0.7, carbon=0.75, metal=0.6, accent=0.5, head=0.4, tail=0.7, grille=0.7) if LOW else dict(paint=0.5, black=0.5, glass=0.6, carbon=0.85, lens=0.6, accent=0.7)
+
+
+def slim(o):
+    """fewer triangles, the same light: the mesh thinned, then given the full one's own normals back"""
+    r = KEEP.get(o['mat'], 1)
+    if r >= 1 or len(o.data.polygons) < 300:
+        return
+    full = o.copy()
+    full.data = o.data.copy()
+    SC.collection.objects.link(full)
+    m = o.modifiers.new('d', 'DECIMATE')
+    m.ratio = r
+    m = o.modifiers.new('n', 'DATA_TRANSFER')
+    m.object = full
+    m.use_loop_data = True
+    m.data_types_loops = {'CUSTOM_NORMAL'}
+    m.loop_mapping = 'POLYINTERP_LNORPROJ' if o['mat'] in ('paint', 'glass') else 'NEAREST_POLYNOR'
+    apply(o)
+    bpy.data.objects.remove(full)
+
+
+def shade(objs, extra=(), rays=40, reach=34.0, floor=None):
     """each corner's own light: the share of the sky it sees past the rest of the car (0 dark, 1 open)"""
     verts, polys = [], []
     for o in [*objs, *extra]:
@@ -763,6 +1027,10 @@ def studio(objs, out, views, team=(0.012, 0.09, 0.85), size=(1000, 560), samples
     mat('accent', (0.85, 0.86, 0.88), 0.3, 0.25, 1)
     mat('metal', (0.5, 0.52, 0.56), 1, 0.24)
     mat('grille', (0.02, 0.02, 0.022), 0.3, 0.6)
+    mat('black', (0.012, 0.012, 0.014), 0.0, 0.35)
+    mat('lens', (0.9, 0.95, 1), 0, 0.02, 1)
+    for g, t in (('lens', 0.96), ('glass', 0.55)):
+        MATS[g].node_tree.nodes['Principled BSDF'].inputs['Transmission Weight'].default_value = t
     mat('head', (1, 1, 1), 0, 0.3, 0, 5)
     mat('tail', (1, 0.02, 0.015), 0, 0.3, 0, 3)
     SC.render.engine = 'CYCLES'
@@ -820,7 +1088,7 @@ def studio(objs, out, views, team=(0.012, 0.09, 0.85), size=(1000, 560), samples
         d.light, d.color_type = 'STUDIO', 'MATERIAL'
         d.show_cavity, d.show_specular_highlight = True, True
         SC.display.render_aa = '8'
-        for n, c in dict(paint=(0.05, 0.2, 0.9), glass=(0.02, 0.03, 0.05), carbon=(0.05, 0.05, 0.06), accent=(0.85, 0.85, 0.85), metal=(0.4, 0.42, 0.46), grille=(0.01, 0.01, 0.01), head=(1, 1, 0.8), tail=(1, 0.05, 0.02), fl=(0.2, 0.21, 0.23)).items():
+        for n, c in dict(paint=(0.05, 0.2, 0.9), glass=(0.02, 0.03, 0.05), carbon=(0.05, 0.05, 0.06), accent=(0.85, 0.85, 0.85), metal=(0.4, 0.42, 0.46), grille=(0.01, 0.01, 0.01), black=(0.02, 0.02, 0.022), lens=(0.7, 0.8, 0.9), head=(1, 1, 0.8), tail=(1, 0.05, 0.02), fl=(0.2, 0.21, 0.23)).items():
             m = bpy.data.materials.get(n)
             if m:
                 m.diffuse_color, m.roughness, m.metallic = (*c, 1), 0.3, 0

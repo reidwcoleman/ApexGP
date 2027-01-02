@@ -20,9 +20,9 @@ export interface Body {
 
 /** original cars, one on each of the genre's hitbox classes */
 export const BODIES: Body[] = [
-  { name: 'Striker', blurb: 'Open-wheel battle buggy, V8 out back', preset: 0 },
+  { name: 'Striker', blurb: 'Open-wheel buggy, V8 out back', preset: 0 },
   { name: 'Mako', blurb: 'Muscle car with a blower through the bonnet', preset: 1 },
-  { name: 'Stingray', blurb: 'Flat hypercar with fins and a turbine', preset: 2 },
+  { name: 'Stingray', blurb: 'Mid-engine hypercar with a blade of light', preset: 2 },
   { name: 'Viper', blurb: 'Poster-car wedge with a big wing', preset: 3 },
   { name: 'Comet', blurb: 'Rally hatch, wide arches, roof rack', preset: 4 },
   { name: 'Bulldog', blurb: 'Armoured van with a bull bar', preset: 5 },
