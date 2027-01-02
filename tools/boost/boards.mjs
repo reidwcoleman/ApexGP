@@ -15,10 +15,10 @@ await Promise.all(maps.split(',').map(async (map) => {
   const shot = (n) => p.screenshot({ path: `${out}/board-${cb}-${map}-${n}.jpg`, type: 'jpeg', quality: 90 });
   await p.waitForTimeout(500); await shot('play');
   // the board over a goal, from the middle of the pitch, and close to
-  await p.evaluate(() => window.__boost.debugCam([700, 600, 260], [0, 6200, 1350], 46)); await p.waitForTimeout(5200); await shot('far');
-  await p.evaluate(() => { let o = null; window.__boost.stage.scene.traverse((m) => { if (m.name === 'screenspot') o ??= m; }); });
+  await p.evaluate(() => window.__boost.debugCam([0, 600, 260], [0, 6200, 1350], 46)); await p.waitForTimeout(5200); await shot('far');
   await p.evaluate(() => window.__boost.debugCam([0, 3400, 1500], [0, 6600, 1550], 42)); await p.waitForTimeout(700); await shot('near');
-  await p.evaluate(() => { const g = window.__boost; g.debugCam(null); g.world.score = [4, 2]; }); await p.waitForTimeout(600); await p.evaluate(() => window.__boost.debugCam([700, 600, 260], [0, 6200, 1350], 46)); await p.waitForTimeout(400); await shot('goal');
+  await p.evaluate(() => window.__boost.debugCam([0, -600, 260], [0, -6200, 1350], 46)); await p.waitForTimeout(500); await shot('other');
+  await p.evaluate(() => { const g = window.__boost; g.debugCam(null); g.world.score = [4, 2]; }); await p.waitForTimeout(600); await p.evaluate(() => window.__boost.debugCam([0, 600, 260], [0, 6200, 1350], 46)); await p.waitForTimeout(400); await shot('goal'); await p.waitForTimeout(500); await shot('goal2');
   await p.evaluate(() => { const g = window.__boost; g.debugCam(null); g.showBoard(); }); await p.waitForTimeout(500); await shot('tab');
   await p.close();
 }));
