@@ -171,7 +171,7 @@ export class Ways {
       if (q.every((k) => { const x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k; return !this.s.touching(x, a.y + 0.02, z, 0.3, 1.75, true) && Math.abs(this.s.floorUnder(x, a.y + 0.1, z) - a.y) < 0.03; })) return true;
     }
     // (a drop has to be wide enough to fall down, not a crack one would stand across)
-    if (a.y - b.y > 1 && this.s.touching(b.x, b.y + 0.3, b.z, 0.46, a.y - b.y, true)) return false;
+    if (a.y - b.y > 1 && this.s.touching(b.x, b.y + 0.3, b.z, 0.37, a.y - b.y, true)) return false;
     const p: Body = { x: a.x, y: a.y + 0.01, z: a.z, vx: 0, vy: 0, vz: 0, r: 0.28, h: 1.75, grounded: true };
     const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz);
     for (let t = 0; t < 14; t++) { p.vx = (dx / l) * 6; p.vz = (dz / l) * 6; p.vy = -2; const o = this.s.move(p, l / 6 / 14, 0.4, true); if (o.wall) return false; }

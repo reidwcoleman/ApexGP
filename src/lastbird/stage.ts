@@ -11,7 +11,7 @@ class Glow extends Pass {
   constructor() {
     super('Glow'); this.needsSwap = false; this.t = Array.from({ length: 5 }, () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
     const vs = 'varying vec2 vU; void main() { vU = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 1.0, 1.0 ); }', m = (fs: string) => new THREE.ShaderMaterial({ uniforms: { map: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: vs, fragmentShader: 'varying vec2 vU; uniform sampler2D map; uniform vec2 d;' + fs, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending });
-    this.pick = m('vec4 p( vec2 o ) { vec3 c = min( texture2D( map, vU + o * d ).rgb, vec3( 40.0 ) ); float l = max( c.r, max( c.g, c.b ) ); return vec4( c * smoothstep( 1.1, 2.4, l ), 1.0 ) / ( 1.0 + l * 0.5 ); } void main() { vec4 s = p( vec2( -1.0 ) ) + p( vec2( 1.0, -1.0 ) ) + p( vec2( -1.0, 1.0 ) ) + p( vec2( 1.0 ) ); gl_FragColor = vec4( s.rgb / s.a, 1.0 ); }');
+    this.pick = m('vec4 p( vec2 o ) { vec3 c = min( max( texture2D( map, vU + o * d ).rgb, vec3( 0.0 ) ), vec3( 40.0 ) ); float l = max( c.r, max( c.g, c.b ) ); return vec4( c * smoothstep( 1.1, 2.4, l ), 1.0 ) / ( 1.0 + l * 0.5 ); } void main() { vec4 s = p( vec2( -1.0 ) ) + p( vec2( 1.0, -1.0 ) ) + p( vec2( -1.0, 1.0 ) ) + p( vec2( 1.0 ) ); gl_FragColor = vec4( s.rgb / s.a, 1.0 ); }');
     this.blur = m('void main() { vec3 c = texture2D( map, vU ).rgb * 0.227; c += ( texture2D( map, vU + d * 1.385 ).rgb + texture2D( map, vU - d * 1.385 ).rgb ) * 0.316; c += ( texture2D( map, vU + d * 3.231 ).rgb + texture2D( map, vU - d * 3.231 ).rgb ) * 0.07; gl_FragColor = vec4( c, 1.0 ); }');
   }
   get near() { return this.t[2].texture; } get wide() { return this.t[4].texture; }
@@ -42,8 +42,25 @@ class Touch extends Pass {
     go(this.ao, 0); this.soft.uniforms.map.value = this.t[0].texture; (this.soft.uniforms.d.value as THREE.Vector2).set(1 / a.width, 0); go(this.soft, 1); this.soft.uniforms.map.value = this.t[1].texture; (this.soft.uniforms.d.value as THREE.Vector2).set(0, 1 / a.height); go(this.soft, 0);
   }
 }
+/** an eye has one distance it sees sharply: what is nearer to it than the sight goes soft (only the gun and the hands are ever that near) */
+export const FOCUS = { /** nearer than this is soft, metres */ value: 0.12, k: 0.6 };
+class Soft extends Pass {
+  private readonly t: THREE.WebGLRenderTarget[]; private readonly pick: THREE.ShaderMaterial; private readonly blur: THREE.ShaderMaterial;
+  constructor() {
+    super('Soft'); this.needsSwap = false; this.needsDepthTexture = true; this.t = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
+    const m = (fs: string, u: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 vU; void main() { vU = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 1.0, 1.0 ); }', fragmentShader: 'varying vec2 vU; ' + fs, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending });
+    this.pick = m('uniform sampler2D map, depth; uniform vec2 f; void main() { float d = texture2D( depth, vU ).r, a = 0.0; if ( d < 0.0601 ) { float z = 0.4 / ( 20.01 - ( d / 0.03 - 1.0 ) * 19.99 ); a = smoothstep( f.x, f.x * 0.42, z ) * f.y; } gl_FragColor = vec4( min( texture2D( map, vU ).rgb, vec3( 12.0 ) ) * a, a ); }', { map: { value: null }, depth: { value: null }, f: { value: new THREE.Vector2() } });
+    this.blur = m('uniform sampler2D map; uniform vec2 d; void main() { vec4 c = texture2D( map, vU ) * 0.16; for ( int i = 1; i < 6; i ++ ) { float x = float( i ); c += ( texture2D( map, vU + d * x ) + texture2D( map, vU - d * x ) ) * ( 0.16 * exp( - x * x / 9.0 ) ); } gl_FragColor = c / 0.84; }', { map: { value: null }, d: { value: new THREE.Vector2() } });
+  }
+  get texture() { return this.t[0].texture; } override setDepthTexture(t: THREE.Texture) { this.pick.uniforms.depth.value = t; }
+  override setSize(w: number, h: number) { for (const t of this.t) t.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
+  override render(r: THREE.WebGLRenderer, input: THREE.WebGLRenderTarget) {
+    const a = this.t[0], k = a.height / 540, go = (m: THREE.ShaderMaterial, to: number) => { this.fullscreenMaterial = m; r.setRenderTarget(this.t[to]); r.render(this.scene, this.camera); }, b = this.blur.uniforms; this.pick.uniforms.map.value = input.texture; (this.pick.uniforms.f.value as THREE.Vector2).set(FOCUS.value, FOCUS.k); go(this.pick, 0);
+    b.map.value = a.texture; (b.d.value as THREE.Vector2).set((1.25 * k) / a.width, 0); go(this.blur, 1); b.map.value = this.t[1].texture; (b.d.value as THREE.Vector2).set(0, (1.25 * k) / a.height); go(this.blur, 0);
+  }
+}
 /** the glow put on the picture, while it is still light and not yet colours */
-class Spill extends Effect { constructor(g: Glow, t: Touch) { super('Spill', 'uniform sampler2D near, wide, touch; void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) { float lit = dot( inputColor.rgb, vec3( 0.33 ) ), ao = texture2D( touch, uv ).r; outputColor = vec4( inputColor.rgb * mix( ao, 1.0, smoothstep( 0.5, 2.2, lit ) * 0.7 ) + texture2D( near, uv ).rgb * 0.16 + texture2D( wide, uv ).rgb * 0.13, inputColor.a ); }', { uniforms: new Map([['near', new THREE.Uniform(g.near)], ['wide', new THREE.Uniform(g.wide)], ['touch', new THREE.Uniform(t.texture)]]) }); } }
+class Spill extends Effect { constructor(g: Glow, t: Touch, f: Soft) { super('Spill', 'uniform sampler2D near, wide, touch, soft; void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) { vec4 sf = texture2D( soft, uv ); vec3 pic = mix( inputColor.rgb, sf.rgb / max( sf.a, 0.001 ), smoothstep( 0.02, 0.6, sf.a ) ); float lit = dot( pic, vec3( 0.33 ) ), ao = texture2D( touch, uv ).r; outputColor = vec4( pic * mix( ao, 1.0, smoothstep( 0.5, 2.2, lit ) * 0.7 ) + texture2D( near, uv ).rgb * 0.16 + texture2D( wide, uv ).rgb * 0.13, inputColor.a ); }', { uniforms: new Map([['near', new THREE.Uniform(g.near)], ['wide', new THREE.Uniform(g.wide)], ['touch', new THREE.Uniform(t.texture)], ['soft', new THREE.Uniform(f.texture)]]) }); } }
 class Film extends Effect {
   constructor() {
     super('Film', /* glsl */ `
@@ -88,8 +105,8 @@ export class Stage {
     this.panes(); const s = this.sun;
     if (!LOW.on) {
       s.castShadow = true; Object.assign(s.shadow.camera, { left: -NEAR, right: NEAR, top: NEAR, bottom: -NEAR, near: 5, far: 210 }); s.shadow.camera.updateProjectionMatrix(); s.shadow.bias = -0.0006; s.shadow.normalBias = 0.035; s.shadow.radius = 1.3;
-      this.composer = new EffectComposer(this.r, { frameBufferType: THREE.HalfFloatType }); this.composer.addPass(new RenderPass(this.scene, this.cam)); const touch = new Touch(this.cam), glow = new Glow(); this.composer.addPass(touch); this.composer.addPass(glow);
-      this.composer.addPass(new EffectPass(this.cam, new Spill(glow, touch), new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC })));
+      this.composer = new EffectComposer(this.r, { frameBufferType: THREE.HalfFloatType }); this.composer.addPass(new RenderPass(this.scene, this.cam)); const touch = new Touch(this.cam), glow = new Glow(), soft = new Soft(); this.composer.addPass(touch); this.composer.addPass(soft); this.composer.addPass(glow);
+      this.composer.addPass(new EffectPass(this.cam, new Spill(glow, touch, soft), new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC })));
       this.composer.addPass(new EffectPass(this.cam, new SMAAEffect())); this.composer.addPass(new EffectPass(this.cam, this.film));
     } else s.intensity = 0;
     this.quality(); addEventListener('resize', () => this.resize());
@@ -125,7 +142,7 @@ export class Stage {
     const e = this.cam.matrixWorld.elements, l = level(p) * 0.5 + level({ x: p.x - e[8] * 5, y: p.y - e[9] * 5, z: p.z - e[10] * 5 }) * 0.5, out = Math.abs(p.x) > 16 || p.y > 15 ? 0.42 : l, want = Math.min(2.6, Math.max(0.78, (0.6 / (out + 0.05)) ** 0.5)) * (1 - 0.42 * Math.max(0, -(e[8] * SUN.x + e[9] * SUN.y + e[10] * SUN.z)) ** 3 * Math.min(1, out * 2.5)); this.eyes += (want - this.eyes) * (menu ? 1 : 1 - Math.exp(-dt * 2.2)); this.r.toneMappingExposure = this.eyes * (LOW.on ? 0.88 : 1.0);
     if (!LOW.on) { this.shade(); if (this.tick++ % 2 === 0) this.r.shadowMap.needsUpdate = true; this.film.set('tick', (now / 1000) % 7); }
     if (this.scoping) { const was = this.unseen.map((o) => o.visible), tm = this.r.toneMapping; this.unseen.forEach((o) => (o.visible = false)); this.r.toneMapping = THREE.NoToneMapping; this.r.setRenderTarget(this.scope); this.r.clear(); this.r.render(this.scene, this.scam); this.r.setRenderTarget(null); this.r.toneMapping = tm; this.unseen.forEach((o, i) => (o.visible = was[i])); this.r.shadowMap.needsUpdate = false; }
-    if (LOW.on) { this.r.render(this.scene, this.cam); this.pace(now); } else { this.composer.render(dt); this.pace(now); }
+    this.pace(now); if (LOW.on) this.r.render(this.scene, this.cam); else this.composer.render(dt);   // (the size first: to change it after would wipe the picture just drawn)
     this.last = now;
   }
   /** a machine that cannot keep up gets a smaller picture, a step at a time */

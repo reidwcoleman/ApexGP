@@ -45,24 +45,31 @@ export class Mind {
   private send(f: Foe, to: V3) { const w = this.g.ways.path(f, to); f.path = w ?? []; f.at = f.path.length > 1 ? 1 : 0; f.goal = to; return !!w; }
   // ---- something very wrong
   private fight(f: Foe, dt: number, d: number, pe: V3, e: V3) {
-    const g = this.g, p = g.p, k = f.k, G = GUNS[f.gun], moving = f.path.length > 0; f.speed = k.speed; f.think -= dt; f.peek -= dt;
+    const g = this.g, p = g.p, k = f.k, G = GUNS[f.gun], moving = f.path.length > 0; f.speed = k.speed; f.think -= dt; f.peek -= dt; f.pinned = Math.max(0, f.pinned - dt); f.dodge -= dt;
+    // ---- a grenade of yours at his feet: most see it, and get away from it
+    if (f.dodge <= 0 && f.kind !== 'heavy' && g.nades.length) { const n = g.nades.find((q) => q.mine && Math.hypot(q.x - f.x, (q.y - f.y) * 1.5, q.z - f.z) < 4.8 && Math.hypot(q.vx, q.vz) < 7); if (n) { f.dodge = 2.6; if (g.rnd() < 0.7) { let best: V3 | null = null, bs = 0; const a = g.ways.around(f, 8, 1.5); for (let q = 0; q < 14 && a.length; q++) { const w = g.ways.at[a[Math.floor(g.rnd() * a.length)]], s = flat(w, n) - flat(w, f) * 0.35; if (s > bs) { bs = s; best = w; } } if (best && this.send(f, best)) { f.cover = false; f.think = 1.5; f.left = 0; f.wind = 0; } } } }
+    if (f.dodge > 1.2 && moving) f.speed *= 1.3;
+    // ---- an empty gun: down behind something till it is full
+    if (f.fill > 0) { f.fill -= dt; f.left = 0; f.wind = 0; if (f.fill <= 0) { f.mag = G.mag; f.cool = 0.3; } }
     // ---- where to be
     if (f.think <= 0) {
       f.think = 1.6 + g.rnd() * 1.8;
       if (f.kind === 'sniper') { if (f.post && flat(f, f.post) > 1) this.send(f, f.post); }
       else if (f.kind === 'rusher' || f.kind === 'breacher' || f.kind === 'heavy') { const near = f.kind === 'breacher' ? 4.5 : f.kind === 'rusher' ? 7 : 13; if (!f.sees || d > near) this.close(f); else { f.path.length = 0; if (f.kind === 'rusher' || this.packed(f)) this.round(f); } f.think = f.kind === 'heavy' ? 1.4 : 0.55 + g.rnd() * 0.5; }
+      else if (!moving && p.reload > 0.8 && d < 26 && d > 9 && f.fill <= 0 && f.pinned <= 0 && g.rnd() < 0.3) { f.via = null; this.close(f); f.think = 1.2; }
       else if (!moving) { f.turns++; if (this.packed(f)) f.turns = 9; if (!f.cover || f.turns > 2 + g.rnd() * 3 || (f.lostT > 4 && f.cover)) { f.turns = 0; if (!this.hide(f)) this.close(f); } }
     }
-    if (!moving && f.cover) { if (f.peek <= 0 && f.left <= 0 && f.wind <= 0) { f.duck = !f.duck; f.peek = f.duck ? 0.6 + g.rnd() * 1.1 : 1.5 + g.rnd() * 1.2; } } else f.duck = false;
+    if (!moving && f.cover) { if (f.peek <= 0 && f.left <= 0 && f.wind <= 0) { f.duck = !f.duck; f.peek = f.duck ? 0.6 + g.rnd() * 1.1 : 1.5 + g.rnd() * 1.2; } if ((f.pinned > 0.35 || f.fill > 0) && f.kind !== 'captain') { if (!f.duck && f.left > 0) f.left = 1; f.duck = true; f.peek = Math.max(f.peek, 0.35); } } else f.duck = false;
     // ---- a grenade, for somebody who will not move
     f.nadeT -= dt; if (f.nadeT < 0 && f.kind !== 'sniper' && this.still > 5 && d > 8 && d < 26 && f.lostT < 6 && g.nades.filter((n) => !n.mine).length < 1 && g.hard > 0) { f.nadeT = 14 + g.rnd() * 10; this.still = 1; const T = 0.95 + d * 0.025, o = { x: f.x, y: f.y + 1.6, z: f.z }; g.nades.push({ id: -Math.floor(g.t * 1000), ...o, vx: (p.x - o.x) / T, vy: (p.y - o.y) / T + 0.5 * 13 * T, vz: (p.z - o.z) / T, t: T + 1.9, mine: false }); g.ev.push({ e: 'foenade', at: o }); f.cool = 1; }
     // ---- which way to look, and shooting
     const px = p.x + p.vx * 0.06, pz = p.z + p.vz * 0.06; if (f.sees) { const a = 1 - Math.exp(-dt * 7); f.aim.x += (px - f.aim.x) * a; f.aim.y += (p.y + 1.05 - p.low * 0.35 - f.aim.y) * a; f.aim.z += (pz - f.aim.z) * a; }
     const run = moving && !(f.sees && d < 24 && f.kind !== 'rifle'); const look = run && f.path[f.at] ? Math.atan2(-(f.path[f.at].x - f.x), -(f.path[f.at].z - f.z)) : Math.atan2(-(f.aim.x - f.x), -(f.aim.z - f.z)); f.yaw = turn(f.yaw, look, 1 - Math.exp(-dt * (run ? 9 : 11))); f.pitch += ((run ? 0 : Math.atan2(f.aim.y - e.y, Math.max(1, flat(f.aim, f)))) - f.pitch) * (1 - Math.exp(-dt * 10));
     const on = Math.abs(Math.atan2(Math.sin(look - f.yaw), Math.cos(look - f.yaw))) < 0.2;
-    if (f.left > 0) { f.cool -= 0; if (f.cool <= 0) { if (f.low > 0.7 && !f.sees) f.left = 0; else { this.shoot(f, d, pe); f.left--; f.cool = f.left > 0 ? Math.max(G.rate, 0.085) : k.gap * (0.8 + g.rnd() * 0.6); } } return; }
-    if (f.wind > 0) { f.wind -= dt; f.glint = f.kind === 'sniper' ? Math.min(1, 1.2 - f.wind / k.wind) : 0; if (!f.sees && f.kind !== 'sniper') { f.wind = 0; return; } if (f.wind <= 0) { f.left = f.kind === 'rifle' ? 2 + Math.floor(g.rnd() * 4) : k.burst; f.cool = 0; f.glint = 0; } return; }
-    if (f.sees && f.cool <= 0 && !run && on && !f.duck && d < (f.kind === 'breacher' ? 17 : 120) && g.phase === 'play') f.wind = k.wind * (0.8 + g.rnd() * 0.4) * (f.seenT < 0.6 ? 1.35 : 1) * (g.hard > 1 ? 0.8 : 1); else f.glint = 0;
+    if (f.left > 0) { f.cool -= 0; if (f.cool <= 0) { if (f.low > 0.7 && !f.sees) f.left = 0; else { this.shoot(f, d, pe); f.left--; if (--f.mag <= 0) { f.left = 0; f.fill = Math.min(2.6, G.reload) * (0.9 + g.rnd() * 0.3); if (!f.cover && f.kind === 'rifle' && !moving) f.think = 0; } f.cool = f.left > 0 ? Math.max(G.rate, 0.085) : k.gap * (0.8 + g.rnd() * 0.6); } } return; }
+    if (f.wind > 0) { f.wind -= dt; f.glint = f.kind === 'sniper' ? Math.min(1, 1.2 - f.wind / k.wind) : 0; if (!f.sees && f.kind !== 'sniper' && f.lostT > 3.2) { f.wind = 0; return; } if (f.wind <= 0) { f.left = f.kind === 'rifle' ? 2 + Math.floor(g.rnd() * 4) : k.burst; f.cool = 0; f.glint = 0; } return; }
+    const blind = !f.sees && f.lostT > 0.3 && f.lostT < 2.8 && f.cover && !f.duck && (f.id + Math.floor(g.t / 3)) % 3 === 0 && f.kind !== 'sniper';   // (you are behind that, somewhere)
+    if (f.fill <= 0 && (f.sees || blind) && f.cool <= 0 && !run && on && !f.duck && d < (f.kind === 'breacher' ? 17 : 120) && g.phase === 'play') f.wind = k.wind * (0.8 + g.rnd() * 0.4) * (f.seenT < 0.6 ? 1.35 : 1) * (g.hard > 1 ? 0.8 : 1); else f.glint = 0;
   }
   private shoot(f: Foe, d: number, pe: V3) {
     const g = this.g, p = g.p, k = f.k, G = GUNS[f.gun], o = { x: f.x - Math.sin(f.yaw) * 0.55, y: f.y + (1.45 - f.low * 0.56) * k.size, z: f.z - Math.cos(f.yaw) * 0.55 }, sharp = this.sharp.has(f.id), v = Math.hypot(p.vx, p.vz); let hit = 0; const to: V3[] = [];

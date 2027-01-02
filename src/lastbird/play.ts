@@ -6,6 +6,7 @@ import { Fx } from './fx.ts';
 import { Hands } from './hands.ts';
 import { Hud, type Options } from './hud.ts';
 import { GUNS, MEN, OPTICS, PLAIN, type GunId, type Kind } from './kit.ts';
+import { dress } from './dress.ts';
 import { AMMO, BIRD, CASES, INTEL, PANES } from './level.ts';
 import { armMat, loadArms, LOW, stuff, U, type Part } from './look.ts';
 import { SAY, STAGES } from './mission.ts';
@@ -30,7 +31,7 @@ export class Play {
   async load(step: (f: number) => void) {
     let n = 0; const tick = () => step(Math.min(0.96, ++n / 42)); setPeopleCore(CAST); setPeopleRest(false); this.snd.fetch(Object.keys(SAY)); const got = <T>(p: Promise<T>) => p.then((v) => { tick(); return v; });
     const [, arms, lite, kit] = await Promise.all([this.stage.load(tick), got(loadArms(LOW.on ? 'arms_low' : 'arms')), got(loadArms('arms_low')), got(loadPeople())]), hand = LOW.on ? await loadArms('arms_hands') : arms; const st = this.stage, mat = armMat(false), geos = new Map([...lite].map(([k, p]) => [k, p.geo]));
-    this.fx = new Fx(this.sim.s, { gear: stuff('gear', true) }, (p) => this.snd.brass(p)); st.scene.add(this.fx.group); const all = new Map<string, Part>([...arms, ...[...hand].filter(([k]) => k.startsWith('hand'))]); this.hands = new Hands(all, st.scene, st.scope.texture); st.unseen.push(this.hands.root, this.hands.flash);
+    this.fx = new Fx(this.sim.s, { gear: stuff('gear', true) }, (p) => this.snd.brass(p)); st.scene.add(this.fx.group); { const d = await dress(this.sim.s); st.scene.add(d.group); this.fx.drumLook(d.drum, d.mat); tick(); } const all = new Map<string, Part>([...arms, ...[...hand].filter(([k]) => k.startsWith('hand'))]); this.hands = new Hands(all, st.scene, st.scope.texture); st.unseen.push(this.hands.root, this.hands.flash);
     const wear = (c: number) => { const m = armMat(false) as THREE.MeshStandardMaterial; m.color.set(c).multiplyScalar(2.1); return m; }, gear = { helmet: geos.get('helmet'), vest: geos.get('vest') };
     this.make = (k) => { const b = new Body(kit, k, MEN[k].size, geos, mat, gear, this.sim.s, st.scene, wear); this.bodies.push(b); return b; };
     for (const [k, c] of (LOW.on ? [['rifle', 6], ['rusher', 3], ['breacher', 2], ['sniper', 3], ['heavy', 1], ['captain', 1]] : [['rifle', 9], ['rusher', 4], ['breacher', 3], ['sniper', 5], ['heavy', 1], ['captain', 1]]) as [Kind, number][]) { for (let i = 0; i < c; i++) this.make(k); await new Promise((r) => setTimeout(r)); tick(); }
