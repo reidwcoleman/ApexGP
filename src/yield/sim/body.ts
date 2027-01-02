@@ -1,0 +1,53 @@
+import { build, DT, type Built } from './build.ts'
+import type { BodyDef, WheelDef } from './types.ts'
+/** one wheel on its four hub nodes */
+export class Wheel {
+  def: WheelDef; i: number; w = 0; ang = 0; ux = 0; uy = 0; load = 0; slip = 0; surf = 0; flat = false; off = false; hot = 0; inertia: number; r: number; hw: number; rim: number
+  c = [0, 0, 0]; a = [1, 0, 0]; v = [0, 0, 0]; av = [0, 0, 0]; cw = new Float64Array(4); aw = new Float64Array(4); zw = new Float64Array(4); drive = 0; brake = 0; fx = 0; fy = 0; vx = 0; pen = 0; Ld = 0; F0 = 0; len = 0; px = 0; py = 0; pz = 0; comp = 0; spin = 0; rough = 0; con = false; ins = 0
+  constructor(d: WheelDef, i: number, P: Float64Array) {
+    this.def = d; this.i = i; this.r = d.r; this.hw = d.w / 2; this.rim = d.r * .70; this.inertia = 16 * d.r * d.r * .62
+    // where the middle and the axis are, as weights of the four nodes
+    const q = d.hub, o = [P[q[0] * 3], P[q[0] * 3 + 1], P[q[0] * 3 + 2]], e = [1, 2, 3].map(k => [0, 1, 2].map(c => P[q[k] * 3 + c] - o[c])); const inv = inv3(e), W = (d_: number[], point: boolean, out: Float64Array) => { const w = [0, 1, 2].map(k => d_[0] * inv[0][k] + d_[1] * inv[1][k] + d_[2] * inv[2][k]); out[1] = w[0]; out[2] = w[1]; out[3] = w[2]; out[0] = (point ? 1 : 0) - w[0] - w[1] - w[2] }
+    W([d.c[0] - o[0], d.c[1] - o[1], d.c[2] - o[2]], true, this.cw); W([1, 0, 0], false, this.aw); W([0, 0, 1], false, this.zw)
+    const s = d.strut; this.Ld = Math.hypot(P[s[0] * 3] - P[s[1] * 3], P[s[0] * 3 + 1] - P[s[1] * 3 + 1], P[s[0] * 3 + 2] - P[s[1] * 3 + 2])
+  }
+}
+/** rows of e are vectors; x = w . e  ->  w = x . inv(e) */
+function inv3(e: number[][]) { const [a, b, c] = e, d = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); return [[(b[1] * c[2] - b[2] * c[1]) / d, (a[2] * c[1] - a[1] * c[2]) / d, (a[1] * b[2] - a[2] * b[1]) / d], [(b[2] * c[0] - b[0] * c[2]) / d, (a[0] * c[2] - a[2] * c[0]) / d, (a[2] * b[0] - a[0] * b[2]) / d], [(b[0] * c[1] - b[1] * c[0]) / d, (a[1] * c[0] - a[0] * c[1]) / d, (a[0] * b[1] - a[1] * b[0]) / d]] }
+
+export class Body {
+  b: Built; id: number; n: number; p: Float64Array; v: Float64Array; f: Float64Array; im: Float64Array; L: Float64Array; Y: Float64Array; D: Float64Array; T: Float64Array; X: Uint8Array; hurt: Float64Array; wheels: Wheel[]; mass = 0; kind: 'car' | 'prop'
+  lo = [0, 0, 0]; hi = [0, 0, 0]; asleep = false; still = 0; near: number[] = []; solids: number[] = []; broken: Uint8Array; work = 0; workAt = [0, 0, 0]; scrape = 0; scrapeAt = [0, 0, 0]; scrapeN = [0, 1, 0]; glass: Record<string, number>; glassL: Record<string, number[]>; maxV = 0; vel = [0, 0, 0]; com = [0, 0, 0]; car: any = null; muNode = .42; peakG = 0; drag = 0; gone = false; brokenBeams = 0
+  constructor(def: BodyDef | Built, id: number, kind: 'car' | 'prop') {
+    const b = this.b = 'nb' in def ? def : build(def); this.id = id; this.kind = kind; this.n = b.n; this.p = b.P.slice(); this.v = new Float64Array(b.n * 3); this.f = new Float64Array(b.n * 3); this.im = b.M.map(m => 1 / m); this.L = b.L.slice(); this.Y = b.Y.slice(); this.D = b.D.slice(); this.T = new Float64Array(b.nb); this.X = new Uint8Array(b.nb); this.hurt = new Float64Array(b.n); this.broken = new Uint8Array(b.jointNames.length); this.wheels = b.def.wheels.map((w, i) => new Wheel(w, i, b.P)); for (const m of b.M) this.mass += m
+    this.glass = {}; this.glassL = {}; for (const k in b.def.glass) { this.glass[k] = 0; this.glassL[k] = quad(b.P, b.def.glass[k]) }
+  }
+  peakStill() { for (const w of this.wheels) if (Math.abs(w.w) > .3) return false; return true }
+  joint(name: string) { return this.b.jointNames.indexOf(name) }
+  /** as new, standing at x, y, z and looking along yaw (0 = +z); up to the metre where its lowest point was at 0 */
+  place(x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0) {
+    const b = this.b, P = b.P, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll)
+    for (let i = 0; i < this.n; i++) { let a = P[i * 3], c = P[i * 3 + 1], d = P[i * 3 + 2], t = a * cr - c * sr; c = a * sr + c * cr; a = t; t = c * cp - d * sp; d = c * sp + d * cp; c = t; this.p[i * 3] = x + a * cy + d * sy; this.p[i * 3 + 1] = y + c; this.p[i * 3 + 2] = z - a * sy + d * cy }
+    this.v.fill(0); this.L.set(b.L); this.Y.set(b.Y); this.D.set(b.D); this.T.fill(0); this.X.fill(0); this.hurt.fill(0); this.broken.fill(0); this.brokenBeams = 0; for (const k in this.glass) this.glass[k] = 0; this.asleep = false; this.still = 0; this.work = this.scrape = 0; this.peakG = 0; this.gone = false
+    for (const w of this.wheels) { w.w = w.ux = w.uy = w.load = w.slip = 0; w.flat = w.off = false; w.hot = 0 }
+    this.bounds()
+  }
+  push(vx: number, vy: number, vz: number) { for (let i = 0; i < this.n; i++) { this.v[i * 3] += vx; this.v[i * 3 + 1] += vy; this.v[i * 3 + 2] += vz } const s = this.frame().f; for (const w of this.wheels) w.w += (vx * s[0] + vy * s[1] + vz * s[2]) / w.r; this.bounds(); this.car?.calm(); this.asleep = false; this.still = 0 }
+  /** spin about an axis through the middle (rad/s) */
+  turn(wx: number, wy: number, wz: number) { this.bounds(); const c = this.com; for (let i = 0; i < this.n; i++) { const x = this.p[i * 3] - c[0], y = this.p[i * 3 + 1] - c[1], z = this.p[i * 3 + 2] - c[2]; this.v[i * 3] += wy * z - wz * y; this.v[i * 3 + 1] += wz * x - wx * z; this.v[i * 3 + 2] += wx * y - wy * x } }
+  bounds() {
+    const p = this.p, v = this.v, M = this.b.M, lo = this.lo, hi = this.hi; lo[0] = lo[1] = lo[2] = 1e9; hi[0] = hi[1] = hi[2] = -1e9; let m = 0, cx = 0, cy = 0, cz = 0, vx = 0, vy = 0, vz = 0, mv = 0
+    for (let i = 0, k = 0; i < this.n; i++, k += 3) { const x = p[k], y = p[k + 1], z = p[k + 2], q = M[i]; if (x < lo[0]) lo[0] = x; if (x > hi[0]) hi[0] = x; if (y < lo[1]) lo[1] = y; if (y > hi[1]) hi[1] = y; if (z < lo[2]) lo[2] = z; if (z > hi[2]) hi[2] = z; cx += x * q; cy += y * q; cz += z * q; vx += v[k] * q; vy += v[k + 1] * q; vz += v[k + 2] * q; m += q; const s = v[k] * v[k] + v[k + 1] * v[k + 1] + v[k + 2] * v[k + 2]; if (s > mv) mv = s }
+    this.com[0] = cx / m; this.com[1] = cy / m; this.com[2] = cz / m; this.vel[0] = vx / m; this.vel[1] = vy / m; this.vel[2] = vz / m; this.maxV = Math.sqrt(mv)
+  }
+  /** the cabin's axes: left, up, forward, and its middle */
+  fr = { l: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1], o: [0, 0, 0] }; private fi: number[] | null = null
+  frame() {
+    const o = this.fr; if (this.kind === 'prop') { o.o = this.com.slice(); return o } const p = this.p, N = this.b.def.names, q = this.fi ??= ['fl10', 'fl13', 'fl30', 'fl33', 'bp0L', 'bp0R', 'fl00', 'fl03'].map(s => N.indexOf(s)), g = (k: number, c: number) => p[q[k] * 3 + c]
+    const l = [0, 1, 2].map(c => g(0, c) + g(2, c) - g(1, c) - g(3, c)), f = [0, 1, 2].map(c => g(0, c) + g(1, c) - g(2, c) - g(3, c)); nrm(f); const d = l[0] * f[0] + l[1] * f[1] + l[2] * f[2]; for (let c = 0; c < 3; c++) l[c] -= f[c] * d; nrm(l); o.l = l; o.f = f; o.u = [f[1] * l[2] - f[2] * l[1], f[2] * l[0] - f[0] * l[2], f[0] * l[1] - f[1] * l[0]]; for (let c = 0; c < 3; c++) o.o[c] = (g(0, c) + g(1, c) + g(2, c) + g(3, c)) / 4; return o
+  }
+  energy() { let e = 0; for (let i = 0; i < this.n; i++) e += .5 * this.b.M[i] * (this.v[i * 3] ** 2 + this.v[i * 3 + 1] ** 2 + this.v[i * 3 + 2] ** 2); return e }
+}
+export const nrm = (a: number[]) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; a[0] /= l; a[1] /= l; a[2] /= l; return a }
+export function quad(P: Float64Array, q: number[]) { const d = (a: number, b: number) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]); return [d(q[0], q[1]), d(q[2], q[3]), d(q[0], q[2]), d(q[1], q[3]), d(q[0], q[3]), d(q[1], q[2])] }
+export { DT }
