@@ -4,6 +4,7 @@ import { chromebook } from '../../core/chromebook';
 import type { Car } from '../sim/car.ts';
 import { GLOWS, type Paint, RIMS, TINTS, TRAIL_DEFS, unpackLoadout, unpackPaint } from '../loadout.ts';
 import { carModel, simplified } from './carmodel.ts';
+import { nearPad, padHeight } from './padshape.ts';
 import { PHOTO_GLSL, PHOTO_U } from './skies.ts';
 const LEAN_CAR = chromebook();
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -279,10 +280,14 @@ function glowColour(pt: Paint, team: number, acc: THREE.Color): THREE.Color {
 
 const TAIL_ON = new THREE.Color(1.15, 0.014, 0.014);
 
+/** where else a car could dip into a boost pad: under its middle, nose and tail, and the corners of its roof */
+const RIDE_PTS: [number, number, number][] = [[10, 0, -9], [60, 0, -7], [-42, 0, -7], [60, 32, -5], [60, -32, -5], [-42, 32, -5], [-42, -32, -5], [20, 26, 28], [20, -26, 28], [-36, 26, 28], [-36, -26, 28]];
+const RIDE_N = [0, 0, 0, 0], RIDE_V = new THREE.Vector3(), RIDE_Q = new THREE.Quaternion(), RIDE_E = new THREE.Euler();
+
 export class CarView {
   readonly group = new THREE.Group();
   private readonly paint: THREE.MeshPhysicalMaterial;
-  private wheels: { pivot: THREE.Group; spin: THREE.Group; r: number; front: boolean; z0: number }[] = [];
+  private wheels: { pivot: THREE.Group; spin: THREE.Group; r: number; front: boolean; z0: number; z: number }[] = [];
   private flames: THREE.Object3D[] = [];
   /** the jets' colour */
   private readonly jetC: THREE.Color;
@@ -765,7 +770,7 @@ export class CarView {
         leanWheelGeos.push(wg);
         pivot.add(spin);
         this.group.add(pivot);
-        this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0 });
+        this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0, z: z0 });
         continue;
       }
       const t = new THREE.Mesh(g.tyre, rubber);
@@ -780,7 +785,7 @@ export class CarView {
       cp.scale.set(wr, w * side, wr);
       pivot.add(spin, cp);
       this.group.add(pivot);
-      this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0 });
+      this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0, z: z0 });
     }
     if (leanWheelGeos.length) {
       const wheels = weld(mergeGeometries(leanWheelGeos)!);
@@ -865,6 +870,102 @@ export class CarView {
 
   /** Chromebook mode: each wheel's pose (in the car) for the one-mesh wheels' shader */
   private readonly wheelMats = Array.from({ length: 5 }, () => new THREE.Matrix4());
+  /** how the boost pad under it has the car raised: the body's lift, its slope along and across, each wheel's own */
+  private rode = { up: 0, along: 0, across: 0, wheel: [0, 0, 0, 0], on: false };
+  /** the points of this car's body that reach a pad first, whichever way up it is: the furthest out every way,
+   * and the lowest of its underside (found the first time it's near a pad) */
+  private skin: [number, number, number][] | null = null;
+  private outermost(): [number, number, number][] {
+    const out = [...RIDE_PTS], wheels = new Set<THREE.Object3D>(), all: THREE.Vector3[] = [];
+    for (const w of this.wheels) w.pivot.traverse((o) => wheels.add(o));
+    this.group.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(this.group.matrixWorld).invert(), m4 = new THREE.Matrix4();
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh, mat = m.material as THREE.ShaderMaterial | undefined;
+      if (!m.isMesh || wheels.has(o) || !mat || Array.isArray(mat) || mat.isShaderMaterial || mat.transparent || /wheels/.test(mat.customProgramCacheKey())) return;
+      m4.multiplyMatrices(inv, m.matrixWorld);
+      const a = m.geometry.attributes.position, step = Math.max(1, Math.floor(a.count / 4000));
+      for (let i = 0; i < a.count; i += step) all.push(new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(m4));
+    });
+    const best = (score: (v: THREE.Vector3) => number) => {
+      let b: THREE.Vector3 | null = null, k = -Infinity;
+      for (const v of all) {
+        const q = score(v);
+        if (q > k) [b, k] = [v, q];
+      }
+      if (b && k > -1e6) out.push([b.x, b.y, b.z]);
+    };
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (x || y || z) {
+      best((v) => v.x * x * 0.6 + v.y * y + v.z * z);
+      best((v) => v.x * x * 0.25 + v.y * y * 0.4 + v.z * z * 1.6);
+    }
+    for (let x = -70; x < 90; x += 20) for (const y of [-26, 0, 26]) for (const up of [-1, 1]) best((v) => (Math.abs(v.x - x) < 10 && Math.abs(v.y - y) < 13 ? v.z * up : -1e7));
+    return out.filter((q, i) => out.findIndex((o) => Math.hypot(o[0] - q[0], o[1] - q[1], o[2] - q[2]) < 1.5) === i);
+  }
+  /** ride over whatever boost pad is under it (padshape.ts): the wheels climb the ramp and roll across the top,
+   * the body lifts and tips with them, and nothing of it is ever in the pad. Call once the car's been placed,
+   * its wheels where the suspension has them */
+  overPads(dt: number): void {
+    const g = this.group, R = this.rode, p = g.position;
+    const near = p.z < 130 ? nearPad(p.x, p.y, 90) : null;
+    if (!near && !R.on) return;
+    const n = Math.min(4, this.wheels.length);
+    let up = 0, along = 0, across = 0, sx = 0, sy = 0;
+    const need = RIDE_N, level = RIDE_V.set(0, 0, 1).applyQuaternion(g.quaternion).z, upright = level > 0.5;
+    /** how deep in the pad a point of the car would be */
+    const deep = (x: number, y: number, z: number): number => {
+      RIDE_V.set(x, y, z).applyQuaternion(g.quaternion).add(p);
+      return Math.max(0, padHeight(RIDE_V.x, RIDE_V.y, near) - Math.max(RIDE_V.z, 0));
+    };
+    for (let i = 0; i < n; i++) {
+      const w = this.wheels[i], q = w.pivot.position;
+      need[i] = near && upright ? Math.max(deep(q.x, q.y, q.z - w.r), deep(q.x + w.r * 0.35, q.y, q.z - w.r * 0.937), deep(q.x - w.r * 0.35, q.y, q.z - w.r * 0.937), deep(q.x + w.r * 0.7, q.y, q.z - w.r * 0.714), deep(q.x - w.r * 0.7, q.y, q.z - w.r * 0.714)) : 0;
+      up += need[i] / n;
+      along += need[i] * q.x;
+      across += need[i] * q.y;
+      sx += q.x * q.x;
+      sy += q.y * q.y;
+    }
+    along /= sx || 1;
+    across /= sy || 1;
+    // (the springs take up the quick of it: the body follows a few hundredths of a second behind)
+    const k = (to: number, at: number) => at + (to - at) * (1 - Math.exp(-dt * (to > at ? 42 : 22)));
+    R.up = k(up, R.up);
+    R.along += (along - R.along) * (1 - Math.exp(-dt * 30));
+    R.across += (across - R.across) * (1 - Math.exp(-dt * 30));
+    // (but a wheel only goes so far up its arch, and the floor, the nose, the tail and the roof stay out of it too)
+    let more = 0;
+    const plane = (x: number, y: number) => R.up + R.along * x + R.across * y;
+    for (let i = 0; i < n; i++) more = Math.max(more, need[i] - 6 - plane(this.wheels[i].pivot.position.x, this.wheels[i].pivot.position.y));
+    if (near) {
+      // (tipped over, it's a corner that touches: a little to spare for what's between the points looked at)
+      const spare = 4.6 * Math.min(1, Math.max(0, (0.97 - level) * 12));
+      for (const [x, y, z] of (this.skin ??= this.outermost())) {
+        const d = deep(x, y, z);
+        if (d > 0) more = Math.max(more, d + spare - plane(x, y));
+      }
+    }
+    if (near && !upright) {
+      // (on its roof or its side: it lies on the highest of the pad anywhere under it)
+      let low = 1e3, h = 0;
+      for (const [x, y, z] of this.skin!) {
+        RIDE_V.set(x, y, z).applyQuaternion(g.quaternion).add(p);
+        low = Math.min(low, RIDE_V.z);
+        h = Math.max(h, padHeight(RIDE_V.x, RIDE_V.y, near), padHeight((RIDE_V.x + p.x) / 2, (RIDE_V.y + p.y) / 2, near));
+      }
+      more = Math.max(more, h > 0 ? h + 4.2 - Math.max(0, low) - R.up : 0);
+    }
+    R.up += Math.max(0, more);
+    for (let i = 0; i < n; i++) {
+      const q = this.wheels[i].pivot.position, d = THREE.MathUtils.clamp(need[i] - plane(q.x, q.y), -7, 7);
+      R.wheel[i] = d;
+      q.z += d;
+    }
+    R.on = !!near || R.up > 0.02 || Math.abs(R.along) + Math.abs(R.across) > 1e-4;
+    p.z += R.up;
+    g.quaternion.multiply(RIDE_Q.setFromEuler(RIDE_E.set(Math.atan(R.across), -Math.atan(R.along), 0)));
+  }
+
   private syncWheels(): void {
     if (!this.wheelMats.length || !chromebook()) return;
     for (let i = 0; i < this.wheels.length && i < 4; i++) {
@@ -945,8 +1046,10 @@ export class CarView {
       if (w.front) w.pivot.rotation.z = -steer * (car.onGround ? 1 : 0.6);
       const comp = car.wheelComp[i];
       const target = w.z0 + (car.wheelContact[i] ? Math.min(6, comp) - 1.5 : -3.5);
-      w.pivot.position.z += (target - w.pivot.position.z) * Math.min(1, dt * 25);
+      w.z += (target - w.z) * Math.min(1, dt * 25);
+      w.pivot.position.z = w.z;
     }
+    this.overPads(dt);
     if (!LEAN_CAR) {
       const on = car.input.throttle < -0.1 && vf > 80 ? 1 : car.input.handbrake && Math.abs(vf) > 80 ? 1 : 0;
       this.brake += (on - this.brake) * Math.min(1, dt * 22);
@@ -983,6 +1086,14 @@ export class CarView {
     mm.uniforms.uT.value = t;
     this.mach.visible = this.machK > 0.02 && !LEAN_CAR;
     this.jet(car.boosting, t, dt);
+  }
+
+  /** a replay's car, placed by the caller: its wheels put back where they were, then over any boost pad */
+  replayed(dt: number): void {
+    for (const w of this.wheels) w.pivot.position.z = w.z;
+    this.overPads(dt);
+    this.syncWheels();
+    if (LEAN_CAR) this.group.updateMatrix();
   }
 
   /** parked (the garage): wheels at rest, the jets lit or not */

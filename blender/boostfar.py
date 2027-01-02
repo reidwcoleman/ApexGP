@@ -117,6 +117,26 @@ def rock(g, c, size, seed, sub, lo, hi, rough=0.5, flat=None, top=None, soft=0.0
     return [(P[k][0] + c, N[k].normalized()) for k in range(len(P))]
 
 
+# what the shader is to make of a matt surface (in its gloss): bare rock, or a roof of leaves (world.ts, wildAt)
+ROCK, LEAFY = 0.04, 0.03
+
+
+def sprays(g, q, c, R, H, cell, lo, hi, per=26, size=4.6):
+    """leaf sprays all over a far clump of trees, so it ends in leaves and not in a smooth edge"""
+    if LOW:
+        return
+    c = Vector(c)
+    for k in range(per):
+        z = 1 - 1.25 * (k + 0.5) / per
+        a = k * 2.39996 + q.random()
+        d = Vector((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))
+        p = c + Vector((d.x * R, d.y * R, d.z * H)) * q.uniform(0.86, 1.08)
+        m = min(1, max(0, 0.35 + 0.5 * d.z + q.uniform(-0.2, 0.25)))
+        s = size * q.uniform(0.75, 1.25)
+        card(g, p, d + Vector((q.uniform(-0.5, 0.5), q.uniform(-0.5, 0.5), q.uniform(0, 0.5))), (q.uniform(-1, 1), q.uniform(-1, 1), 0.6), s, s, cell,
+             shade([lo[i] + (hi[i] - lo[i]) * m for i in range(3)], 1, min(1, 0.5 + 0.5 * max(0, d.z))), (d + Vector((0, 0, 0.3))).normalized())
+
+
 # ------------------------------------------------------------------ what both arenas have round the ground
 def dome(frame, joint, light, H=60.0, o=23.0, top=74.0):
     """ribs from the edge of the deck up over the ground to a ring, hoops between them, a parapet at the foot"""
@@ -167,10 +187,21 @@ def netpoles(col, cap, light=None, extra=None):
     """what holds the net over the pitch: tall blades standing round the wall, bending in over the top"""
     for nm, tc in (('pole_b', TB), ('pole_o', TO)):
         g = G()
-        P = [(0, 0, 0), (0, 0.35, 7), (0, 0.45, 14), (0, 0, 20.4), (0, -1.3, 23.2), (0, -4.0, 24.8)]
-        W = [0.42, 0.36, 0.3, 0.24, 0.17, 0.07]
-        loft(g, [[(-w * 0.45, y - w, z), (w * 0.45, y - w, z), (w * 0.45, y + w, z), (-w * 0.45, y + w, z)] for (x, y, z), w in zip(P, W)], 'solid', col, smooth=False)
-        g.tube([(x, y - w - 0.03, z) for (x, y, z), w in list(zip(P, W))[:5]], 0.05, 3, 'glow', L_(light or tc, 0.65))
+        K = [(0.35, -7, 0.46), (0, 0, 0.42), (0.35, 7, 0.36), (0.45, 14, 0.3), (0, 20.4, 0.24), (-1.5, 23.4, 0.16), (-4.2, 24.9, 0.06), (-7.5, 25.4, 0.02)]
+        # (one clean curve through those, round in section; steps closer together where it bends)
+        P, W = [], []
+        for k, steps in zip(range(1, 6), ((1, 1, 2, 2, 2) if LOW else (2, 2, 4, 5, 5))):
+            for i in range(steps + (k == 5)):
+                t, p = i / steps, K[k - 1:k + 3]
+                y, z, w = (0.5 * (2 * p[1][c] + (p[2][c] - p[0][c]) * t + (2 * p[0][c] - 5 * p[1][c] + 4 * p[2][c] - p[3][c]) * t * t + (3 * p[1][c] - p[0][c] - 3 * p[2][c] + p[3][c]) * t ** 3) for c in range(3))
+                P.append((0, y, z))
+                W.append(max(w, 0.05))
+        n = 5 if LOW else 10
+        loft(g, [[(math.cos(q / n * TAU) * w * 0.55, y + math.sin(q / n * TAU) * w, z) for q in range(n)] for (x, y, z), w in zip(P, W)], 'solid', col, smooth=True)
+        g.tube([(x, y - w - 0.03, z) for (x, y, z), w in list(zip(P, W))[:-2][::2 if LOW else 1]], 0.05, 3, 'glow', L_(light or tc, 0.65))
+        # collars where it's bolted together, and its foot
+        for c_, w in ((5.2, 0.42), (12.6, 0.36)):
+            g.box(0, 0.33, c_, w * 1.5, w * 2.5, 0.35, col=cap, bottom=True)
         g.box(0, 0, 0, 1.0, 1.5, 0.7, col=cap)
         if extra:
             extra(g, tc)
@@ -691,7 +722,7 @@ def jungle():
         return Vector((math.cos(t) * R1, math.sin(t) * R1, z))
     g = G()
     n = 72 if LOW else 170
-    RK, RK2, WETR = lin(0x8f866c, 0.05), lin(0x45443a, 0.05), lin(0x24332c, 0.35)
+    RK, RK2, WETR = lin(0x9a8f72, ROCK), lin(0x565344, ROCK), lin(0x24332c, 0.35)
     A_ = [27 + 126 * k / n for k in range(n + 1)]
     rowsj = [0, 2, 3, 4, 5, 6, 7, 9] if LOW else list(range(10))
     for k in range(n):
@@ -704,10 +735,10 @@ def jungle():
                 continue
             def tone(p):
                 if j in LEDGE and near > 1.5:
-                    return (*blend(MOSS, lin(0x6f9a30), 0.4 + NZ.noise(p * 0.12)), 0.02)
+                    return (*blend(MOSS, lin(0x6f9a30), 0.4 + NZ.noise(p * 0.12)), LEAFY)
                 c = blend(RK2, RK, 0.5 + 1.1 * NZ.noise(Vector((p.x * 0.05, p.y * 0.05, p.z * 0.3))))
                 c = blend(c, MOSS, 0.15 + 1.2 * NZ.noise(Vector((p.x * 0.07, p.y * 0.07, p.z * 0.05 + 3))))
-                return (*blend(WETR, c, (near - 0.9) * 1.3), 0.05)
+                return (*blend(WETR, c, (near - 0.9) * 1.3), ROCK)
             g.poly([p[:] for p in P], 'solid', [tone(p) for p in P])
             if j in LEDGE and near > 1.6 and k % (3 if LOW else 2) == 0:
                 p = P[2].lerp(P[3], 0.5)
@@ -716,7 +747,7 @@ def jungle():
         # (the forest floor on top)
         P = [cliff(a1, 9), cliff(a0, 9)]
         back = [Vector((p.x * 1.55, p.y * 1.55, p.z + 5 * min(1, p.z / 20))) for p in P]
-        g.poly([P[0][:], P[1][:], back[1][:], back[0][:]], 'solid', (*blend(MOSS, lin(0x2f5a1c), 0.6), 0.0))
+        g.poly([P[0][:], P[1][:], back[1][:], back[0][:]], 'solid', (*blend(MOSS, lin(0x2f5a1c), 0.6), LEAFY))
     mesh('cliffs', g)
     put('cliffs')
     g = G()
@@ -864,7 +895,8 @@ def jungle():
             a, d = j * 2.4, 6.0 * math.sqrt(j)
             c = lin([0x2c5f1f, 0x3f7a26, 0x24522a, 0x56852c][(j + k) % 4], 0.0)
             hi = blend(c, lin(0xa8c24a), 0.55)
-            rock(g, (math.cos(a) * d, math.sin(a) * d, 13 + q.uniform(-2, 3)), (7.5, 7.5, 6.0), 100 + k * 7 + j, 2, (*blend(c, (0, 0, 0), 0.45), 0.0), (*hi, 0.0), 0.55, flat=-6.0, soft=0.55)
+            rock(g, (math.cos(a) * d, math.sin(a) * d, 13 + q.uniform(-2, 3)), (7.5, 7.5, 6.0), 100 + k * 7 + j, 2, (*blend(c, (0, 0, 0), 0.45), LEAFY), (*hi, LEAFY), 0.55, flat=-6.0, soft=0.9)
+            sprays(g, q, (math.cos(a) * d, math.sin(a) * d, 13), 7.6, 6.2, 'broad', blend(c, (0, 0, 0), 0.25), hi)
         mesh(f'far_roof{k}', g)
     for k in range(92 if not LOW else 70):
         a = k * 2.39996
@@ -886,8 +918,8 @@ def jungle():
         W0 = [1.0, 0.86, 0.9, 0.78, 0.74, 0.5, 0.12]
         H_ = [120, 95, 150][k]
         secs = [[(math.cos(i / n * TAU) * W * (24 + 9 * NZ.noise(Vector((math.cos(i / n * TAU) * 1.4 + k * 5, math.sin(i / n * TAU) * 1.4, t * 3)))), math.sin(i / n * TAU) * W * (24 + 9 * NZ.noise(Vector((math.cos(i / n * TAU) * 1.4 + k * 5, math.sin(i / n * TAU) * 1.4, t * 3 + 4)))), H_ * t) for i in range(n)] for t, W in zip(zs, W0)]
-        gr, rk = lin(0x3c6b2a, 0), lin(0x9a9a86, 0)
-        loft(g, secs, 'solid', lambda i, j: (*blend(rk, gr, (0.95 if i in (0, 4, 5) else 0.25) + 0.7 * NZ.noise(Vector((i * 1.7, j * 0.8, k)))), 0), smooth=False)
+        gr, rk = lin(0x3c6b2a, ROCK), lin(0x9a9a86, ROCK)
+        loft(g, secs, 'solid', lambda i, j: (*blend(rk, gr, (0.95 if i in (0, 4, 5) else 0.25) + 0.7 * NZ.noise(Vector((i * 1.7, j * 0.8, k)))), ROCK), smooth=True)
         mesh(f'far_karst{k}', g)
     for k, (a, d, s) in enumerate(((8, 330, 0.9), (22, 400, 1.3), (-14, 380, 1.1), (-34, 330, 0.8), (-52, 420, 1.35), (172, 340, 1.0), (186, 410, 1.25), (158, 420, 1.2), (207, 350, 0.9), (226, 400, 1.2), (246, 380, 0.85), (-68, 370, 0.9), (52, 420, 1.35), (78, 460, 1.5), (104, 430, 1.4), (128, 440, 1.45), (275, 430, 1.2))):
         t = math.radians(a)
@@ -1125,7 +1157,7 @@ def reef():
         g = G()
         rr = random.Random(20 + k)
         size = [(13, 10, 12), (10, 12, 17), (15, 11, 9), (9, 9, 22), (17, 12, 14)][k]
-        pts = rock(g, (0, 0, 0), size, 30 + k, 3, LO, HI, 0.62, flat=-1.0, top=TOP, soft=0.45)
+        pts = rock(g, (0, 0, 0), size, 30 + k, 3, (*LO[:3], ROCK), (*HI[:3], ROCK), 0.62, flat=-1.0, top=TOP, soft=0.85)
         mesh(f'mound{k}', g)
         MESH[f'mound{k}'].name = f'mound{k}'
         up = [(p, n) for p, n in pts if n.z > 0.25 and p.z > size[2] * 0.3]

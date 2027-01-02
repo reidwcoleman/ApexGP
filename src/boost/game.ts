@@ -2130,6 +2130,7 @@ export class Game {
         v.group.visible = cf.alive;
         v.group.position.set(cf.p[0] + (cg.p[0] - cf.p[0]) * fk, cf.p[1] + (cg.p[1] - cf.p[1]) * fk, cf.p[2] + (cg.p[2] - cf.p[2]) * fk);
         v.group.quaternion.set(cf.q[0], cf.q[1], cf.q[2], cf.q[3]).slerp(rq.set(cg.q[0], cg.q[1], cg.q[2], cg.q[3]), fk);
+        v.replayed(dt);
         v.boostVis = cf.boost ? 1 : v.boostVis * 0.8;
         v.showTag(false);
         if (cf.boost) this.trail(i, new V3(v.group.position.x, v.group.position.y, v.group.position.z), v.group.quaternion, new V3(), 1, Math.max(0.35, this.speedAt(i0)));
