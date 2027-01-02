@@ -89,7 +89,7 @@ export class World {
   private node(b: Body, i: number, s: Solid) { const p = b.p, k = i * 3; if (!s.on || !this.probe(s, p[k], p[k + 1], p[k + 2], .006)) return; const q = this.q, u = s.moving ? this.at(s, p[k], p[k + 1], p[k + 2]) : ZERO; s.load += this.press(b, i, q[0], q[1], q[2], q[3], u[0], u[1], u[2], s.mu, b.b.M[i]) }
   /** posts, and the upright corners of boxes, reach between the nodes: pushed against the edges of the sheet metal */
   private edges(b: Body, s: Solid) {
-    if (!s.on) return
+    if (!s.on || s.plain) return
     if (s.kind === 1) { this.post(b, s, s.x, s.y, s.z, s.r, s.h); return } if (s.hx < .02 || s.hz < .02 || s.hy < .15) return
     const m = s.m, r = .03; for (let k = 0; k < 4; k++) { const a = (k & 1 ? 1 : -1) * (s.hx - r), c = (k & 2 ? 1 : -1) * (s.hz - r); this.post(b, s, s.x + m[0] * a + m[6] * c, s.y + m[1] * a + m[7] * c, s.z + m[2] * a + m[8] * c, r, s.hy) }
   }

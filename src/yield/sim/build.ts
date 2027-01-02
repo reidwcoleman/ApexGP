@@ -8,7 +8,7 @@ export const CLASS: Record<string, Cls> = {
   cell: C(6.0e6, .10, 27e3, 2.2, .75), roof: C(4.0e6, .10, 15e3, 1.6, .80), rail: C(4.5e6, .10, 3.5e3, 1.3, .90), sub: C(6.0e6, .10, 15.5e3, 1.5, .60), tail: C(2.4e6, .22, 5.5e3, 1.3, .80), skin: C(1.5e6, .22, 3.4e3, 1.4, .85), core: C(1.6e6, .09, 3e3, 1.2, .70),
   panel: C(4.5e5, .22, 950, 1.3, .90), door: C(1.1e6, .22, 4.2e3, 1.7, .85), bumper: C(3.6e5, .22, 1.0e3, 1.2, 1.1), beam: C(2.6e6, .10, 14e3, 1.2, .80), engine: C(9.0e6, .12, 4e5, 4, .8), hub: C(9.0e6, .12, 1.6e5, 2, .6), bed: C(1.8e6, .09, 11e3, 1.5, .85),
   // joints (they let go all at once: y is where they bend, s the stretch at which they tear off)
-  hinge: C(1.3e6, .10, 15e3, .6, .30), latch: C(1.0e6, .10, 8.5e3, .5, .16), bolt: C(1.2e6, .10, 9e3, .6, .22), mount: C(3.0e6, .10, 20e3, .6, .30), mountB: C(1.8e6, .10, 24e3, .8, .45), clip: C(2.2e5, .10, 1.4e3, .4, .25),
+  hinge: C(1.3e6, .10, 15e3, .6, .30), latch: C(1.0e6, .10, 8.5e3, .5, .16), bolt: C(1.2e6, .10, 9e3, .6, .22), mount: C(3.0e6, .10, 20e3, .6, .30), mountB: C(1.8e6, .10, 24e3, .8, .45), clip: C(4.5e5, .15, 1.8e3, .4, .25),
   arm: C(7.0e6, .10, 52e3, .7, .15), armU: C(6.0e6, .10, 40e3, .7, .18), tierod: C(6.0e6, .10, 26e3, .5, .16), strut: C(0, 0, 1e9, 0, 1e9), support: C(5.0e5, .12, 9e3, 1, 1e9, 1),
   crate: C(7e5, .10, 9e3, 1, .5), steel: C(1.2e6, .10, 7e3, 1.4, 1.2), soft: C(4e4, .20, 3e2, .5, 1.5), bale: C(6e4, .35, 5e2, .8, .6), cone: C(9e3, .18, 1e9, 0, 3),
 }

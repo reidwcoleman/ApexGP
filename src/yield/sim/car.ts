@@ -52,7 +52,7 @@ export class Car {
     if (fwd && rwd) { const d = ((w[0].w + w[1].w) - (w[2].w + w[3].w)) * 60; each(0, 1, T * s.split - d); each(2, 3, T * (1 - s.split) + d) } else if (fwd) each(0, 1, T); else each(2, 3, T)
     // the engine turns against its mounts, the axle against the body
     for (let k = 0; k < 4; k++) {
-      const o = w[k], e = k >> 1; let B = bk * s.brake * (e ? 1 - s.bias : s.bias) / 2 * 1.0; if (this.abs && bk > .1 && Math.abs(sp) > 2.5 && o.con) { const sl = (Math.abs(o.vx) - Math.abs(o.w * o.r)) / (Math.abs(o.vx) + .5); if (sl > .13) B *= Math.max(.05, 1 - (sl - .13) * 9) } if (e) B += q.hand * s.brake * .42; if (!this.live && !this.in.brake && Math.abs(sp) < 2 && this.hold) B += 1500; o.brake = B
+      const o = w[k], e = k >> 1; let B = bk * s.brake * (e ? 1 - s.bias : s.bias) / 2 * 1.0; if (this.abs && bk > .1 && Math.abs(sp) > 2.5 && o.con) { const sl = (Math.abs(o.vx) - Math.abs(o.w * o.r)) / (Math.abs(o.vx) + .5); if (sl > .13) B *= Math.max(.05, 1 - (sl - .13) * 9) } if (e) B += q.hand * s.brake * .42; if (this.live && th < .02 && bk < .02 && Math.abs(sp) < .9) B += 900; if (!this.live && !this.in.brake && Math.abs(sp) < 2 && this.hold) B += 1500; o.brake = B
       if (o.drive) { const t = -o.drive, a = o.a; W.load(b, this.back, o.c, 0, 0, 0, t * a[0], t * a[1], t * a[2]) }
     }
     // ---- air
@@ -66,7 +66,7 @@ export class Car {
   /** what need not be looked at every step: heat, leaks, fire, what has come loose */
   private slow(W: World, dt: number, th: number) {
     const b = this.b, J = this.joints, X = b.broken, d = b.b.def; const g = this.g; for (let c = 0; c < 3; c++) { const a = (b.vel[c] - this.pv[c]) / dt / 9.81; g[c] += (a - g[c]) * .35; this.pv[c] = b.vel[c] } const G = Math.hypot(g[0], g[1], g[2]); if (G > b.peakG) b.peakG = G
-    const h = (q: number[]) => { let m = 0; for (const i of q) m = Math.max(m, b.hurt[i]); return m }, r = h(d.rad); if (r > .10 && this.leak < .5) { this.leak = Math.min(1, r * 2); W.events.push({ t: EV.break, body: b.id, x: b.p[d.rad[0] * 3], y: b.p[d.rad[0] * 3 + 1], z: b.p[d.rad[0] * 3 + 2], e: 0, name: 'radiator' }) }
+    const h = (q: number[]) => { let m = 0; for (const i of q) m = Math.max(m, b.hurt[i]); return m }, r = h(d.rad); if (r > .10) { const first = !this.leak; this.leak = Math.min(1, Math.max(this.leak, r * 2)); if (first) W.events.push({ t: EV.break, body: b.id, x: b.p[d.rad[0] * 3], y: b.p[d.rad[0] * 3 + 1], z: b.p[d.rad[0] * 3 + 2], e: 0, name: 'radiator' }) }
     this.coolant = Math.max(0, this.coolant - this.leak * dt * .05); const run = this.on && this.rpm > 300; this.temp += ((run ? 88 + (1 - this.coolant) * (80 + 130 * th) : 30) - this.temp) * dt * (run ? .035 : .004); if (this.temp > 128) this.health = Math.max(0, this.health - dt * .03 * (this.temp - 128) / 20)
     const e = h(d.engine); if (e > .12) this.health = Math.min(this.health, Math.max(0, 1 - (e - .12) * 1.8)); const loose = X[J.mountL] + X[J.mountR] + X[J.mountB]; if (loose >= 2 && this.driveOk) { this.driveOk = false } if (loose === 3 || this.health <= .02) this.on = false
     if (h(d.tank) > .16 && !this.fuelLeak) { this.fuelLeak = true } if (this.fuelLeak) { this.fuel = Math.max(0, this.fuel - dt * .012); if (!this.fire && (b.scrape > 60 && b.maxV > 6 || this.temp > 150) && Math.random() < dt * .8) this.fire = .02 } if (!this.fire && this.temp > 165 && Math.random() < dt * .05) this.fire = .02; if (this.fire) { this.fire = Math.min(1, this.fire + dt * .05); this.health = Math.max(0, this.health - dt * .04 * this.fire) }

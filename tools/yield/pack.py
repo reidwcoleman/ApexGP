@@ -1,0 +1,10 @@
+"""assets-src/yield/<id>.npz + .json -> public/yield/cars/<id>.gz   (json length, json, positions, normals + occlusion, material, part, triangles)"""
+import numpy as np, json, gzip, os, sys; R = os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + '/../..'); S = R + '/assets-src/yield/'; O = R + '/public/yield/cars/'; os.makedirs(O, exist_ok=True)
+for id in sys.argv[1:] or [f[:-4] for f in os.listdir(S) if f.endswith('.npz')]:
+    z = np.load(S + id + '.npz'); J = json.load(open(S + id + '.json')); P, N, T, M, I, A = [z[k] for k in 'PNTMIO']
+    # triangles in the order of their parts, points in the order they are used (packs smaller, draws faster)
+    T = T[np.argsort(I[T[:, 0]], kind='stable')]; u, first = np.unique(T.ravel(), return_index=True); o = u[np.argsort(first)]; mp = np.zeros(len(P), np.uint32); mp[o] = np.arange(len(o)); T = mp[T]; P, N, M, I, A = P[o], N[o], M[o], I[o], A[o]
+    # the same point in the same material is one vertex
+    k = np.concatenate([np.round(P * 5000), np.round(N * 127), M[:, None], I[:, None]], 1).astype(np.int32); _, f, inv = np.unique(k, axis=0, return_index=True, return_inverse=True); inv = inv.ravel(); rk = np.argsort(np.argsort(f)); T = rk[inv[T]].astype(np.uint32); f = np.sort(f); P, N, M, I, A = P[f], N[f], M[f], I[f], A[f]; T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
+    J['nv'], J['nt'] = len(P), len(T); h = json.dumps(J, separators=(',', ':')).encode(); h += b' ' * (-len(h) % 4); q = np.round(P * 5000).astype(np.int16); na = np.concatenate([np.round(N * 127).astype(np.int8), np.round(A[:, None] * 127).astype(np.int8)], 1)
+    b = np.uint32([len(h)]).tobytes() + h + q.T.tobytes() + na.T.tobytes() + M.tobytes() + I.tobytes(); b += b'\0' * (-len(b) % 4); d = np.diff(T.astype(np.int64).ravel(), prepend=0).astype(np.int32); b += ((d << 1) ^ (d >> 31)).astype(np.uint32).tobytes(); g = gzip.compress(b, 9); open(O + id + '.gz', 'wb').write(g); print(id, len(P), 'points', len(T), 'triangles', len(g) // 1024, 'KB')

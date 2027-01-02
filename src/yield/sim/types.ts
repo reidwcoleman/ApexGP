@@ -13,6 +13,6 @@ export interface Input { throttle: number; brake: number; steer: number; hand: n
 /** a thing that does not give way: a box (half sizes, turned by the matrix m, rows = its axes) or a round post or log */
 export interface Solid {
   kind: 0 | 1; x: number; y: number; z: number; hx: number; hy: number; hz: number; m: Float64Array; r: number; h: number
-  v: number[]; w: number[]; mu: number; mat: number; rad: number; id: number; moving?: boolean; load: number; on: boolean
+  v: number[]; w: number[]; mu: number; mat: number; rad: number; id: number; moving?: boolean; plain?: boolean; load: number; on: boolean
 }
 export const EV = { hit: 0, break: 1, glass: 2, tyre: 3, scrape: 4, lamp: 5 } as const

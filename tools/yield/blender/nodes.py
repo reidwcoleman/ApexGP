@@ -147,6 +147,8 @@ def nodes(S, I, E):
         cols = [-1, -.66, -.33, 0, .33, .66, 1]; G = []
         for r, y in enumerate(yy): G.append([N.add(f'{pn}{r}{k}', fx(f, y), 1, pn, 'bumper') for k, f in enumerate(cols)])
         br = [N.add(f'{pn}b{k}', (x, ybeam, zbeam), 1, pn, 'beam') for k, x in enumerate((-.56, -.19, .19, .56))]; N.net([q for r in G for q in r] + br, .50, lambda i, j: 'beam' if N.Z[i] == N.Z[j] == 'beam' else 'bumper', 6); N.beam(br[0], br[2], 'beam'); N.beam(br[1], br[3], 'beam'); N.beam(br[0], br[3], 'beam'); N.quads(G, C)
+        for r in G: [N.beam(r[k], r[k + 2], 'bumper') for k in range(5)]; N.beam(r[0], br[0], 'bumper'); N.beam(r[6], br[3], 'bumper')
+        for r in G: N.beam(r[0], br[1], 'bumper'); N.beam(r[6], br[2], 'bumper')
         N.tie(pn + 'mountR', br[:2], rails_[1], 'mountB', .9, 3); N.tie(pn + 'mountL', br[2:], rails_[0], 'mountB', .9, 3); return G, br
     aA = az(ZF + RA + .05, .45); aB = TL - az(ZR - RA - .05, .45); sgn = lambda f: 1 if f >= 0 else -1; bo = S.get('bumpOut', 0)
     gf_ = lambda f, y: tub(A([abs(f) ** .9 * aA]), A([y]))[0] * [sgn(f), 1, 1] - [0, 0, .012]; gr_ = lambda f, y: tub(A([TL - abs(f) ** .9 * aB]), A([y]))[0] * [sgn(f), 1, 1] + [0, 0, .012]
@@ -172,6 +174,10 @@ def nodes(S, I, E):
         for s in (0, 1): N.quads(gL[s], (0, .7, ZR)); N.T.append(tri(N, gL[s][1][0], gL[s][1][1], lo[s][0], C)); N.T.append(tri(N, gL[s][1][2], gL[s][1][3], lo[s][1], C)); N.tie(f'bedBolt{s}', [fb_[0][s], fb_[1][s], fb_[2][s], gL[s][1][1]], rear[s] + [picks[2 + s][0], picks[2 + s][2], gf[4][1 + s]], 'bolt', .8, 4, 3.); N.tie(f'bedRest{s}', [fb_[1][s], fb_[2][s], gL[s][1][2]], [st[2 + s], rear[s][2]], 'support', .8, 2)
         G = [face(0, yT), face(1, yL)]; kb = [N.add(f'tb{k}', A(fb(x, (yT + yL) / 2)) + [0, 0, .07], 1, 'trunk', 'panel') for k, x in enumerate((.4, -.4))]; al2 = G[0] + G[1] + kb; N.net(al2, .8, 'panel', 7); N.quads(G, C); ends = [gL[0][0][3], gL[0][1][3], gL[1][0][3], gL[1][1][3], *fb_[2]]
         N.tie('trunkHinge', [G[1][0], G[1][3], G[1][1], G[1][2]], ends, 'hinge', .7, 3); N.tie('trunkLatch', [G[0][0], G[0][3]], ends, 'latch', .6, 2)
+    if not truck:
+        for sd, k_, nm_ in ((0, 6, 'L'), (1, 0, 'R')): N.tie('bRclip' + nm_, [br[0][k_], br[1][k_]], [skin[sd][2][0], skin[sd][1][2], skin[sd][1][3], skin[sd][1][1]], 'clip', .8, 3); N.tie('bRtop' + nm_, [br[1][k_ - 1 if k_ else 1]], [skin[sd][1][3], tp[1][(0, 3)[sd]], tp[0][(0, 3)[sd]]], 'clip', .8, 3)
+    else:
+        for sd, k_, nm_ in ((0, 6, 'L'), (1, 0, 'R')): N.tie('bRclip' + nm_, [br[0][k_], br[1][k_]], [lo[sd][1], gL[sd][1][2], gL[sd][1][3]], 'clip', .9, 3)
     # ------------------------------------------------ wheels: uprights and arms
     for k in range(4):
         s = sub(k); z = (ZF, ZR)[k // 2]; m = S.get('hub', 9.5); u = [N.add(f'k{n}{k}', p, m, 'hub%d' % k, 'hub') for n, p in (('l', (s * (xw - .07), YW - .125, z + .01)), ('u', (s * (xw - .12), YW + .17, z - .01)), ('t', (s * (xw - .08), YW - .05, z + (-.15 if k < 2 else .15))), ('o', (s * (xw + .085), YW + .01, z + (.05 if k < 2 else -.05))))]
