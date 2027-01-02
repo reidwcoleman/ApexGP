@@ -714,7 +714,7 @@ export class CarView {
       // (the glass, the carbon trim and the grille join them, in flat colours: 3 draws fewer)
       const flat = new Map<THREE.Mesh, THREE.Color>([
         [glassMesh, new THREE.Color(0x0b0e16)],
-        [carbonMesh, new THREE.Color(0x1a1c22)],
+        [carbonMesh, new THREE.Color(0x2b2e36)],
         [grilleMesh, new THREE.Color(0x16181c)],
         [blackMesh, new THREE.Color(0x0c0d10)],
         [metalMesh, new THREE.Color(0x8d949f)],

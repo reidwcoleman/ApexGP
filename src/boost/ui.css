@@ -1088,3 +1088,29 @@ body > .cb-note { top: 84px !important; bottom: auto !important; left: 50% !impo
 #ui .camtag { border-radius: 6px; background: rgba(13, 15, 22, 0.82); box-shadow: none; font: 600 14px var(--text); }
 #ui .keys kbd { background: rgba(255, 255, 255, 0.16); color: #fff; font: 700 14px var(--text); border-radius: 6px; }
 #ui .keys { border-radius: 10px; }
+
+/* the lobby: who's in and Start always in sight, the settings scrolling between them */
+#ui .lobby .box { padding: 24px 28px 0; }
+#ui .lobby .box > .row { position: sticky; bottom: -18px; margin: 4px -28px 0; padding: 14px 28px 16px; border-radius: 0 0 16px 16px; background: #0d1018; z-index: 2; }
+#ui .lobby #l-start { min-width: 220px; justify-content: center; font: 800 27px/1 var(--display); text-transform: uppercase; padding: 13px 30px; }
+#ui .lobby .title::first-letter { text-transform: uppercase; }
+#ui .lobby .code small, #ui .lobby .code button { font: 600 15px var(--text); letter-spacing: 0; text-transform: none; }
+#ui .lobby .lme-car strong, #ui .lobby .lme-name input { font: 700 18px var(--text); }
+#ui .lobby .lme-car .lg-go { font: 700 15px var(--text); background: rgba(255, 255, 255, 0.14); color: #fff; }
+#ui .lobby .lme-car small, #ui .lobby .lme-car em, #ui .lobby .lme-name label { font-size: 14px; }
+#ui .lobby .team { min-height: 118px; }
+#ui .team h3 button, #ui .dice { font: 700 15px var(--text); }
+#ui .namecard { border: 0; background: var(--panel-2); box-shadow: none; padding: 18px; }
+#ui .namecard b { font: 800 34px/1 var(--display); text-transform: uppercase; }
+#ui .namecard small { font-size: 15px; }
+#ui .namecard input { font: 700 19px var(--text); }
+#ui .setup .su-head small { font: 600 16px var(--text); color: var(--dim); }
+#ui .setup .su-head h2 { font: 800 46px/1 var(--display); text-transform: uppercase; }
+#ui .setup .row { display: flex; justify-content: flex-end; gap: 12px; }
+#ui .setup .row .mbtn { width: auto; }
+#ui .su-card b { font: 700 19px var(--text); }
+#ui .su-card :is(em, kbd) { font-size: 15px; }
+#ui .presets .preset b { font: 700 18px var(--text); }
+#ui .presets .preset small { font-size: 14px; }
+#ui .slider span { font-size: 15px; }
+#ui .slider b { font: 700 16px var(--text); font-variant-numeric: tabular-nums; }

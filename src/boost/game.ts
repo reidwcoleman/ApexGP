@@ -2562,7 +2562,8 @@ export class Game {
     const lift = onTable ? PODIUM_H : 0;
     v.group.position.set(0, 0, v.rest + lift);
     // (the showroom: the car turns on the turntable; the garage: it stands still and the camera goes round)
-    if (this.hero) v.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.time * 0.22 + 2.2);
+    // (it sways about its best side, nose toward you: all the way round it showed its back half the time)
+    if (this.hero) v.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (this.inStudio ? -Math.PI / 2 - 0.2 : -0.75) - 0.35 - 0.75 * Math.cos(this.time * 0.24));
     else v.group.quaternion.identity();
     v.group.visible = true;
     const boosting = this.previewTrail || this.showBoost;
