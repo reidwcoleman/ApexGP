@@ -16,7 +16,7 @@ const n = await p.evaluate(async () => {
   const seen = [], late = [];
   // (an arena's file may still be on its way: nothing's been looked at till it's up)
   const up = async (m) => { const t = performance.now(); while (g.stage.map.id !== m && performance.now() - t < 20000) await raf(); if (g.stage.map.id !== m) late.push(m); };
-  for (const m of ['park', 'tokyo', 'miami', 'sakura', 'jungle', 'reef'])
+  for (const m of ['park', 'tokyo', 'miami', 'temple', 'jungle', 'reef'])
     for (const w of m === 'reef' ? ['clear'] : m === 'jungle' ? ['clear', 'cloudy', 'fog', 'rain', 'storm'] : ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'blizzard'])
       for (const t of m === 'park' && (w === 'clear' || w === 'rain') ? ['morning', 'day', 'sunset', 'night'] : ['day']) {
         g.setLook(m, t, w);

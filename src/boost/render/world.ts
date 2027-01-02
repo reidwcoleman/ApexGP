@@ -1,15 +1,16 @@
 import * as THREE from 'three';
+import { MIST_GLSL } from './skies.ts';
 import { chromebook } from '../../core/chromebook';
 import { GRADE_U } from './grade.ts';
 import type { MapId, MapLook, TimeLook } from './looks.ts';
 import { crossing, dolphins, GROUND_MIAMI, MIAMI_GLSL, rounds } from './miami.ts';
-import { bubbles, CAUSTIC_GLSL, GROUND_JUNGLE, GROUND_REEF, GROUND_SAKURA, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
+import { bubbles, CAUSTIC_GLSL, GROUND_JUNGLE, GROUND_REEF, GROUND_TEMPLE, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
 import { spirits, type Spirit } from './spirits.ts';
 import { loadRange } from './surround.ts';
 
 /**
  * The worlds round the pitch, modelled in Blender (blender/boostmaps.py, packed to public/boost/<map>.bin):
- * the park, Neo Tokyo, Miami Keys (see miami.ts), and further out (see places.ts) Jade Falls, Hanami Castle and Coral Deep. Each thing in the file is one mesh with many places. What stands still is
+ * the park, Neo Tokyo, Miami Keys (see miami.ts), and further out (see places.ts) Jade Falls, Mist Temple and Coral Deep. Each thing in the file is one mesh with many places. What stands still is
  * baked into one mesh per kind of surface (a handful of draws for a whole city); the trees, the flags
  * and the crowd, which sway, are drawn instanced. The file's material names say how a surface is shaded (see blender/boostmaps.py),
  * all by one small family of shaders with their own light: the sun and sky of the time of day, the
@@ -201,7 +202,7 @@ let floorNow: MapId = 'park';
 export function useFloor(id: MapId): void {
   floorNow = id;
   // (grass is the park's, wherever it grows)
-  const t = FLOORS.get(id === 'jungle' || id === 'sakura' ? 'park' : id);
+  const t = FLOORS.get(id === 'jungle' || id === 'temple' ? 'park' : id);
   if (t) WORLD_U.uTurf.value = t;
   if (t || id !== 'reef') return;
   void new THREE.TextureLoader().loadAsync(`${FLOOR_BASE}deck_${id}.webp`).then((x) => {
@@ -255,7 +256,7 @@ export async function fetchWorld(id: MapId): Promise<void> {
 }
 /** the other arenas brought into the browser's own store while nothing much is happening, not unpacked: picking one is quick, and none costs anything until then */
 export function fetchRest(): void {
-  const list = (['tokyo', 'miami', 'sakura', 'jungle', 'reef', 'park'] as MapId[]).filter((m) => !HERE.has(m)).flatMap(filesOf);
+  const list = (['tokyo', 'miami', 'temple', 'jungle', 'reef', 'park'] as MapId[]).filter((m) => !HERE.has(m)).flatMap(filesOf);
   const next = (): void => {
     const f = list.shift();
     if (f) void fetch(FLOOR_BASE + f, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => 0).then(() => setTimeout(next, 250));
@@ -296,6 +297,8 @@ const U = {
   uFogCol: { value: new THREE.Color() },
   uZen: { value: new THREE.Color() },
   uHaze: { value: 0.0002 },
+  /** mist lying low in the distance (the temple's) */
+  uMist: { value: 0 },
   /** 0 by day … 1 in the dark */
   uNight: { value: 0 },
   /** the floodlights: how much spills off the pitch */
@@ -337,7 +340,7 @@ attribute float aId;
 #ifdef W_LEAN
 // (Chromebook mode: the light and the haze at the corners)
 uniform vec3 uSunDir, uSunCol, uSky, uGnd, uFogCol;
-uniform float uHaze, uNight, uFlood, uNeon, uSnow, uScorer;
+uniform float uHaze, uNight, uFlood, uNeon, uSnow, uScorer, uMist;
 varying vec3 vL; varying vec4 vF; varying float vKind;
 const vec3 CYAN = vec3(0.08, 0.62, 1.0);
 const vec3 MAGE = vec3(1.0, 0.1, 0.52);
@@ -350,12 +353,18 @@ vec3 lightAt(vec3 w, vec3 n, float ao){
   vec3 ne = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(w.x * 0.03 + 1.0) * 0.6 + n.x * 0.7 + n.z * 0.4));
   return L + ne * uNeon * (0.22 + 0.62 * exp(-max(w.y, 0.0) / 26.0)) * ao;
 }
+${MIST_GLSL}
+vec3 mistAt(vec3 v){ return mistIn(v, uSunDir); }
 vec4 hazeAt(vec3 w, float k){
   vec3 q = w - cameraPosition;
   float d = length(q);
   float f = clamp(1.0 - exp(-d * uHaze * k), 0.0, 0.96);
   float s = max(dot(q / d, uSunDir), 0.0);
   vec3 fc = uFogCol + uSunCol * s * s * s * 0.12 + mix(MAGE, CYAN, 0.5 + 0.5 * sin(atan(q.z, q.x) * 2.0 + 0.6)) * uNeon * 0.17 * exp(-max(w.y, 0.0) / 75.0);
+  if (uMist > 0.0) {
+    fc = mistAt(q / d);
+    f = 1.0 - (1.0 - f) * exp(-uMist * max(d - 105.0, 0.0) * exp(-max(w.y + 4.0, 0.0) / 30.0));
+  }
   return vec4(fc * f, 1.0 - f);
 }
 #endif
@@ -479,7 +488,7 @@ void main(){
 
 const COMMON = /* glsl */ `
 uniform vec3 uSunDir, uSunCol, uSky, uGnd, uFogCol, uZen;
-uniform float uHaze, uNight, uFlood, uNeon, uSnow, uWet, uT, uEx, uScorer, uCityOn;
+uniform float uHaze, uNight, uFlood, uNeon, uSnow, uWet, uT, uEx, uScorer, uCityOn, uMist;
 uniform sampler2D uLeaves, uSigns, uScreen, uShade, uRoad, uNoise, uTurf;
 uniform float uSea;
 ${CAUSTIC_GLSL}
@@ -521,6 +530,8 @@ vec3 lit(vec3 alb, vec3 n, float gloss, float ao){
   L += sky * f * gloss * 0.8 * ao + uSunCol * pow(max(dot(r, uSunDir), 0.0), 20.0 + 160.0 * gloss) * gloss * 1.2;
   return L;
 }
+${MIST_GLSL}
+vec3 mistAt(vec3 v){ return mistIn(v, uSunDir); }
 #ifdef W_LEAN
 varying vec3 vL; varying vec4 vF; varying float vKind;
 #define air(c, k) ((c) * vF.a + vF.rgb)
@@ -532,7 +543,11 @@ vec3 air(vec3 c, float k){
   vec3 fc = uFogCol + uSunCol * pow(max(dot(q / d, uSunDir), 0.0), 6.0) * 0.12;
   // (the city's haze glows from the streets up)
   fc += mix(MAGE, CYAN, 0.5 + 0.5 * sin(atan(q.z, q.x) * 2.0 + 0.6)) * uNeon * 0.17 * exp(-max(vW.y, 0.0) / 75.0);
-  return mix(c, fc, clamp(f, 0.0, 0.96));
+  if (uMist > 0.0) {
+    fc = mistAt(q / d);
+    f = 1.0 - (1.0 - f) * exp(-uMist * max(d - 105.0, 0.0) * exp(-max(vW.y + 4.0, 0.0) / 30.0));
+  }
+  return mix(c, fc, clamp(f, 0.0, 0.985));
 }
 #endif
 float octW(vec3 w){ vec2 p = abs(w.xz); return max(max(p.x - 40.96, p.y - 51.2), (p.x + p.y - 80.64) * 0.7071); }
@@ -859,8 +874,11 @@ const FRAG: Record<string, string> = {
     float r = h1(vId * 1.7 + 2.0), r2 = h1(vId * 2.9 + 11.0);
     vec3 team = mix(vec3(0.03, 0.16, 0.85), vec3(0.95, 0.24, 0.02), step(vW.z, 0.0));
     vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
+    // (the temple's are eggs, in the team's colour, white, and something between)
+    bool egg = vCol.a > 0.6 && vCol.a < 0.8;
+    if (egg) sh = r < 0.56 ? team : r < 0.84 ? vec3(0.7, 0.55, 0.62) : mix(team, vec3(0.6), 0.5);
     vec3 alb = mix(vCol.rgb * mix(0.4, 1.15, r2), sh, step(0.5, vCol.a));
-    vec3 c = lit(alb, n, 0.03, 0.9);
+    vec3 c = lit(alb, n, egg ? 0.3 : 0.03, 0.9) + (egg ? sh * 0.16 : vec3(0.0));
     if (vCol.a > 0.2 && vCol.a < 0.4) {
       // light sticks, in every other hand or so
       if (r2 > 0.55) discard;
@@ -1046,7 +1064,7 @@ function shader(name: string, defs: Record<string, string> = {}, extra: THREE.Sh
     defines.W_LEAN = '';
     defines.W_AIR = ['sign', 'flow', 'video'].includes(name) ? '0.6' : '1.0';
   }
-  const body = name === 'ground_miami' ? GROUND_MIAMI.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_jungle' || name === 'ground_sakura' ? (name === 'ground_sakura' ? GROUND_SAKURA : GROUND_JUNGLE).replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_reef' ? GROUND_REEF.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)) : name === 'ground_park' ? (lean ? GROUND_PARK_LEAN : GROUND_PARK) : name === 'ground_tokyo' ? (lean ? GROUND_TOKYO_LEAN : GROUND_TOKYO) : ((lean && FRAG_LEAN[name]) || FRAG[name]);
+  const body = name === 'ground_miami' ? GROUND_MIAMI.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_jungle' || name === 'ground_temple' ? (name === 'ground_temple' ? GROUND_TEMPLE : GROUND_JUNGLE).replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_reef' ? GROUND_REEF.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)) : name === 'ground_park' ? (lean ? GROUND_PARK_LEAN : GROUND_PARK) : name === 'ground_tokyo' ? (lean ? GROUND_TOKYO_LEAN : GROUND_TOKYO) : ((lean && FRAG_LEAN[name]) || FRAG[name]);
   return new THREE.ShaderMaterial({ name: 'world-' + name, uniforms: U, defines, vertexShader: VERT, fragmentShader: `${COMMON}${ground ? GLSL_OCT : ''}${name === 'ground_jungle' ? RIVER_GLSL : name === 'ground_miami' ? MIAMI_GLSL : ''}\nvoid main(){ ${body} ${TAIL} }`, ...extra });
 }
 
@@ -1180,7 +1198,7 @@ function bakeAll(list: { geo: THREE.BufferGeometry; at: THREE.Matrix4; id: numbe
  * model has a hundred and more, so the stands can be full. The two pictures (one sitting, one up) are taken
  * of the real models the first time (see `take`): shirts are marked in the alpha, to be coloured by fan.
  */
-function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matrix4[][]): (r: THREE.WebGLRenderer) => void {
+function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matrix4[][], eggs = false): (r: THREE.WebGLRenderer) => void {
   const rt = new THREE.WebGLRenderTarget(256, 256, { stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   const n = at[0].length + at[1].length;
   const g = new THREE.InstancedBufferGeometry();
@@ -1194,7 +1212,7 @@ function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matr
   const mat = new THREE.ShaderMaterial({
     name: 'world-fans',
     side: THREE.DoubleSide,
-    defines: { W_LEAN: '', W_AIR: '1.0', BB_GRADE: '' },
+    defines: { W_LEAN: '', W_AIR: '1.0', BB_GRADE: '', ...(eggs ? { EGGS: '' } : {}) },
     uniforms: { ...U, uFans: { value: rt.texture } },
     vertexShader: VERT.slice(VERT.indexOf('#ifdef W_LEAN'), VERT.indexOf('void main(){'))
       .replace('#ifdef W_LEAN', 'attribute vec4 at; uniform float uT, uEx; varying vec2 vU; varying vec3 vS;\n#ifdef W_LEAN') + /* glsl */ `
@@ -1211,6 +1229,10 @@ function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matr
         vec3 team = mix(vec3(0.03, 0.16, 0.85), vec3(0.95, 0.24, 0.02), step(w.z, 0.0));
         vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
         vL = lightAt(w.xyz, normalize(to + vec3(0.0, 0.6, 0.0)), 0.95);
+        #ifdef EGGS
+        sh = r < 0.56 ? team : r < 0.84 ? vec3(0.7, 0.55, 0.62) : mix(team, vec3(0.6), 0.5);
+        vL += 0.16;
+        #endif
         vS = sh * vL;
         vL *= 0.7 + 0.5 * r2;
         vF = hazeAt(w.xyz, 1.0);
@@ -1277,7 +1299,7 @@ function rng(seed: number): () => number {
 export function buildWorld(id: MapId): WorldView {
   const lean = chromebook();
   /** under the open sky: what stands here throws a shade */
-  const open = id === 'park' || id === 'jungle' || id === 'sakura' || id === 'miami';
+  const open = id === 'park' || id === 'jungle' || id === 'temple' || id === 'miami';
   const group = new THREE.Group();
   group.name = 'world-' + id;
   // (the root is in centimetres)
@@ -1313,7 +1335,7 @@ export function buildWorld(id: MapId): WorldView {
         continue;
       }
       const nm = file.meshes[o.mesh].name.replace(/\.\d+$/, '');
-      if (['train', 'dragon', 'flyer', 'person_a', 'person_b', 'whale', 'fish', 'jelly', 'macaw', 'macaw2', 'flutter', 'crane', 'koi', 'serpent', 'dolphin', 'speed', 'seaplane', 'towplane', 'drive', 'pelican'].includes(nm)) {
+      if (['train', 'dragon', 'flyer', 'person_a', 'person_b', 'whale', 'fish', 'jelly', 'macaw', 'macaw2', 'flutter', 'crane', 'serpent', 'dolphin', 'speed', 'seaplane', 'towplane', 'drive', 'pelican'].includes(nm)) {
         kit.set(nm, file.meshes[o.mesh].parts);
         continue;
       }
@@ -1396,7 +1418,7 @@ export function buildWorld(id: MapId): WorldView {
   }
 
   let takeFans: ((r: THREE.WebGLRenderer) => void) | null = null;
-  // the crowds, a seat every 62 cm along each row
+  // the crowds, a seat every 62 cm along each row (the temple's eggs are broader)
   const people = [kit.get('person_a'), kit.get('person_b')];
   if (people[0]?.length) {
     const r = rng(5);
@@ -1404,16 +1426,16 @@ export function buildWorld(id: MapId): WorldView {
     const v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), turn = new THREE.Quaternion();
     for (const m of rows) {
       m.decompose(v, q, s);
-      const n = Math.floor(s.x / 0.62);
+      const gap = id === 'temple' ? 1.12 : 0.62, n = Math.floor(s.x / gap);
       for (let k = 0; k < n; k++) {
         if (r() > 0.84) continue;
-        const p = new THREE.Vector3((k + 0.5) * 0.62 - s.x / 2 + (r() - 0.5) * 0.1, 0, 0).applyQuaternion(q).add(v);
+        const p = new THREE.Vector3((k + 0.5) * gap - s.x / 2 + (r() - 0.5) * 0.1, 0, 0).applyQuaternion(q).add(v);
         const up = r() < 0.2 ? 1 : 0;
         const z = 0.92 + r() * 0.16;
         at[up].push(new THREE.Matrix4().compose(p, turn.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (r() - 0.5) * 0.5).multiply(q), new THREE.Vector3(z, z, z)));
       }
     }
-    if (lean) takeFans = fans(group, people, at);
+    if (lean) takeFans = fans(group, people, at, id === 'temple');
     else at.forEach((list, k) => {
       for (const part of people[k] ?? []) {
         if (!list.length) continue;
@@ -1428,12 +1450,13 @@ export function buildWorld(id: MapId): WorldView {
   // the ground, out to where the hills (or the haze) take over
   {
     // (none under the pitch, where it would only be drawn over)
-    const g = new THREE.RingGeometry(40, id === 'park' || id === 'miami' ? 2600 : id === 'sakura' ? 1500 : id === 'reef' ? 430 : 620, 72, 1);
+    const g = new THREE.RingGeometry(40, id === 'park' || id === 'miami' ? 2600 : id === 'temple' ? 2600 : id === 'reef' ? 430 : 620, 72, 1);
     const n = g.attributes.position.count;
     g.setAttribute('aCol', new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
     g.setAttribute('aId', new THREE.BufferAttribute(new Float32Array(n), 1));
     const m = new THREE.Mesh(g, shader('ground_' + id));
-    m.position.z = -0.07;
+    // (the temple's lake lies below its island)
+    m.position.z = id === 'temple' ? -2.6 : -0.07;
     m.name = 'ground';
     m.renderOrder = 8;
     group.add(m);
@@ -1479,15 +1502,15 @@ export function buildWorld(id: MapId): WorldView {
     for (const m of movers) m(0);
   }
 
-  if (id === 'jungle' || id === 'reef' || id === 'sakura') {
+  if (id === 'jungle' || id === 'reef' || id === 'temple') {
     const run = new THREE.Group();
     run.name = 'movers';
     group.add(run);
     const r = rng(21), I = new THREE.Matrix4();
     const whole = (n: string) => bakeAll((kit.get(n) ?? []).map((q) => ({ geo: q.geo, at: I, id: q.mat === 'glow' ? 1024 : 0 })));
     const any = () => r() * Math.PI * 2;
-    if (id === 'sakura') {
-      movers.push(petals(run, lean ? 300 : 900, new THREE.Color(1.0, 0.62, 0.74)));
+    if (id === 'temple') {
+      movers.push(petals(run, lean ? 300 : 900, new THREE.Color(1.0, 0.36, 0.62)));
       motes(run, U, lean ? 60 : 200, r);
       // cranes, in two skeins
       if (kit.has('crane')) {
@@ -1495,16 +1518,10 @@ export function buildWorld(id: MapId): WorldView {
         for (const [rx, z, w, ph] of [[86, 40, 0.075, 0.4], [112, 52, -0.06, 3.3]]) for (let i = 0; i < (lean ? 5 : 9); i++) ways.push({ rx, ry: rx + 14, z, ph: ph - Math.sign(w) * Math.ceil(i / 2) * 0.05, w, size: 2.6, dr: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 3.4, dz: 0, col: [1, 1, 1] as [number, number, number], flex: -0.8 });
         swimmers(run, whole('crane'), U, ways);
       }
-      if (kit.has('koi')) {
-        // (a great one for each team across the ground from the other, three young trailing it)
-        const list: Spirit[] = [];
-        for (const team of [0, 1] as const) {
-          const ph = team * Math.PI;
-          list.push({ team, ph, size: 1, rx: 33, ry: 43, z: 37 });
-          for (let i = 0; i < (lean ? 2 : 4); i++) list.push({ team, ph: ph - 0.85 - i * 0.2, size: 0.42 - 0.05 * (i % 2), rx: 33 + (i % 2 ? 5 : -4), ry: 43 + (i % 2 ? 5 : -4), z: 34 + (i % 3) * 3.4 });
-        }
-        spirits(run, kit.get('koi')![0].geo, 'koi', 27, U, list);
-      }
+      // the falls' own mist, at each foot of them
+      const at: number[][] = [];
+      for (const [x, z, n] of [[-156, 18, 3], [-134, 9, 3], [-108, 2, 4], [-85, -2, 5]]) for (let i = 0; i < (lean ? n / 2 : n); i++) at.push([x + r() * 4, (r() - 0.5) * 12, z + 0.5 + r() * 1.5, 4 + r() * 3.5]);
+      spray(run, U, at);
     }
     if (id === 'jungle' && kit.has('serpent')) spirits(run, kit.get('serpent')![0].geo, 'serpent', 92, U, [0, 1].map((team) => ({ team: team as 0 | 1, ph: team * Math.PI, size: 1, rx: 36, ry: 47, z: 37 })));
     if (id === 'jungle' && kit.has('macaw')) {
@@ -1598,11 +1615,13 @@ export function buildWorld(id: MapId): WorldView {
       const env = t.envI * 0.42;
       U.uSky.value.setRGB(...t.hemiSky).multiplyScalar(t.hemiI / PI + (lit ? env : env * 0.06));
       U.uGnd.value.setRGB(...t.hemiGround).multiplyScalar(t.hemiI / PI + (lit ? env * 0.8 : env * 0.05));
-      if (!lit) U.uSky.value.multiplyScalar(id === 'jungle' ? 2.3 : id === 'sakura' || id === 'miami' ? 1.5 : 0.42);
+      if (!lit) U.uSky.value.multiplyScalar(id === 'jungle' ? 2.3 : id === 'temple' || id === 'miami' ? 1.5 : 0.42);
       U.uFogCol.value.setRGB(...t.fog);
       U.uZen.value.setRGB(...t.zenith);
       const thick = ({ fog: 22, blizzard: 20, storm: 8, rain: 5, snow: 3, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1;
       U.uHaze.value = id === 'reef' ? 0.0046 : id === 'jungle' ? (lit ? 0.0011 : 0.0014) * (1 + (thick - 1) * 0.4) : id === 'miami' ? (lit ? 0.00038 + (1 - t.day) * 0.0003 : 0.0006) * thick : (map.city ? 0.0021 : lit ? 0.00022 + (1 - t.day) * 0.0003 : 0.0005) * (map.city ? Math.min(thick, 6) * 0.5 + 0.5 : thick);
+      U.uMist.value = id === 'temple' ? 0.018 : 0;
+      if (id === 'temple') U.uHaze.value = 0.00062;
       U.uNight.value = 1 - Math.min(1, Math.max(0, t.day * 1.5 - 0.25));
       U.uFlood.value = t.floods ? (map.city ? 0.34 : open ? (id === 'park' ? 0.62 : 1.0) * (1 - t.day * 0.85) : 0.3) : 0;
       U.uNeon.value = map.city ? 0.55 : 0;
