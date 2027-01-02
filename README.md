@@ -1640,6 +1640,10 @@ The map is made from OpenStreetMap, NAIP photographs and the USGS elevation mode
 Look with `node tools/biscayne/view.mjs "drive=1&auto=1&hour=17.6&place=ocean_drive_10" out.jpg '[["1",6000]]'`; check with `drive_test.mjs`, `play_test.mjs`, `title_test.mjs`, `perf.mjs`; wrap anything heavy in `tools/biscayne/heavy.sh gpu|blender|cpu`.
 The build packs the small files (`tools/biscayne/packs.mjs`). Credits in `public/biscayne-credits.html` and `docs/biscayne/credits` must stay: the map is ODbL, the cars are CC BY, the people MIT.
 
+## Windrow
+
+`windrow.html`. A realistic ride-on mower, four overgrown lawns and a lake. The source is its own project (`~/Windrow`, reidwcoleman/windrow, README there); `src/windrow`, `public/windrow`, `windrow.html` and `public/windrow-credits.html` are copied here by its `tools/publish.mjs <this folder>`: change it there, not here. The credits page has to stay (CC BY).
+
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic driving game in nine places (`places.ts`, the Places menu, `?at=<id>`): six real circuits (Spa, Monza, Zandvoort, Silverstone,
