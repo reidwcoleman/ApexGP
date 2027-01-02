@@ -352,7 +352,7 @@ def hand2(side):
     return [p]
 
 if LITE:   # (round things in fewer sides, and no knurling: nobody sees it at that size)
-    import lib as _lib; _la = _lib.lathe; _lib.lathe = lathe = lambda prof, axis='z', at=(0, 0, 0), seg=28, ring=False: _la(prof, axis, at, min(seg, 16), ring); _cap = _lib.capsule; _lib.capsule = capsule = lambda a, b, r1, r2, seg=14: _cap(a, b, r1, r2, 8); _bl = _lib.ball; _lib.ball = ball = lambda r, at=(0, 0, 0), seg=20, k=(1, 1, 1): _bl(r, at, min(seg, 10), k)
+    import lib as _lib; _la = _lib.lathe; _lib.lathe = lathe = lambda prof, axis='z', at=(0, 0, 0), seg=28, ring=False: _la(prof, axis, at, min(seg, 16), ring); _cap = _lib.capsule; _lib.capsule = capsule = lambda a, b, r1, r2, seg=14: _cap(a, b, r1, r2, 8); _bl = _lib.ball; _lib.ball = ball = lambda r, at=(0, 0, 0), seg=20, k=(1, 1, 1): _bl(r, at, min(seg, 26 if 'helmet' in only else 10), k)
     def turret(p, at, ax, r, l, n=18): p.put(cyl(r, l, ax, at, 12), black)
     _co = collar; collar = lambda a, r, R, z0, z1, m, p, back=True, ridges=0, seg=56: p.put(lathe([(r, z0), (R, z0), (R, z1), (r, z1)], 'z', a, 16, True), m)
     def screw(at, r=.003, axis='x', h=.002): return cyl(r, h, axis, at, 6)

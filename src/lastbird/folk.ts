@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Person, type Look, type PeopleKit } from '../people/Humans.ts';
 import type { GunId, Kind } from './kit.ts';
 import { LOW, relight, type Part } from './look.ts';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Foe } from './sim.ts';
 import type { Space, V3 } from './space.ts';
 
@@ -22,6 +23,19 @@ const F = new THREE.Frustum(), M4 = new THREE.Matrix4(), S1 = new THREE.Sphere(n
 const v = new THREE.Vector3(), v2 = new THREE.Vector3(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
 const dist = (a: V3, b: V3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 let made = 0;
+/** the same people in fewer triangles, near and far (small computers; filled in by play.ts) */
+export const SLIM = new Map<string, { verts: number; near: Uint16Array; far: Uint16Array; made?: [THREE.BufferGeometry, THREE.BufferGeometry] }>();
+function slim(name: string, g: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] | null {
+  const q = SLIM.get(name); if (!q || q.verts !== g.attributes.position.count) return null;
+  return (q.made ??= [q.near, q.far].map((i) => { const o = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) o.setAttribute(k, g.attributes[k]); o.setIndex(new THREE.BufferAttribute(i, 1)); o.boundingBox = g.boundingBox; o.boundingSphere = g.boundingSphere; return o; }) as [THREE.BufferGeometry, THREE.BufferGeometry]);
+}
+/** the dark under each of them, all drawn at once (small computers, which have no shadows that move) */
+let spots: THREE.InstancedMesh | null = null;
+const joined = new Map<string, THREE.BufferGeometry>();
+/** a gun and its sight as one piece */
+export function wholeGun(guns: Map<string, THREE.BufferGeometry>, g: string, sight: string, y: number, z: number): THREE.BufferGeometry {
+  const key = `${g}|${sight}|${y}|${z}`; let o = joined.get(key); if (!o) { const all = [...guns].filter(([k]) => k.split('_')[0] === g || k === sight).map(([k, q]) => (k === sight ? q.clone().translate(0, y, z) : q)); o = all.length > 1 ? mergeGeometries(all)! : all[0]; joined.set(key, o); } return o;
+}
 /** how high a chest the vest was cut for */ const VESTY = 1.3;
 /** steps a second for a falling body, and what the air leaves of its speed in one */
 const RATE = 180, DRAG = 0.994, DOWN = 0.47;
@@ -30,7 +44,7 @@ export class Body {
   readonly p: Person; readonly gun = new THREE.Group(); readonly kind: Kind;
   /** whose it is just now (0: nobody's) */ id = 0; private held: string | null = null;
   limp: { a: V3; b: V3 }[] | null = null; private rest: number[] = []; limpT = 0; private clip = ''; private kick = 0; private hitK = 0; private readonly hitD = new THREE.Vector3(); private readonly at = new THREE.Vector3(); private fresh = true; private low = 0; private owed = 0; private skip = 0; private calmK = 0;
-  private blob: THREE.Mesh | null = null; private readonly size: number; private readonly skin: THREE.MeshStandardMaterial; private readonly guns: Map<string, THREE.BufferGeometry>; private readonly mat: THREE.Material; private readonly s: Space;
+  private slim: [THREE.BufferGeometry, THREE.BufferGeometry] | null = null; private spot = -1; private lit = false; private readonly size: number; private readonly skin: THREE.MeshStandardMaterial; private readonly guns: Map<string, THREE.BufferGeometry>; private readonly mat: THREE.Material; private readonly s: Space;
   constructor(kit: PeopleKit, kind: Kind, size: number, guns: Map<string, THREE.BufferGeometry>, mat: THREE.Material, gear: { helmet?: THREE.BufferGeometry; vest?: THREE.BufferGeometry }, s: Space, scene: THREE.Object3D, wear: (c: number) => THREE.Material) {
     this.kind = kind; this.size = size; this.guns = guns; this.mat = mat; this.s = s; const w = WEAR[kind], body = w.bodies[made++ % w.bodies.length];
     this.p = new Person(kit, { female: false, tone: 0.4, hair: 'none', hairColor: 0x1a1512, top: 'none', topColor: 0x222222, bottom: 'none', bottomColor: 0x222222, tint: 0, body, head: body, build: w.build ?? 1 } as Look, true); this.p.root.scale.setScalar(size);
@@ -38,12 +52,15 @@ export class Body {
     const helmet = gear.helmet, odd = made % 3; if (w.helmet !== undefined && helmet) this.p.attachProp(helmet.clone().translate(0, -1.72, -0.028).scale(Math.max(1.04, R.x / 0.092), Math.max(1.04, R.y / 0.081), Math.max(1.04, R.z / 0.116)).translate(sk.x, sk.y, sk.z), 'Head', wear(w.helmet));
     if (w.vest !== undefined && gear.vest && !(kind === 'rifle' && odd === 2)) { const c = new THREE.Vector3(0, 1.3, -0.02); this.p.attachProp(gear.vest.clone().translate(-c.x, -c.y, -c.z).scale(1.07, 1.03, 1.14).translate(c.x, c.y + lm.pos.spine_03.y - VESTY, c.z), 'spine_03', wear(w.vest)); }
     this.p.root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const x of Array.isArray(m.material) ? m.material : [m.material]) if (!(x as THREE.ShaderMaterial).isShaderMaterial) relight(x, 0.5); });
-    if (LOW.on) { this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), blob()); this.blob.renderOrder = 1; scene.add(this.blob); }
-    this.skin = this.p.body.material as THREE.MeshStandardMaterial; this.skin.color.setRGB(...(w.tone ?? [1.1, 1.1, 1.1]) as [number, number, number]); scene.add(this.p.root, this.gun); this.hide();
+    if (LOW.on) { this.spot = made - 1; if (!spots) { spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), blob(), 40); spots.frustumCulled = false; spots.renderOrder = 1; spots.userData.still = true; for (let i = 0; i < 40; i++) spots.setMatrixAt(i, M4.makeScale(0, 0, 0)); } scene.add(spots); }
+    if (LOW.on) { this.p.body.material = relight(new THREE.MeshLambertMaterial({ map: this.p.asset.body.map }), 0.5); this.slim = slim(body, this.p.body.geometry); if (this.slim) this.p.body.geometry = this.slim[0]; }
+    this.skin = this.p.body.material as THREE.MeshStandardMaterial; this.p.root.userData.still = this.gun.userData.still = true;
+    { const k = this.p.body.skeleton, up = k.update.bind(k); k.update = () => { if (this.moved) { this.moved = false; up(); } }; }   // (a pose that has not changed need not be sent again)
+    this.skin.color.setRGB(...(w.tone ?? [1.1, 1.1, 1.1]) as [number, number, number]); scene.add(this.p.root, this.gun); this.hide();
   }
   get free() { return !this.id; }
   take(f: Foe) { this.id = f.id; this.limp = null; this.fresh = true; this.low = this.kick = this.hitK = 0; this.gun.visible = this.p.root.visible = true; this.clip = ''; }
-  hide() { this.id = 0; this.limp = null; this.p.root.visible = this.gun.visible = false; if (this.blob) this.blob.visible = false; }
+  hide() { this.id = 0; this.limp = null; this.p.root.visible = this.gun.visible = false; this.under(0, 0, 0, false); }
   shot() { this.kick = 1; }
   hit(d: V3, k: number) { this.hitK = Math.min(1, this.hitK + k); this.hitD.set(d.x, d.y, d.z); }
   /** dir: which way what did it was going */
@@ -52,16 +69,17 @@ export class Body {
     this.limp = J.map((n) => { this.p.bones[n].getWorldPosition(v); return { a: { x: v.x, y: v.y, z: v.z }, b: { x: v.x - vel.x / RATE, y: v.y - vel.y / RATE, z: v.z - vel.z / RATE } }; }); this.rest = TIES.map(([i, k]) => dist(this.limp![i].a, this.limp![k].a));
     this.limp.forEach((j, i) => { const f = (head ? (i < 2 ? 2 : 0.25) : i < 5 ? 1 : 0.35) * hard * (0.7 + Math.random() * 0.6); j.b.x -= (dir.x * f) / RATE; j.b.y -= (dir.y * f + 0.6) / RATE; j.b.z -= (dir.z * f) / RATE; }); this.limpT = this.acc = 0;
   }
-  private acc = 0;
+  private acc = 0; private moved = true;
   private unseen(x: number, y: number, z: number, cam: THREE.Camera) { F.setFromProjectionMatrix(M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); S1.center.set(x, y, z); return !F.intersectsSphere(S1); }
+  private under(x: number, y: number, z: number, on: boolean) { if (!spots || this.spot < 0 || this.spot >= 40 || (!on && !this.lit)) return; this.lit = on; spots.setMatrixAt(this.spot, on ? M4.makeTranslation(x, y, z) : M4.makeScale(0, 0, 0)); spots.instanceMatrix.needsUpdate = true; }
   /** the lying: how long, and gone when it is time */
-  lie(dt: number) { if (this.blob) this.blob.visible = false; this.flop(dt); if (this.limp && (this.limp[2].a.y < -90 || this.limpT > 22)) this.hide(); }
+  lie(dt: number) { this.under(0, 0, 0, false); this.flop(dt); if (this.limpT < 3.4) { this.moved = true; this.p.root.updateMatrixWorld(true); this.gun.updateMatrixWorld(true); } if (this.limp && (this.limp[2].a.y < -90 || this.limpT > 22)) this.hide(); }
   /** tilt: how far the deck leans under them */
   update(dt: number, a: Foe, cam: THREE.Camera) {
     const seen = !this.unseen(a.x, a.y + 0.9, a.z, cam), k = this.size, far = Math.hypot(a.x - cam.position.x, a.z - cam.position.z); this.p.root.visible = this.gun.visible = true;
-    if (this.blob) { this.blob.visible = seen && a.grounded; this.blob.position.set(a.x, a.y + 0.02, a.z); } this.owed += dt;
+    this.under(a.x, a.y + 0.02, a.z, seen && a.grounded); this.owed += dt;
     // (behind your back, or far off: not every frame)
-    if (!this.fresh && this.skip++ % (seen ? (far > 55 ? 3 : LOW.on && far > 14 ? 2 : 1) : LOW.on ? 8 : 4)) return;
+    if (!this.fresh && this.skip++ % (seen ? (LOW.on ? (far > 34 ? 4 : far > 20 ? 3 : far > 9 ? 2 : 1) * (LOW.busy && far > 6 ? 2 : 1) : far > 55 ? 3 : 1) : LOW.on ? 10 : 4)) return; this.moved = true; if (this.slim) this.p.body.geometry = this.slim[far > 15 ? 1 : 0];
     dt = Math.min(0.1, this.owed); this.owed = 0; if (this.fresh || this.at.distanceTo(v.set(a.x, a.y, a.z)) > 2) this.at.set(a.x, a.y, a.z); this.fresh = false; this.at.x += (a.x - this.at.x) * (1 - Math.exp(-dt * 26)); this.at.z += (a.z - this.at.z) * (1 - Math.exp(-dt * 26)); this.at.y += (a.y - this.at.y) * (1 - Math.exp(-dt * 13));
     const sp = Math.hypot(a.vx, a.vz), fwd = -(a.vx * Math.sin(a.yaw) + a.vz * Math.cos(a.yaw)), clip = sp < 0.4 ? 'idle' : sp < 3 ? 'walk' : 'run', root = this.p.root; if (clip !== this.clip) { this.p.play(clip, { fade: 0.16, offset: Math.random() }); this.clip = clip; }
     root.position.copy(this.at); const side = a.vx * Math.cos(a.yaw) - a.vz * Math.sin(a.yaw), turn = sp > 0.4 ? THREE.MathUtils.clamp(Math.atan2(side, Math.max(0.6, Math.abs(fwd))), -0.8, 0.8) * (fwd < -0.3 ? -1 : 1) : 0; root.rotation.set(0, a.yaw + Math.PI - turn * 0.75, 0, 'YXZ');
@@ -75,7 +93,7 @@ export class Body {
     this.gun.position.set(v.x + rx + f.x * reach, v.y + up + f.y * reach - low * 0.06, v.z + rz + f.z * reach); this.gun.rotation.set(-pitch - this.kick * 0.06, a.yaw + Math.PI + this.calmK * 0.5, 0, 'YXZ'); this.gun.updateMatrixWorld(true);
     const L = LEFT[id]; this.reach('r', v.set(0, -0.035, -0.075).applyMatrix4(this.gun.matrixWorld), { x: cos * 0.6 + sin * 0.2, y: -1, z: -sin * 0.6 + cos * 0.2 }); this.reach('l', v.set(0.02, L[0] - 0.03, L[1] - 0.05).applyMatrix4(this.gun.matrixWorld), { x: -cos * 0.5, y: -1, z: sin * 0.5 }); root.updateMatrixWorld(true);
   }
-  private arm(g: GunId) { if (g === this.held) return; this.held = g; this.gun.clear(); for (const [k, geo] of this.guns) if (k.split('_')[0] === g || (k === 's_dot' && (g === 'ak' || g === 'ar' || g === 'smg' || g === 'lmg')) || (k === 's_scope' && g === 'sniper')) { const o = new THREE.Mesh(geo, this.mat); o.castShadow = !LOW.on; if (k.startsWith('s_')) o.position.set(0, g === 'sniper' ? 0.1065 : g === 'lmg' ? 0.1215 : 0.1, 0.02); this.gun.add(o); } }
+  private arm(g: GunId) { if (g === this.held) return; this.held = g; this.gun.clear(); const o = new THREE.Mesh(wholeGun(this.guns, g, g === 'ak' || g === 'ar' || g === 'smg' || g === 'lmg' ? 's_dot' : g === 'sniper' ? 's_scope' : '', g === 'sniper' ? 0.1065 : g === 'lmg' ? 0.1215 : 0.1, 0.02), this.mat); o.castShadow = !LOW.on; this.gun.add(o); }
 
   /** turn a bone about the way the person faces: round (yaw), forward (pitch) and to the side (roll) */
   private twist(n: string, y: number, x: number, z: number, yaw: number) {

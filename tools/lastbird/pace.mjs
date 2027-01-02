@@ -1,0 +1,12 @@
+// What the speed control does on computers of different kinds, by a clock that is made up (two minutes of play each, in a moment): node tools/lastbird/pace.mjs
+import { chromium } from 'playwright-core';
+import { CHROME, ANGLE } from '../chrome.mjs';
+const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--mute-audio'] }), p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); p.on('pageerror', (e) => console.log('pageerror', e.message.slice(0, 200)));
+await p.goto('http://localhost:5207/lastbird.html?x=1&tier=0'); await p.waitForFunction(() => window.__lb, null, { timeout: 40000 });
+const out = await p.evaluate(() => { const G = __lb.play, st = __lb.stage; G.halt = true; const K = [1, 0.86, 0.76, 0.76, 0.66, 0.57, 0.48], S = [1.25, 1.25, 1.25, 1, 1, 1, 1], resize = st.resize; st.resize = () => {}; st.onPace = () => {}; let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), all = [];
+  // cpu, gpu: ms a frame, the second at full sharpness with smoothing; worse: for how long at first everything is slower
+  for (const [name, cpu, gpu, worse, want] of [['quick', 6, 8, 0, (s, h) => s <= 1 && !h], ['weak graphics', 8, 26, 0, (s, h) => s >= 2 && s <= 5 && !h], ['very weak graphics', 8, 70, 0, (s, h) => !h && s >= 5], ['hopeless graphics', 8, 150, 0, (s, h) => h && s >= 5], ['weak processor', 27, 8, 0, (s, h) => h && s <= 2], ['both weak', 26, 30, 0, (s, h) => h], ['slow for ten seconds, then quick', 6, 8, 10000, (s, h) => s <= 2 && !h]]) {
+    st.anew(); st.step = 1; st.vain = st.held = st.whole = st.fails = 0; st.from = 0; let now = 1e6, flips = 0, was = ''; const t0 = now, log = []; st.last = now;
+    while (now - t0 < 120000) { const w = now - t0 < worse ? 5 : 1, f = Math.max(cpu * w, gpu * w * K[st.step] ** 2 * (S[st.step] / 1.25)) * (0.93 + rnd() * 0.14), n = Math.max(st.half ? 2 : 1, Math.ceil(f / 16.67)); now += n * 16.67; st.pace(now); st.last = now; const q = st.step + (st.half ? 'h' : ''); if (q !== was) { flips++; was = q; log.push(`${((now - t0) / 1000).toFixed(0)}s:${q}`); } }
+    all.push([want(st.step, st.half) ? 'ok ' : 'BAD', name, 'ends at step', st.step, st.half ? 'halved' : 'whole', `(${flips} changes)`, log.slice(0, 14).join(' ')].join(' ')); }
+  st.resize = resize; return all; }); console.log(out.join('\n')); await b.close();

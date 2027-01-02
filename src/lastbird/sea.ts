@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SEA } from './level.ts';
-import { LOW, NOISE, SKYF, SUN, SUNC, U } from './look.ts';
+import { glsl, LOW, SUN, SUNC, U } from './look.ts';
 
 /**
  * The sea and the sky. The ship stays still and everything round her moves: her roll, pitch and heave are worked out here and
@@ -44,7 +44,7 @@ export class Sea {
           for ( int i = 0; i < 5; i ++ ) { vec4 v = waves[ i ]; float f = dot( v.xy, q ) - om[ i ] * time + v.w, s = sin( f ), c = cos( f ); y += v.z * s; g += v.xy * v.z * c; p.xz -= normalize( v.xy ) * c * v.z * 0.5 * far; }
           p.y = y * far + ${SEA.toFixed(2)}; w = p; sw = normalize( vec3( - g.x * far, 1.0, - g.y * far ) ); crest = y; gl_Position = projectionMatrix * modelViewMatrix * vec4( p, 1.0 ); gl_Position.z = min( gl_Position.z, gl_Position.w * 0.99999 ); }`,
       fragmentShader: /* glsl */ `varying vec3 w, sw; varying float crest; uniform vec3 eyeW; uniform float time, run, alarm; uniform sampler2D chop, wear; uniform vec4 fires[ 4 ];
-        ${SKYF} ${NOISE}
+        ${glsl.sky} ${glsl.noise}
         float hullAt( float z ) { return z < -56.0 ? 14.9 * max( 0.0, 1.0 - pow( clamp( ( -56.0 - z ) / 38.0, 0.0, 1.0 ), 1.7 ) ) : z > 52.0 ? 14.9 * ( 1.0 - pow( ( min( z, 92.0 ) - 52.0 ) / 40.0, 2.0 ) * 0.55 ) : 14.9; }
         void main() {
           vec2 q = vec2( w.x, w.z + run ); vec3 v = w - eyeW; float l = length( v ); v /= l; float z = w.z, ax = abs( w.x ), hb = hullAt( z );
@@ -73,14 +73,15 @@ export class Sea {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }` }));
-    this.water.frustumCulled = false; this.water.renderOrder = -1; this.water.matrixAutoUpdate = false;
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { ...U, run: this.u.run },
+    this.water.frustumCulled = false; this.water.renderOrder = 50;   // (last of all that is solid: most of it is behind the ship, and need not be worked out)
+    this.water.matrixAutoUpdate = false;
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...U, run: this.u.run },
       vertexShader: 'varying vec3 d; void main() { d = position; vec4 p = projectionMatrix * mat4( mat3( viewMatrix ) ) * vec4( position * 50.0, 1.0 ); gl_Position = p.xyww; }',
-      fragmentShader: `varying vec3 d; uniform float time; ${SKYF} void main() { vec3 n = tilt * normalize( d ); vec3 c = skyW( n, 0.0 ); float s = max( dot( n, vec3( ${SUN.toArray().map((k) => k.toFixed(4)).join(', ')} ) ), 0.0 ); c += vec3( 1.0, 0.72, 0.42 ) * ( pow( s, 2600.0 ) * 60.0 + pow( s, 90.0 ) * 0.9 + pow( s, 12.0 ) * 0.22 ); c = mix( c, skyW( normalize( vec3( n.x, 0.035, n.z ) ), 4.0 ) * 0.9, smoothstep( 0.05, -0.005, n.y ) ); gl_FragColor = vec4( c, 1.0 );
+      fragmentShader: `varying vec3 d; uniform float time; ${glsl.dome} void main() { vec3 n = tilt * normalize( d ); vec3 c = skyW( n, 0.0 ); float s = max( dot( n, vec3( ${SUN.toArray().map((k) => k.toFixed(4)).join(', ')} ) ), 0.0 ); c += vec3( 1.0, 0.72, 0.42 ) * ( pow( s, 2600.0 ) * 60.0 + pow( s, 90.0 ) * 0.9 + pow( s, 12.0 ) * 0.22 ); c = mix( c, skyW( normalize( vec3( n.x, 0.035, n.z ) ), 4.0 ) * 0.9, smoothstep( 0.05, -0.005, n.y ) ); gl_FragColor = vec4( c, 1.0 );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         }` }));
-    this.dome.frustumCulled = false; this.dome.renderOrder = -2;
+    this.dome.frustumCulled = false; this.dome.renderOrder = 51;
     this.group.add(this.dome, this.water);
   }
   /** t: seconds; cam: the eye, in the ship's axes */

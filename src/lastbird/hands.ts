@@ -34,7 +34,7 @@ export class Hands {
   /** looking down glass: how far in, 0..1, and how much nearer it brings things */ glass = 0; near = 1;
   constructor(arms: Map<string, Part>, scene: THREE.Object3D, scope: THREE.Texture) {
     const m = armMat(true, true); m.side = THREE.DoubleSide;
-    for (const [k, p] of arms) { if (k === 'helmet') continue; const q = new THREE.Mesh(p.geo, k.startsWith('hand') ? m : this.paint); q.frustumCulled = false; q.receiveShadow = !LOW.on; this.meshes.set(k, q); }
+    for (const [k, p] of arms) { if (k === 'helmet') continue; const q = new THREE.Mesh(p.geo, k.startsWith('hand') ? m : this.paint); q.frustumCulled = false; q.renderOrder = -20; q.receiveShadow = !LOW.on; this.meshes.set(k, q); }
     this.right = this.meshes.get('hand_r')!; this.left = this.meshes.get('hand_l')!; this.fist = new THREE.Mesh(this.right.geometry, m); this.fist.frustumCulled = false; this.fist.visible = false; this.fist.rotation.y = Math.PI; this.gun.rotation.y = Math.PI; this.gun.add(this.right, this.left, this.mount, this.bolts); this.root.add(this.gun, this.fist);
     // ---- what is seen in the glass
     this.lu = { kpProj: OWN.proj, scope: { value: scope }, ax: { value: new THREE.Vector3() }, ay: { value: new THREE.Vector3() }, az: { value: new THREE.Vector3() }, lit: { value: 1 }, off: { value: new THREE.Vector2() }, k: { value: 0 }, sky: U.sky };

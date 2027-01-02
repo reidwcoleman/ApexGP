@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BlendFunction, Effect, EffectAttribute, EffectComposer, EffectPass, Pass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing';
 import { BIRD, GATES, PANES } from './level.ts';
-import { level, loadMaps, loadShip, LOW, NEAR, SKYF, stuff, SUN, SUNC, SUNK, U, unzip, url, useProbes, type Part } from './look.ts';
+import { folded, glsl, level, loadMaps, loadShip, LOW, NEAR, stuff, SUN, SUNC, SUNK, U, unzip, url, useProbes, type Part } from './look.ts';
 import { Sea } from './sea.ts';
 
 /** what is done to the finished picture */
@@ -80,24 +80,50 @@ class Film extends Effect {
   get(k: string) { return this.uniforms.get(k)!.value as number; }
 }
 
+/** edges made smooth for a small computer: the finished picture looked over once, and only where light meets dark. Less than half of what smoothing everything as it is drawn costs */
+class Smooth {
+  private tex: THREE.FramebufferTexture | null = null; private readonly u = { map: { value: null as THREE.Texture | null }, d: { value: new THREE.Vector2() } }; private readonly quad: THREE.Mesh; private readonly cam = new THREE.Camera();
+  constructor() {
+    this.quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), new THREE.ShaderMaterial({ uniforms: this.u, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, vertexShader: 'varying vec2 q; void main() { q = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+      fragmentShader: `varying vec2 q; uniform sampler2D map; uniform vec2 d; float l( vec3 c ) { return dot( c, vec3( 0.299, 0.587, 0.114 ) ); }
+        void main() { vec3 c = texture2D( map, q ).rgb; float m = l( c ), a = l( texture2D( map, q + vec2( - d.x, - d.y ) * 0.75 ).rgb ), b = l( texture2D( map, q + vec2( d.x, - d.y ) * 0.75 ).rgb ), e = l( texture2D( map, q + vec2( - d.x, d.y ) * 0.75 ).rgb ), f = l( texture2D( map, q + d * 0.75 ).rgb ), lo = min( m, min( min( a, b ), min( e, f ) ) ), hi = max( m, max( max( a, b ), max( e, f ) ) );
+          if ( hi - lo < max( 0.035, hi * 0.11 ) ) { gl_FragColor = vec4( c, 1.0 ); return; }
+          vec2 g = vec2( - ( ( a + b ) - ( e + f ) ), ( a + e ) - ( b + f ) ); g = clamp( g / ( min( abs( g.x ), abs( g.y ) ) + max( ( a + b + e + f ) * 0.03, 0.008 ) ), - 6.0, 6.0 ) * d;
+          vec3 x = 0.5 * ( texture2D( map, q - g * 0.1667 ).rgb + texture2D( map, q + g * 0.1667 ).rgb ), y = x * 0.5 + 0.25 * ( texture2D( map, q - g * 0.5 ).rgb + texture2D( map, q + g * 0.5 ).rgb ); float k = l( y ); gl_FragColor = vec4( k < lo || k > hi ? x : y, 1.0 ); }` })); this.quad.frustumCulled = false;
+  }
+  run(r: THREE.WebGLRenderer) {
+    const s = r.getDrawingBufferSize(new THREE.Vector2()); if (!this.tex || this.tex.image.width !== s.x || this.tex.image.height !== s.y) { this.tex?.dispose(); this.tex = new THREE.FramebufferTexture(s.x, s.y); this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter; this.u.map.value = this.tex; this.u.d.value.set(1 / s.x, 1 / s.y); }
+    r.copyFramebufferToTexture(this.tex); const was = r.autoClear; r.autoClear = false; r.render(this.quad as unknown as THREE.Scene, this.cam); r.autoClear = was;
+  }
+}
+/** how a small computer gives way, a step at a time: how sharp, and whether its edges are smoothed */
+const STEPS: [number, boolean][] = [[1, true], [0.86, true], [0.76, true], [0.76, false], [0.66, false], [0.57, false], [0.48, false]];
+
 export class Stage {
   readonly scene = new THREE.Scene(); readonly cam = new THREE.PerspectiveCamera(75, 1, 0.05, 9000); readonly r: THREE.WebGLRenderer;
   readonly sun = new THREE.DirectionalLight(SUNC, SUNK); readonly film = new Film(); sea!: Sea; parts!: Map<string, Part>;
   /** 0 low, 1 medium, 2 high */ tier = 2;
   private composer!: EffectComposer; private glass!: THREE.InstancedMesh; readonly doors = new Map<string, THREE.Group>(); readonly bird = new THREE.Group(); readonly rotor = new THREE.Group(); private readonly tail = new THREE.Group(); private blur!: THREE.Mesh; /** how fast the blades go, 0..1 */ spin = 0;
   /** what a scope sees: the same scene again through a narrow lens */ readonly scope = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 0 }); readonly scam = new THREE.PerspectiveCamera(10, 1, 0.3, 9000); scoping = false; readonly unseen: THREE.Object3D[] = [];
-  private eyes = 1; ease = 1; t = 0; onPace: (k: number) => void = () => {};
+  /** the ship's own pieces, by which stretch of her they are in */ private readonly decks: THREE.Mesh[][] = []; private readonly rank: number[] = [];
+  /** what is where, worked out only for what is there and may have moved (a thing that sees to its own says so: userData.still); and the nearest stretch of the ship first, so that what is behind it need not be painted */
+  private settle() {
+    for (const o of this.scene.children) if (o.visible && !o.userData.still) o.updateMatrixWorld();
+    const z = this.cam.position.z, mid = this.decks.map((q) => { const b = q[0].geometry.boundingSphere!; return Math.abs(b.center.z - z); }); this.rank.length = 0; mid.forEach((_, i) => this.rank.push(i)); this.rank.sort((a, b) => mid[a] - mid[b]); this.rank.forEach((d, i) => { for (const m of this.decks[d]) m.renderOrder = Math.min(i, LOW.on ? 1 : 9) - 10; });
+    const P = U; P.popOn.value = P.flash.value.w > 0.001 || P.flash2.value.w > 0.001 || P.fires.value.some((f) => f.w > 0.001) ? 1 : 0;
+  }
+  private eyes = 1; ease = 1; /** (small computers) which of the steps it is on */ step = 1; /** too slow for sixty whatever is done: every other frame is left out, so that the rest come evenly */ half = false; /** how long the processor was at the last frames, ms */ work = 0; private fails = 0; private readonly smooth = LOW.on ? new Smooth() : null; t = 0; onPace: (k: number) => void = () => {};
   constructor(canvas: HTMLCanvasElement) {
-    this.r = new THREE.WebGLRenderer({ canvas, antialias: LOW.on, powerPreference: 'high-performance', stencil: false }); const r = this.r;
+    this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); const r = this.r;
     r.shadowMap.enabled = !LOW.on; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.toneMapping = LOW.on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-    this.scene.add(this.sun, this.sun.target); this.scene.matrixAutoUpdate = false;
+    if (!LOW.on) this.scene.add(this.sun, this.sun.target); this.scene.matrixAutoUpdate = false; this.scene.matrixWorldAutoUpdate = false;
   }
   async load(tick: () => void) {
     const L = new THREE.TextureLoader(), pic = async (f: string) => { const t = await L.loadAsync(url(f)); t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; tick(); return t; };
     const [parts, sky, lm, ls, probes] = await Promise.all([loadShip(LOW.on ? 'ship_low' : 'ship').then((p) => { tick(); return p; }), pic('sky.webp'), pic(LOW.on ? 'light_low.webp' : 'light.webp'), LOW.on ? null : pic('sun.webp'), unzip('probes.binz').then((b) => { tick(); return b; }), loadMaps(LOW.on ? 2 : Math.min(8, this.r.capabilities.getMaxAnisotropy()), tick)]);
-    this.parts = parts; sky.wrapS = THREE.RepeatWrapping; sky.minFilter = THREE.LinearMipmapLinearFilter; sky.generateMipmaps = true; U.sky.value = sky; U.lmap.value = lm; U.lsun.value = ls; useProbes(probes);
+    this.parts = parts; sky.wrapS = THREE.RepeatWrapping; sky.minFilter = THREE.LinearMipmapLinearFilter; sky.generateMipmaps = true; U.sky.value = sky; U.lmap.value = lm; U.lsun.value = ls; useProbes(probes); if (LOW.on) folded(this.r);
     this.sea = new Sea(); this.scene.add(this.sea.group);
-    for (const [k, p] of parts) { const [n, c] = k.split('@'); if (c === undefined) continue; const m = new THREE.Mesh(p.geo, stuff(n)), glow = /^(lamp|led|screen)/.test(n); m.matrixAutoUpdate = false; m.castShadow = !glow && n !== 'mark' && n !== 'net'; m.receiveShadow = !glow; this.scene.add(m); }
+    for (const [k, p] of parts) { const [n, c] = k.split('@'); if (c === undefined) continue; const m = new THREE.Mesh(p.geo, stuff(n)), glow = /^(lamp|led|screen)/.test(n); m.matrixAutoUpdate = false; m.userData.still = true; (this.decks[+c] ??= []).push(m); m.castShadow = !glow && n !== 'mark' && n !== 'net'; m.receiveShadow = !glow; this.scene.add(m); }
     const piece = (name: string) => { const g = new THREE.Group(); for (const [k, p] of parts) { const [n, m] = k.split('/'); if (n === name && m) { const q = new THREE.Mesh(p.geo, stuff(m, true)); q.castShadow = q.receiveShadow = !/^(lamp|led|screen)/.test(m); g.add(q); } } return g; };
     for (const g of GATES) { const d = new THREE.Group(), q = piece('door'); q.position.set(0.68, 0, 0); d.add(q); const alongz = g.b[2] - g.a[2] > g.b[0] - g.a[0]; d.position.set(alongz ? (g.a[0] + g.b[0]) / 2 : g.a[0], g.a[1], alongz ? g.b[2] : (g.a[2] + g.b[2]) / 2); d.rotation.y = alongz ? Math.PI / 2 : 0; this.doors.set(g.id, d); this.scene.add(d); }
     this.bird.add(piece('heli')); this.rotor.add(piece('rotor')); this.rotor.position.set(0, 3.62, -0.1); this.tail.add(piece('tail')); this.tail.position.set(0.16, 3.3, -7.0); this.bird.add(this.rotor, this.tail);
@@ -114,7 +140,7 @@ export class Stage {
   private panes() {
     const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, uniforms: { sky: U.sky, skyK: U.skyK, tilt: U.tilt },
       vertexShader: 'varying vec3 p, n; void main() { vec4 w = instanceMatrix * vec4( position, 1.0 ); p = w.xyz; n = normal; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `varying vec3 p, n; ${SKYF} void main() { vec3 v = normalize( p - cameraPosition ), m = n * sign( - dot( v, n ) + 1e-5 ); float f = 0.05 + 0.95 * pow( 1.0 - abs( dot( v, m ) ), 5.0 ); vec3 r = reflect( v, m ); float salt = 0.03 + 0.05 * smoothstep( 1.0, 0.0, fract( p.y ) ); vec3 c = min( skyAt( r, 1.5 ), vec3( 6.0 ) ) * f * 0.7 + vec3( 0.5, 0.5, 0.48 ) * salt; gl_FragColor = vec4( c, clamp( 0.1 + f * 0.6 + salt, 0.0, 0.9 ) );
+      fragmentShader: `varying vec3 p, n; ${glsl.sky} void main() { vec3 v = normalize( p - cameraPosition ), m = n * sign( - dot( v, n ) + 1e-5 ); float f = 0.05 + 0.95 * pow( 1.0 - abs( dot( v, m ) ), 5.0 ); vec3 r = reflect( v, m ); float salt = 0.03 + 0.05 * smoothstep( 1.0, 0.0, fract( p.y ) ); vec3 c = min( skyAt( r, 1.5 ), vec3( 6.0 ) ) * f * 0.7 + vec3( 0.5, 0.5, 0.48 ) * salt; gl_FragColor = vec4( c, clamp( 0.1 + f * 0.6 + salt, 0.0, 0.9 ) );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         }`, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
@@ -127,7 +153,7 @@ export class Stage {
   update(dt: number) { this.t += dt; U.time.value = this.t; this.rotor.rotation.y += dt * this.spin * 30; this.tail.rotation.x += dt * this.spin * 60; this.rotor.visible = this.spin < 0.75; (this.blur.material as THREE.ShaderMaterial).uniforms.k.value = Math.max(0, this.spin - 0.3) * 1.3; }
   quality() { if (!LOW.on) { this.sun.shadow.mapSize.setScalar(this.tier > 1 ? 3072 : 2048); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } this.resize(); }
   resize() {
-    const k = [0.8, 1, 1.2][this.tier] * this.ease; this.r.setPixelRatio(Math.min(devicePixelRatio * (this.tier > 1 ? 1 : 1), k)); this.r.setSize(innerWidth, innerHeight, false); this.composer?.setSize(innerWidth, innerHeight, false);
+    const k = LOW.on ? STEPS[this.step][0] : [0.8, 1, 1.2][this.tier] * this.ease; this.r.setPixelRatio(Math.min(devicePixelRatio * (this.tier > 1 ? 1 : 1), k)); this.r.setSize(innerWidth, innerHeight, false); this.composer?.setSize(innerWidth, innerHeight, false);
     const s = this.r.getDrawingBufferSize(new THREE.Vector2()), q = Math.floor(s.y * (LOW.on ? 0.5 : this.tier > 1 ? 0.9 : 0.66)); this.scope.setSize(q, q); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix();
   }
   private readonly f = new THREE.Vector3(); private readonly sx = new THREE.Vector3(); private readonly sy = new THREE.Vector3(); private last = 0; private tick = 0; private slow = 0; private seen = 0; private held = 0;
@@ -140,14 +166,30 @@ export class Stage {
   render(menu = false) {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000), p = this.cam.position; this.sea.update(this.t, p);
     const e = this.cam.matrixWorld.elements, l = level(p) * 0.5 + level({ x: p.x - e[8] * 5, y: p.y - e[9] * 5, z: p.z - e[10] * 5 }) * 0.5, out = Math.abs(p.x) > 16 || p.y > 15 ? 0.42 : l, want = Math.min(2.6, Math.max(0.78, (0.6 / (out + 0.05)) ** 0.5)) * (1 - 0.42 * Math.max(0, -(e[8] * SUN.x + e[9] * SUN.y + e[10] * SUN.z)) ** 3 * Math.min(1, out * 2.5)); this.eyes += (want - this.eyes) * (menu ? 1 : 1 - Math.exp(-dt * 2.2)); this.r.toneMappingExposure = this.eyes * (LOW.on ? 0.88 : 1.0);
-    if (!LOW.on) { this.shade(); if (this.tick++ % 2 === 0) this.r.shadowMap.needsUpdate = true; this.film.set('tick', (now / 1000) % 7); }
+    this.settle(); if (!LOW.on) { this.shade(); if (this.tick++ % 2 === 0) this.r.shadowMap.needsUpdate = true; this.film.set('tick', (now / 1000) % 7); }
     if (this.scoping) { const was = this.unseen.map((o) => o.visible), tm = this.r.toneMapping; this.unseen.forEach((o) => (o.visible = false)); this.r.toneMapping = THREE.NoToneMapping; this.r.setRenderTarget(this.scope); this.r.clear(); this.r.render(this.scene, this.scam); this.r.setRenderTarget(null); this.r.toneMapping = tm; this.unseen.forEach((o, i) => (o.visible = was[i])); this.r.shadowMap.needsUpdate = false; }
-    this.pace(now); if (LOW.on) this.r.render(this.scene, this.cam); else this.composer.render(dt);   // (the size first: to change it after would wipe the picture just drawn)
+    this.pace(now); if (LOW.on) { this.r.render(this.scene, this.cam); if (STEPS[this.step][1]) this.smooth!.run(this.r); } else this.composer.render(dt);   // (the size first: to change it after would wipe the picture just drawn)
     this.last = now;
   }
   /** a machine that cannot keep up gets a smaller picture, a step at a time */
+  private lates = 0; private halves = 0; private whole = 0; private vain = 0; private tried: { step: number; mean: number } | null = null;
+  /** a new beginning: what was slow while it was made ready says nothing of how it will run */
+  anew() { this.half = false; this.slow = this.seen = this.lates = this.halves = 0; this.tried = null; this.from = performance.now() + 1200; }
+  private from = 0;
   private pace(now: number) {
-    const ms = now - this.last; if (ms > 250 || document.hidden) return; this.slow += ms; if (++this.seen < 50) return;
-    const mean = this.slow / this.seen, was = this.ease; this.slow = this.seen = 0; const least = LOW.on ? 0.55 : 0.6; if (mean > 20.5 && this.ease > least) { this.ease = Math.max(least, this.ease - 0.1); this.held = now + 25000; } else if (mean < 17.4 && this.ease < 1 && now > this.held) { this.ease = Math.min(1, this.ease + 0.1); this.held = now + 25000; } if (this.ease !== was) { this.resize(); this.onPace(this.ease); }
+    const ms = now - this.last; if (ms > 250 || document.hidden || now < this.from) return; this.slow += ms; if (++this.seen < 50) return;
+    const mean = this.slow / this.seen, was = this.ease; this.slow = this.seen = 0; const least = 0.6;
+    if (LOW.on) {
+      // a step down is tried and then judged: if the frames came no sooner for it, it is the processor that is late, and the picture gets its sharpness back
+      const from = this.step, last = STEPS.length - 1, late = mean > (this.half ? 37 : 20), t = this.tried; this.tried = null;
+      if (t && mean > t.mean * 0.92 && late) { this.step = t.step; this.vain = now + 45000; }
+      else if (late && this.step < last && now > this.vain) { this.tried = { step: this.step, mean }; this.step = Math.min(last, this.step + (mean > 30 ? 2 : 1)); this.held = now + 20000 * 2 ** Math.min(4, this.fails++); }
+      else if (late && !this.half && mean > 23) { if (++this.lates > 1) { this.half = true; this.lates = 0; this.whole = now + 15000 * 2 ** Math.min(4, this.halves++); } }
+      else if (!late) {
+        this.lates = 0; if (this.half) { if (now > this.whole) this.half = false; }   // (every so often sixty is tried again: what made it late may have passed)
+        else if (mean < 17.3 && this.step > 0 && now > this.held) { this.step--; this.held = now + 20000 * 2 ** Math.min(4, this.fails); }
+      }
+      if (this.step !== from) { this.resize(); this.onPace(STEPS[this.step][0]); } return;
+    } if (mean > 20.5 && this.ease > least) { this.ease = Math.max(least, this.ease - 0.1); this.held = now + 25000; } else if (mean < 17.4 && this.ease < 1 && now > this.held) { this.ease = Math.min(1, this.ease + 0.1); this.held = now + 25000; } if (this.ease !== was) { this.resize(); this.onPace(this.ease); }
   }
 }

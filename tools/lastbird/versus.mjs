@@ -1,0 +1,11 @@
+// Two builds against each other in the same fight, turn about, so that whatever else this machine is doing falls on both: node tools/lastbird/versus.mjs 5217 5207 [rounds 6]
+import { chromium } from 'playwright-core';
+import { CHROME, ANGLE } from '../chrome.mjs';
+const ports = process.argv.slice(2, 4), rounds = +(process.argv[4] ?? 6), b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--mute-audio', '--disable-frame-rate-limit'] }), pages = [];
+for (const port of ports) {
+  const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); p.on('pageerror', (e) => console.log(port, 'pageerror', e.message.slice(0, 200))); await p.goto(`http://localhost:${port}/lastbird.html?x=1&tier=0`); await p.waitForFunction(() => window.__lb, null, { timeout: 40000 });
+  await p.evaluate(() => { const G = __lb.play, st = __lb.stage; G.halt = true; G.lock = () => {}; st.pace = () => {}; if (st.smooth) st.step = 1; else st.ease = 1; st.resize(); let seed = 7; Math.random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    window.turn = (n) => { seed = 7; G.begin(3); G.wake = 0; G.sim.mission.hold = true; const P = G.sim.p; G.sim.foes.length = 0; Object.assign(P, { x: 0, y: 1.6, z: -34 }); P.guns = [{ id: 'ar', optic: 'dot', mag: 30, spare: 900 }]; P.slot = 0; for (let i = 0; i < 8; i++) G.sim.foe('rifle', (i % 5) * 3 - 6, 1.6, -25 + i * 1.2, 0, 'fight'); const t = []; for (let i = 0; i < n; i++) { P.hp = 100; G.yaw = Math.PI + Math.sin(i / 50) * 0.8; const s = performance.now(); G.frame(1 / 60); t.push(performance.now() - s); } t.splice(0, 20); t.sort((x, y) => x - y); return [t.reduce((x, y) => x + y, 0) / t.length, t[t.length >> 1]]; }; }); pages.push({ port, p, r: [] });
+}
+for (const q of pages) await q.p.evaluate(() => turn(150)); for (let k = 0; k < rounds; k++) for (const q of k % 2 ? [...pages].reverse() : pages) { await q.p.bringToFront(); q.r.push(await q.p.evaluate(() => turn(260))); }
+for (const q of pages) console.log(q.port, 'processor, ms a frame: each round', q.r.map((v) => v[0].toFixed(2)).join(' '), '  middle of them', q.r.map((v) => v[0]).sort((x, y) => x - y)[rounds >> 1].toFixed(2), '  least', Math.min(...q.r.map((v) => v[0])).toFixed(2)); await b.close();
