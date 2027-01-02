@@ -491,7 +491,7 @@ export class UI {
 </div>
 
 <div class="hud" id="hud" hidden>
-  <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span></div><div class="s o"><span id="h-so">0</span></div></div>
+  <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span><em></em><i></i></div><div class="s o"><span id="h-so">0</span></div></div>
   <div class="heatbar" id="h-heat"><i class="hb-ar l"><b></b><b></b><b></b></i><span class="hb-c"><span class="hb-t"><svg viewBox="0 0 24 24"><path d="M12 2.5c.6 3.2 3.4 4.8 4.6 7.6 1.6 3.6-.4 8.4-4.6 9.4-4.4 1-8-2.4-7.6-6.6.2-2.4 1.6-3.8 2.6-5 .2 1.8 1 2.8 2 3.2C8.6 8.6 10.4 5.4 12 2.5z"/></svg>Heatseeker</span><span class="hb-sp" id="h-heat-sp">Ready</span><span class="hb-pips">${'<i></i>'.repeat(8)}</span></span><i class="hb-ar r"><b></b><b></b><b></b></i></div>
   <div class="keeper" id="h-keeper"></div>
   <div class="fps" id="h-fps" ${p.fps ? '' : 'hidden'}><b>–</b> fps<span></span></div>
@@ -1442,7 +1442,21 @@ export class UI {
     setText(c.firstElementChild!, free ? 'Free play' : `${overtime ? '+' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
     c.classList.toggle('ot', overtime);
     c.classList.toggle('free', free);
+    // the last minute, the last ten seconds; what's left of the match along the clock's foot
+    const late = !free && !overtime && t <= 60, hot = late && t <= 10 && t > 0;
+    c.classList.toggle('late', late);
+    c.classList.toggle('hot', hot);
+    setText(c.children[1], overtime ? 'Overtime' : late && t > 0 ? 'Final minute' : '');
+    this.fullClock = free ? 0 : Math.max(this.fullClock, overtime ? 0 : t);
+    if (!overtime && t > this.lastClock + 1.5) this.fullClock = t;
+    this.lastClock = overtime ? 1e9 : t;
+    const left = overtime ? 1 : free || !this.fullClock ? 0 : Math.round((t / this.fullClock) * 200) / 200;
+    if (left !== this.clockLeft) (c.children[2] as HTMLElement).style.transform = `scaleX(${(this.clockLeft = left)})`;
   }
+
+  private fullClock = 0;
+  private lastClock = 0;
+  private clockLeft = -1;
 
   clockText(clock: number, overtime: boolean): string {
     const t = Math.max(0, overtime ? Math.floor(clock) : Math.ceil(clock));
@@ -1719,11 +1733,21 @@ export class UI {
   }
 
   private table(rows: { name: string; team: number; st: Stats; me: boolean; ping?: number }[], score: [number, number]): string {
-    const sorted = [...rows].sort((a, b) => a.team - b.team || b.st.score - a.st.score);
-    return `<div class="hd"><span class="b">Blue ${score[0]}</span><span class="o">${score[1]} Orange</span></div>
-      <table><tr><th>PLAYER</th><th>SCORE</th><th>GOALS</th><th>ASSISTS</th><th>SAVES</th><th>SHOTS</th><th>DEMOS</th><th>PING</th></tr>
-      ${sorted.map((r) => `<tr class="${r.team === 0 ? 'b' : 'o'} ${r.me ? 'me' : ''}"><td>${esc(r.name)}</td><td>${r.st.score}</td><td>${r.st.goals}</td><td>${r.st.assists}</td><td>${r.st.saves}</td><td>${r.st.shots}</td><td>${r.st.demos}</td><td>${r.ping ? Math.round(r.ping) : '–'}</td></tr>`).join('')}
-      </table>`;
+    const best = (k: 'score' | 'goals' | 'assists' | 'saves' | 'shots' | 'demos') => Math.max(...rows.map((r) => r.st[k]));
+    const cols = [['goals', 'Goals'], ['assists', 'Assists'], ['saves', 'Saves'], ['shots', 'Shots'], ['demos', 'Demos']] as const;
+    const top = { score: best('score'), goals: best('goals'), assists: best('assists'), saves: best('saves'), shots: best('shots'), demos: best('demos') };
+    const net = rows.some((r) => r.ping);
+    // (the most of anything in the match stands out; the best score of all wears the star)
+    const cell = (k: keyof typeof top, v: number) => `<td class="${v === 0 ? 'nil' : v === top[k] ? 'top' : ''}">${v}</td>`;
+    const star = '<svg viewBox="0 0 24 24" aria-label="Top score"><path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z"/></svg>';
+    return `<table class="st"><thead><tr><th></th><th>Score</th>${cols.map(([, n]) => `<th>${n}</th>`).join('')}${net ? '<th>Ping</th>' : ''}</tr></thead>${([0, 1] as const)
+      .map((t) => {
+        const mine = rows.filter((r) => r.team === t).sort((a, b) => b.st.score - a.st.score);
+        return `<tbody class="${t ? 'o' : 'b'}"><tr class="side"><th colspan="${net ? 8 : 7}"><span>${t ? 'Orange' : 'Blue'}</span><b>${score[t]}</b></th></tr>${mine
+          .map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${esc(r.name)}${top.score > 0 && r.st.score === top.score ? star : ''}</td>${cell('score', r.st.score)}${cols.map(([k]) => cell(k, r.st[k])).join('')}${net ? `<td class="ping">${r.ping ? Math.round(r.ping) : '–'}</td>` : ''}</tr>`)
+          .join('')}</tbody>`;
+      })
+      .join('')}</table>`;
   }
 
   pause(v: boolean): void {

@@ -11,6 +11,7 @@ import { goalWalls } from './goalwalls.ts';
 import { CAUSTIC_GLSL, junglePaintGLSL, PATH_GLSL, placePaintGLSL, templePaintGLSL, villaPaintGLSL } from './places.ts';
 import { miamiPaintGLSL, WAVED, WAVES } from './miami.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
+import { Scoreboard, type BoardState } from './scoreboard.ts';
 import { buildSurround, FAR_LIGHT, FAR_SUN, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
 import { uWear, uWearOn, WEAR_SPAN } from './wear.ts';
@@ -22,7 +23,7 @@ import { buildWorld, GLSL_CITY, setScreenTexture, SHADE_SPAN, WORLD_LIGHT, WORLD
  * into three's metres / y-up. The pitch (mown stripes, painted lines, team halves) and the shell (the
  * rounded ramps and the glass walls with their hex panels, cut away at the goal mouths) are built from
  * the same shape as the collision distance field: the real game's own measurements, the same in every
- * arena. Then the goals and their nets, the boost pads, the LED boards and (in the city) the LED armour
+ * arena. Then the goals and their nets, the boost pads and (in the city) the LED armour
  * round each goal. Everything beyond the walls is its world (world.ts, surround.ts, spectacle.ts).
  */
 
@@ -377,9 +378,9 @@ export interface ArenaView {
   flash(k: number): void;
   /** 0 low … 2 high: how much grass grows */
   setQuality(q: number): void;
-  update(t: number, pads: Float32Array, excite: number, score: [number, number], clock: string): void;
-  /** what the LED boards round the bowl say */
-  banner(items: BoardItem[]): void;
+  update(t: number, pads: Float32Array, excite: number, board: BoardState): void;
+  /** the scoreboards' picture, brought up to date (once a frame, before it's drawn) */
+  screens(r: THREE.WebGLRenderer): void;
   /** the menus' showroom: the pitch and the world round it (no walls, goals or pads) */
   showroom(on: boolean): void;
   /** Heatseeker: the goal the ball is hunting (+1 orange's, −1 blue's, 0 none) pulses in the sender's
@@ -2358,129 +2359,6 @@ function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<
   };
 }
 
-export type BoardItem = [string, string][];
-
-/** every LED board round the bowl shows the same thing: one canvas, uploaded once when it changes (each
- * board's texture is a clone sharing it, with its own repeat) */
-const boardTexs: THREE.Texture[] = [];
-let boardSay: (items: BoardItem[]) => void = () => {};
-let boardSource: THREE.CanvasTexture | null = null;
-function ledBoard(): THREE.CanvasTexture {
-  if (boardSource) return boardSource;
-  // (one canvas, one texture: drawn again when what the boards say changes: the game's own news, or
-  // the arena's standing words until there is some)
-  // (Chromebook mode: the canvas at half the sharpness: a quarter of the upload when the news changes)
-  const BS = chromebook() ? 1 : 2;
-  const c = document.createElement('canvas');
-  c.width = 4096 * BS;
-  c.height = 64 * BS;
-  const CW = 4096;
-  const x = c.getContext('2d', { willReadFrequently: true })!;
-  x.scale(BS, BS);
-  const board = (items: BoardItem[]) => {
-    x.fillStyle = '#05060a';
-    x.fillRect(0, 0, CW, 64);
-    x.font = 'italic 900 40px "Titillium Web", Arial, sans-serif';
-    x.textBaseline = 'middle';
-    const width = (it: BoardItem) => it.reduce((a, [t]) => a + x.measureText(t).width, 0);
-    let px = 20;
-    let k = 0;
-    // round and round the list till the board's full (no item cut at the seam)
-    while (items.length && k < 200) {
-      const it = items[k % items.length];
-      if (px + width(it) > CW - 20) break;
-      for (const [t, col] of it) {
-        x.fillStyle = col;
-        x.fillText(t, px, 34);
-        px += x.measureText(t).width;
-      }
-      px += 110;
-      // between items: a diamond
-      if (px - 55 < CW - 20) {
-        x.fillStyle = '#3a4258';
-        x.beginPath();
-        x.moveTo(px - 55, 22);
-        x.lineTo(px - 45, 32);
-        x.lineTo(px - 55, 42);
-        x.lineTo(px - 65, 32);
-        x.closePath();
-        x.fill();
-      }
-      k++;
-    }
-  };
-  const W = '#e8f0ff', B = '#3d8bff', O = '#ff8a2a';
-  const standing: BoardItem[] = [[['BOOSTBALL', W]], [['ROCKET-POWERED CAR SOCCER', B]], [['BLUE', B], [' VS ', W], ['ORANGE', O]]];
-  let live: BoardItem[] = [];
-  let key = '';
-  const redraw = () => {
-    const k = JSON.stringify(live);
-    if (k === key) return false;
-    key = k;
-    board(live.length ? live : standing);
-    return true;
-  };
-  redraw();
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  const bump = () => {
-    for (const x of boardTexs) x.needsUpdate = true;
-  };
-  boardSay = (items) => {
-    live = items;
-    if (redraw()) bump();
-  };
-  boardSource = t;
-  return t;
-}
-
-function ledMaterial(uT: { value: number }, uEx: { value: number }, h: number): THREE.MeshBasicMaterial {
-  const t = ledBoard().clone();
-  boardTexs.push(t);
-  const m = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.6, 1.6, 1.6), side: THREE.DoubleSide });
-  /** what the boards say (the game's news); empty: the standing words */
-  m.userData.say = (items: BoardItem[]) => boardSay(items);
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = uT;
-    sh.uniforms.uEx = uEx;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLed;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x += uTime * 0.02;\nvLed = vec3(uv, position.y);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uEx;\nvarying vec3 vLed;').replace(
-      '#include <map_fragment>',
-      `#include <map_fragment>
-      {
-        float u = vLed.x * ${(120 / h).toFixed(4)};
-        float v = vLed.y;
-        vec3 team = mix(vec3(0.15, 0.45, 1.6), vec3(1.7, 0.6, 0.12), smoothstep(-300.0, 300.0, vLed.z));
-        // chevrons pointing along the board, sweeping away from each team's end
-        float chev = step(0.55, fract((u + abs(v - 0.5) * 260.0) / 520.0 - uTime * 1.6 * sign(vLed.z + 0.01)));
-        vec3 chevC = team * (0.12 + 1.4 * chev);
-        // a gold chase: bright bands running round the bowl over a dim glow
-        float band = pow(max(0.0, sin(u / 2200.0 * 6.28318 - uTime * 5.0)), 18.0);
-        vec3 chaseC = vec3(1.9, 1.3, 0.45) * 1.6 * band + team * 0.06;
-        float cyc = mod(uTime, 36.0);
-        float mChev = smoothstep(16.0, 17.0, cyc) * (1.0 - smoothstep(24.0, 25.0, cyc));
-        float mChase = smoothstep(25.0, 26.0, cyc) * (1.0 - smoothstep(34.0, 35.0, cyc));
-        vec3 c = diffuseColor.rgb;
-        c = mix(c, chevC, mChev);
-        c = mix(c, chaseC, mChase);
-        // a goal: the whole ring strobes
-        float strobe = step(0.5, fract(uTime * 5.0 + u / 4000.0));
-        c = mix(c, team * (0.4 + 1.6 * strobe) + vec3(0.6) * strobe, smoothstep(0.35, 0.7, uEx));
-        diffuseColor.rgb = c;
-      }`,
-    );
-  };
-  m.customProgramCacheKey = () => 'bbled2' + h;
-  // UVs are in cm along the bowl: scale them into board widths (a taller board, bigger letters)
-  // (negative: the bowl's arc length runs right to left seen from the pitch)
-  m.map!.repeat.set(-120 / (9000 * h) / 2, 1);
-  return m;
-}
-
 /** a floodlight's shaft through the air: brightest at the lamp, soft at its edges (facing ratio),
  * gone before the pitch, with dust drifting through it. uK is how much shows (night most) */
 function beamMaterial(k: number): THREE.ShaderMaterial {
@@ -2510,77 +2388,6 @@ function beamMaterial(k: number): THREE.ShaderMaterial {
   });
 }
 
-/** the scoreboards' picture (score, clock, GOAL!), drawn on a canvas; the worlds hang the boards */
-function screens(): { tex: THREE.Texture; draw: (s: [number, number], clock: string, t: number, excite: number) => void } {
-  // (Chromebook mode: the canvas at half size and no mipmaps: the clock re-uploads it every second,
-  // and a full-size upload was a visible hitch on a small GPU)
-  const lean = chromebook();
-  const SS = lean ? 0.5 : 1;
-  const c = document.createElement('canvas');
-  c.width = 1024 * SS;
-  c.height = 384 * SS;
-  const x = c.getContext('2d', { willReadFrequently: true })!;
-  x.scale(SS, SS);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = lean ? 1 : 8;
-  if (lean) {
-    tex.generateMipmaps = false;
-    tex.minFilter = THREE.LinearFilter;
-  }
-  let last = '';
-  let prevSc = '';
-  let goalT = -99;
-  let goalSide = 0;
-  const draw = (sc: [number, number], clock: string, t: number, excite: number) => {
-    // a goal: the screens flash GOAL! in the scorer's colours for a few seconds
-    const sk = `${sc[0]}-${sc[1]}`;
-    if (prevSc && sk !== prevSc) {
-      goalT = t;
-      goalSide = sc[1] > Number(prevSc.split('-')[1]) ? 1 : 0;
-    }
-    prevSc = sk;
-    const flashing = t - goalT < 4.5 && excite > 0.2;
-    const key = flashing ? `goal-${Math.floor((t - goalT) * 4)}` : `${sk}-${clock}`;
-    if (key === last) return;
-    last = key;
-    if (flashing) {
-      const on = Math.floor((t - goalT) * 4) % 2 === 0;
-      x.fillStyle = goalSide ? (on ? '#ff7a10' : '#3a1404') : on ? '#1f6bff' : '#061636';
-      x.fillRect(0, 0, 1024, 384);
-      x.textAlign = 'center';
-      x.textBaseline = 'middle';
-      x.fillStyle = on ? '#fff' : goalSide ? '#ffb070' : '#8fb8ff';
-      x.font = 'italic 900 230px "Titillium Web", Arial, sans-serif';
-      x.fillText('GOAL!', 512, 205);
-      tex.needsUpdate = true;
-      return;
-    }
-    x.fillStyle = '#05070c';
-    x.fillRect(0, 0, 1024, 384);
-    const grd = x.createLinearGradient(0, 0, 1024, 0);
-    grd.addColorStop(0, '#0d3ea8');
-    grd.addColorStop(0.42, '#0a1530');
-    grd.addColorStop(0.58, '#301606');
-    grd.addColorStop(1, '#b8500c');
-    x.fillStyle = grd;
-    x.fillRect(0, 0, 1024, 384);
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    x.fillStyle = '#fff';
-    x.font = 'italic 900 210px "Titillium Web", Arial, sans-serif';
-    x.fillText(String(sc[0]), 170, 200);
-    x.fillText(String(sc[1]), 854, 200);
-    x.font = '700 120px "Titillium Web", Arial, sans-serif';
-    x.fillText(clock, 512, 210);
-    x.font = 'italic 900 40px "Titillium Web", Arial, sans-serif';
-    x.fillStyle = 'rgba(255,255,255,0.7)';
-    x.fillText('BOOSTBALL', 512, 70);
-    tex.needsUpdate = true;
-  };
-  return { tex, draw };
-}
-
 /** the centre logo on the pitch */
 function centreLogo(): THREE.Mesh {
   const c = document.createElement('canvas');
@@ -2594,7 +2401,7 @@ function centreLogo(): THREE.Mesh {
   x.beginPath();
   x.arc(0, 0, 330, 0, Math.PI * 2);
   x.stroke();
-  x.font = 'italic 900 150px "Titillium Web", Arial, sans-serif';
+  x.font = '800 190px "Barlow Condensed", Arial, sans-serif';
   x.textAlign = 'center';
   x.textBaseline = 'middle';
   x.fillStyle = 'rgba(235,245,255,0.82)';
@@ -2711,37 +2518,13 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
   return grp;
 }
 
-/** the LED ribbon round the foot of the glass, facing the pitch (none across the goals' mouths, nor
- * where the city's goal armour stands: past the stretch `clear` cm either side of each goal) */
-function ribbon(uT: { value: number }, uEx: { value: number }, z0: number, lh: number, clear: number): { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } {
-  const { p: per, len } = perimeter(6, chromebook() ? 500 : 250);
-  const W = per.length;
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  for (let j = 0; j <= 1; j++)
-    for (let i = 0; i < W; i++) {
-      const [x, y, nx, ny] = per[i];
-      pos.push(x + nx * (R + 6), y + ny * (R + 6), z0 + j * lh);
-      uv.push(len[i], j);
-    }
-  const out = (i: number) => Math.abs(pos[i * 3 + 1]) > ARENA.Y - 400 && Math.abs(pos[i * 3]) < clear;
-  for (let i = 0; i < W - 1; i++) if (!out(i) && !out(i + 1)) idx.push(i, i + 1, i + W, i + 1, i + W + 1, i + W);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  const mat = ledMaterial(uT, uEx, lh);
-  // (seen from the pitch only: from a camera out past the glass it isn't there, like the walls)
-  mat.side = THREE.BackSide;
-  return { mesh: new THREE.Mesh(g, mat), mat };
-}
-
 /**
  * The city's goal armour: a curved wall of LED panels standing round each goal just outside the glass,
  * highest over the crossbar and sweeping down round the corners to nothing along the sides. Chevrons
  * run across it toward the goal, the team's score is up over the crossbar, a bright edge runs along its
  * top. One-way like the rest of the walls: from a camera out past it, it isn't there.
  */
-function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { value: number }): { mesh: THREE.Mesh; score: (n: number) => void } {
+function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { value: number }, screen: THREE.Texture): THREE.Mesh {
   const { p: per, len } = perimeter(4, 160);
   const n = per.length - 1;
   const total = len[n];
@@ -2789,43 +2572,12 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('aTop', new THREE.Float32BufferAttribute(tz, 1));
   g.setIndex(idx);
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const x = c.getContext('2d', { willReadFrequently: true })!;
-  const tex = new THREE.CanvasTexture(c);
-  let shown = -1;
-  const score = (v: number) => {
-    if (v === shown) return;
-    shown = v;
-    x.fillStyle = '#000';
-    x.fillRect(0, 0, 512, 128);
-    x.fillStyle = '#fff';
-    x.font = '800 92px "Barlow Condensed", "Titillium Web", Arial, sans-serif';
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    x.fillText(String(v), 256, 68);
-    for (const s of [-1, 1])
-      for (let k = 0; k < 3; k++) {
-        const cx = 256 + s * (118 + k * 46);
-        x.beginPath();
-        x.moveTo(cx + s * 16, 30);
-        x.lineTo(cx - s * 12, 64);
-        x.lineTo(cx + s * 16, 98);
-        x.lineTo(cx + s * 32, 98);
-        x.lineTo(cx + s * 4, 64);
-        x.lineTo(cx + s * 32, 30);
-        x.fill();
-      }
-    tex.needsUpdate = true;
-  };
-  score(0);
   const lean = chromebook();
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     defines: lean ? { BB_GRADE: '' } : {},
     // (Chromebook mode: a deeper colour, or without the bloom the orange comes out yellow)
-    uniforms: { uTime: uT, uEx, uTeam: { value: lean ? team.clone().multiply(new THREE.Color(0.8, 0.42, 0.8)) : team.clone() }, uScoreT: { value: tex }, uGr: GRADE_U },
+    uniforms: { uTime: uT, uEx, uTeam: { value: lean ? team.clone().multiply(new THREE.Color(0.8, 0.42, 0.8)) : team.clone() }, uScoreT: { value: screen }, uGr: GRADE_U },
     vertexShader: `attribute float aTop; varying vec2 vB; varying float vTop; varying vec3 vN; varying vec3 vV; varying vec3 vS;
       void main(){ vB = uv; vTop = aTop; vS = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */ `
@@ -2854,18 +2606,20 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
         float sweep = 0.35 + 0.65 * smoothstep(0.52, 1.0, ch);
         vec3 deep = uTeam * uTeam * 0.22 + uTeam * 0.05;
         vec3 c = deep + uTeam * chev * sweep * (0.75 + 0.25 * sin(uTime * 2.0));
-        // the score over the crossbar
-        vec2 s = vec2((vB.x * ${(-side).toFixed(1)}) / 1900.0 + 0.5, (z - 800.0) / 475.0);
-        float board = step(0.0, s.x) * step(s.x, 1.0) * step(0.0, s.y) * step(s.y, 1.0);
-        float ink = texture2D(uScoreT, s).r * board;
-        c = mix(c, deep * 0.35, step(a, 1010.0) * step(770.0, z));
-        c = mix(c, mix(uTeam, vec3(1.0), 0.55) * 1.7, ink);
+        // the scoreboard over the crossbar: finer lights, set in a dark frame
+        vec2 s = vec2((vB.x * ${(-side).toFixed(1)}) / 1420.0 + 0.5, (z - 772.0) / 610.0);
+        vec2 sd = (0.5 - abs(s - 0.5)) * vec2(1420.0, 610.0);
+        float in_ = min(sd.x, sd.y), ink = smoothstep(-fw, fw, in_);
+        vec3 shown = texture2D(uScoreT, clamp(s, 0.0, 1.0)).rgb;
+        shown *= shown;
         // a goal: the whole wall strobes
         float st = step(0.5, fract(uTime * 5.0 - a / 2600.0));
-        c = mix(c, mix(uTeam, vec3(1.0), 0.1) * (0.2 + 0.95 * st), smoothstep(0.35, 0.7, uEx) * (1.0 - ink));
+        c = mix(c, mix(uTeam, vec3(1.0), 0.1) * (0.2 + 0.95 * st), smoothstep(0.35, 0.7, uEx));
         c *= dot_ * 1.7;
         vec3 frame = vec3(0.022, 0.025, 0.035) * (1.0 + 1.6 * smoothstep(26.0, 0.0, rim));
         c = mix(frame, c, face * (1.0 - joint));
+        c = mix(c, frame * 0.7, smoothstep(-34.0 - fw, -34.0, in_));
+        c = mix(c, shown * 1.15, ink);
         // the bright edge along its top and foot
         c += uTeam * 3.4 * (smoothstep(11.0 + fw, 11.0, abs(up - 11.0)) + 0.5 * smoothstep(5.0 + fw, 5.0, abs(z - 352.0)));
         gl_FragColor = vec4(c, 1.0);
@@ -2873,7 +2627,7 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
         #include <colorspace_fragment>
       }`,
   });
-  return { mesh: new THREE.Mesh(g, mat), score };
+  return new THREE.Mesh(g, mat);
 }
 
 /** the floodlights' shafts, from each mast's lamps toward the middle */
@@ -2925,24 +2679,18 @@ export function buildArena(): ArenaView {
   const heatK: Record<number, number> = { [-1]: 0, [1]: 0 };
   const pd = boostPads();
   root.add(pd.group);
-  const scr = screens();
-  setScreenTexture(scr.tex);
-  // the boards round the glass: all the way round in the park, up to the goal armour in the city (none at the temple)
+  const scr = new Scoreboard();
+  setScreenTexture(scr.target.texture);
+  // what stands round the glass either side of the goals, in the arenas that have it
   const mouth = ARENA.GOAL_W + SHAPE.BEVEL + FRAME_W - 4;
-  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, miami: { group: new THREE.Group(), leds: [] }, temple: { group: new THREE.Group(), leds: [] }, coliseum: { group: new THREE.Group(), leds: [] }, jungle: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
-  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['miami', 4400], ['jungle', 4400], ['reef', mouth]] as [MapId, number][]) {
-    const b = ribbon(uT, uEx, 345, 104, clear);
-    boards[id].group.add(b.mesh);
-    boards[id].leds.push(b.mat);
-    root.add(boards[id].group);
-  }
-  const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx)];
-  for (const a of guard) boards.tokyo.group.add(a.mesh);
+  const walls: Partial<Record<MapId, THREE.Group>> = { tokyo: new THREE.Group(), miami: new THREE.Group(), jungle: new THREE.Group() };
+  for (const g of Object.values(walls)) root.add(g);
+  for (const [k, c] of [[-1, BLUE], [1, ORANGE]] as const) walls.tokyo!.add(armour(k, c, uT, uEx, scr.target.texture));
   // the jungle temple's walls and the island's painted boards, either side of the goals
   {
     const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uRoad: TH.uRoad, uGr: GRADE_U };
     for (const id of ['jungle', 'miami'] as const)
-      boards[id].group.add(goalWalls(id, BLUE, ORANGE, p, len, R + 4, mouth, u, lean));
+      walls[id]!.add(goalWalls(id, BLUE, ORANGE, p, len, R + 4, mouth, u, lean));
   }
   // the world beyond the walls: built on first use, then only shown or hidden
   const worlds = new Map<MapId, { view: WorldView; far: SurroundView | null; show: Spectacle | null; beams: ReturnType<typeof shafts> }>();
@@ -2957,7 +2705,6 @@ export function buildArena(): ArenaView {
   leanLit(root);
   let curMap: MapLook = MAPS.park;
   let curTime: TimeLook = TIMES.day;
-  let boardNow: BoardItem[] = [];
   let settled = false, work = 0;
   const ease = () => {
     const mv = lean ? worlds.get(curMap.id)?.view.group.getObjectByName('movers') : null;
@@ -3037,8 +2784,8 @@ export function buildArena(): ArenaView {
         // (fog: hardly a shadow gets through it)
         TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, t.wx === 'fog' ? k * 0.2 : k);
       }
-      for (const [id, b] of Object.entries(boards)) b.group.visible = id === map.id;
-      for (const l of boards[map.id].leds) l.userData.say(boardNow);
+      for (const [id, g] of Object.entries(walls)) g.visible = id === map.id;
+      scr.setMap(map.id);
       for (const [id, w] of worlds) for (const g of [w.view.group, w.far?.group, w.show?.group, w.beams.group]) if (g) g.visible = id === map.id;
       let w = worlds.get(map.id);
       if (!w) {
@@ -3084,7 +2831,7 @@ export function buildArena(): ArenaView {
     showroom(on) {
       settled = false;
       // (the pitch and the world round it stay; the walls, goals and pads go, then come back as they were)
-      const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, snow, rain.group, ...Object.values(boards).map((b) => b.group), ...[...worlds.values()].map((w) => w.beams.group)];
+      const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, snow, rain.group, ...Object.values(walls), ...[...worlds.values()].map((w) => w.beams.group)];
       if (on) {
         if (!hidden) hidden = bowl.map((o) => [o, o.visible] as [THREE.Object3D, boolean]);
         for (const o of bowl) o.visible = false;
@@ -3096,11 +2843,11 @@ export function buildArena(): ArenaView {
         view.setLook(curTime, curMap);
       }
     },
-    banner(items) {
-      boardNow = items;
-      for (const b of Object.values(boards)) for (const l of b.leds) l.userData.say(items);
+    screens(r) {
+      scr.draw(r);
     },
-    update(t, padT, excite, score, clock) {
+    update(t, padT, excite, board) {
+      const score = board.score;
       uT.value = t;
       TH.uClock.value = t;
       const w = worlds.get(curMap.id);
@@ -3110,9 +2857,7 @@ export function buildArena(): ArenaView {
       if (w) w.beams.mat.uniforms.uT.value = t;
       shellT.value = t;
       uEx.value = excite;
-      scr.draw(score, clock, t, excite);
-      guard[0].score(score[0]);
-      guard[1].score(score[1]);
+      scr.set(board, t);
       if (lastScore && (score[0] > lastScore[0] || score[1] > lastScore[1])) {
         // blue scores in the orange net (+y), orange in the blue one
         const blue = score[0] > lastScore[0];

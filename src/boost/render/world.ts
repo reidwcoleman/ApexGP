@@ -849,8 +849,12 @@ const FRAG: Record<string, string> = {
     vec3 c = lit(alb, n, 0.05, 1.0) + alb * uSunCol * max(dot(-n, uSunDir), 0.0) * 0.35;
     OUT(air(c, 1.0))`,
   screen: /* glsl */ `
+    // (kept as it looks: squared back into light. Close to, the diodes it's made of)
     vec3 t = texture2D(uScreen, vUv2).rgb;
-    OUT(t * mix(1.15, 1.7, uNight))`,
+    t *= t;
+    vec2 q_ = fract(vUv2 * vec2(240.0, 96.0)) - 0.5;
+    float near_ = 1.0 - smoothstep(0.25, 0.6, fwidth(vUv2.y) * 96.0);
+    OUT(t * mix(1.0, 0.82 + 0.3 * smoothstep(0.55, 0.3, max(abs(q_.x), abs(q_.y))), near_) * mix(1.02, 1.3, uNight))`,
   video: /* glsl */ `
     // the city's big screens: a sun over a running grid, a wall of sound, a name in lights, turn about
     vec2 q = vUv2;

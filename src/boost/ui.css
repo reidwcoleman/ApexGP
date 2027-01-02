@@ -1152,3 +1152,50 @@ body > .cb-note { top: 84px !important; bottom: auto !important; left: 50% !impo
 @media (max-width: 720px) { #h-intro { flex-direction: column; align-items: flex-start; } }
 @media (prefers-reduced-motion: reduce) { #h-intro *, #h-win * { animation: none !important; } }
 #seg-time, #seg-weather, #l-time, #l-weather { grid-template-columns: repeat(3, 1fr); }
+
+/* the score on screen: the two plates and the clock between them as one piece, the match running down along its foot */
+#ui .sb .s { width: 96px; height: 60px; font-size: 50px; }
+#ui .sb .s span { transform: translateY(-1px); }
+#ui .sb .s.b { background: #1557ee; clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 100%, 17px 100%); margin-right: -11px; padding-right: 4px; }
+#ui .sb .s.o { background: #ee5f0e; clip-path: polygon(0 0, 100% 0, calc(100% - 17px) 100%, 11px 100%); margin-left: -11px; padding-left: 4px; }
+#ui .sb .clock { position: relative; min-width: 158px; height: 60px; padding: 0 24px 5px; font-size: 42px; background: #0b0e15; clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 100%, 11px 100%); transition: background 0.3s, color 0.3s; }
+#ui .sb .clock em { position: absolute; left: 0; right: 0; top: 5px; text-align: center; font: 600 13px/1 var(--text); font-style: normal; }
+#ui .sb .clock em:empty { display: none; }
+#ui .sb .clock:has(em:not(:empty)) span { transform: translateY(7px) scale(0.84); }
+#ui .sb .clock i { position: absolute; left: 11px; right: 11px; bottom: 0; height: 5px; background: rgba(226, 232, 245, 0.5); transform-origin: 0 50%; transition: transform 1s linear; }
+#ui .sb .clock::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(226, 232, 245, 0.16); }
+#ui .sb .clock.free i { display: none; }
+#ui .sb .clock.free { padding-bottom: 0; }
+#ui .sb .clock.late { color: var(--volt); }
+#ui .sb .clock.late i { background: var(--volt); }
+#ui .sb .clock.hot { color: #fff; background: #c8201a; }
+#ui .sb .clock.hot span { animation: sb-beat 1s var(--ease) infinite; }
+#ui .sb .clock.hot i { background: #fff; }
+#ui .sb .clock.ot { color: var(--volt-ink); background: var(--volt); }
+#ui .sb .clock.ot i { background: var(--volt-ink); opacity: 0.35; }
+@keyframes sb-beat { from { transform: translateY(7px) scale(1); } 50%, to { transform: translateY(7px) scale(0.84); } }
+
+/* the stats board: a block for each team under its score */
+#ui .board { width: min(980px, 94vw); padding: 14px 22px 22px; background: rgba(13, 16, 24, 0.96); }
+#ui .end .board { width: auto; padding: 0; background: none; }
+#ui .st { width: 100%; border-collapse: separate; border-spacing: 0 3px; table-layout: fixed; }
+#ui .st thead th { padding: 0 8px 2px; text-align: center; font: 600 14px/1.3 var(--text); color: rgba(226, 232, 245, 0.72); }
+#ui .st thead th:first-child { width: 34%; }
+#ui .st .side th { padding: 0 20px; height: 56px; border-radius: 8px 8px 0 0; color: #fff; text-align: left; }
+#ui .st .b .side th { background: #1557ee; }
+#ui .st .o .side th { background: #d9540a; }
+#ui .st .side span { font: 800 30px/56px var(--display); }
+#ui .st .side b { float: right; font: 800 44px/56px var(--display); font-variant-numeric: tabular-nums; }
+#ui .st tbody + tbody::before { content: ""; display: block; height: 12px; }
+#ui .board .st td { height: 46px; padding: 0 8px; text-align: center; border-radius: 0; background: #1a1e2a; box-shadow: none; font: 600 18px/1 var(--text); font-variant-numeric: tabular-nums; color: rgba(236, 240, 250, 0.86); }
+#ui .board .st td:first-child { padding-left: 20px; text-align: left; font: 700 19px/1 var(--text); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ui .board .st td:nth-child(2) { font: 800 25px/1 var(--display); color: #fff; }
+#ui .board .st td.top { color: var(--volt); }
+#ui .board .st td.nil { color: rgba(226, 232, 245, 0.5); }
+#ui .board .st td.ping { font-weight: 500; color: rgba(226, 232, 245, 0.72); }
+#ui .board .st tr:last-child td:first-child { border-bottom-left-radius: 8px; }
+#ui .board .st tr:last-child td:last-child { border-bottom-right-radius: 8px; }
+#ui .board .st tr.me td { background: #343b50; }
+#ui .st svg { width: 18px; height: 18px; margin-left: 9px; vertical-align: -3px; fill: var(--volt); }
+@media (max-width: 720px) { #ui .sb .s { width: 70px; height: 48px; font-size: 36px; } #ui .sb .clock { min-width: 122px; height: 48px; font-size: 31px; } #ui .st thead th { font-size: 12px; } #ui .st thead th:first-child { width: 28%; } }
+@media (prefers-reduced-motion: reduce) { #ui .sb .clock.hot span { animation: none; transform: translateY(7px) scale(0.84); } }

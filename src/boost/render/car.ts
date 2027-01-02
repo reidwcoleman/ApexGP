@@ -106,13 +106,13 @@ function letters(): THREE.CanvasTexture {
   x.fillRect(0, 0, 2048, 64);
   x.fillStyle = '#fff';
   x.textBaseline = 'middle';
-  x.font = 'italic 900 50px "Titillium Web", Arial, sans-serif';
+  x.font = '800 50px "Barlow Condensed", Arial, sans-serif';
   x.fillText('BOOSTBALL', 60, 34);
-  x.font = 'italic 700 30px "Titillium Web", Arial, sans-serif';
+  x.font = '800 30px "Barlow Condensed", Arial, sans-serif';
   x.fillText('GRIP  R18   245/40', 420, 36);
-  x.font = 'italic 900 50px "Titillium Web", Arial, sans-serif';
+  x.font = '800 50px "Barlow Condensed", Arial, sans-serif';
   x.fillText('BOOSTBALL', 1084, 34);
-  x.font = 'italic 700 30px "Titillium Web", Arial, sans-serif';
+  x.font = '800 30px "Barlow Condensed", Arial, sans-serif';
   x.fillText('GRIP  R18   245/40', 1444, 36);
   letterTex = new THREE.CanvasTexture(c);
   letterTex.wrapS = THREE.RepeatWrapping;
@@ -1007,7 +1007,7 @@ export class CarView {
     c.width = 512;
     c.height = 96;
     const x = c.getContext('2d')!;
-    x.font = 'italic 900 56px "Titillium Web", Arial, sans-serif';
+    x.font = '800 56px "Barlow Condensed", Arial, sans-serif';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     x.lineWidth = 10;

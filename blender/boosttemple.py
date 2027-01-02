@@ -621,9 +621,17 @@ def temple():
     mesh('drum', g)
     # the score, on the wall between the tiers behind each goal
     screen('board', 15, 4.2, 0.3, False, VERM2)
+    # (big enough to read from the far goal, up on two stone piers clear of the bridge)
+    g = G()
+    for x in (-4.9, 4.9):
+        g.box(x, 0.6, -10.5, 1.5, 1.5, 10.5, col=GR2, bottom=True)
+        g.box(x, 0.6, -5.2, 1.8, 1.8, 0.4, col=VERM2, bottom=True)
+        g.box(x, 0.6, -0.45, 2.1, 2.1, 0.5, col=VERM2, bottom=True)
+    mesh('board_pier', g)
     for a in (132, -132):
         q = E2(a, K1 + 1.6)
-        put('board', q.x, q.y, Z1 + 2.4, F2(a), 1.45)
+        put('board', q.x, q.y, Z1 + 19.5, F2(a), 2.1)
+        put('board_pier', q.x, q.y, Z1 + 19.5, F2(a), 2.1)
 
     # ---- the halls and the pagodas
     hall('hall_big', 26, 19, 3, 6.2, shrink=3.8, over=3.3)

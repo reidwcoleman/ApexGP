@@ -4,7 +4,7 @@ import { Controls, keyName } from './input.ts';
 import { chromebook } from '../core/chromebook';
 import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
-import { buildArena, leanLight, TRACK_U, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
+import { buildArena, leanLight, TRACK_U, uNear, type ArenaView } from './render/arena.ts';
 import { WORLD_U, fetchWorld, worldHere } from './render/world.ts';
 import { Wear } from './render/wear.ts';
 import { Tracks } from './render/tracks.ts';
@@ -12,6 +12,7 @@ import { buildPodium, PODIUM_H } from './render/podium.ts';
 import { fetchSky } from './render/skies.ts';
 import { Daylight } from './render/daylight.ts';
 import { Party } from './party.ts';
+import type { BoardState } from './render/scoreboard.ts';
 import { Wreck } from './render/wreck.ts';
 import { asMap, asPick, asPlan, asTime, asTimePick, lightFor, mapFor, MAPS, planMoves, raining, rollPlan, timeFor, TIMES, weatherIn, WEATHERS, type MapLook, type SkyPlan, type TimeLook, type TimePick, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
@@ -451,7 +452,6 @@ export class Game {
       const wx = d.front > 0.5 ? P.w1 : P.w0;
       if (wx !== this.weather) {
         this.weather = wx;
-        this.boardNews([[wx === 'clear' ? 'SKIES CLEARING' : `${WEATHERS[wx].name.toUpperCase()} MOVING IN`, BOARD.gold]]);
       }
     }
     if (this.world.opts.freeplay && this.dayAt === null && this.dayP > 0.9999) {
@@ -839,8 +839,6 @@ export class Game {
     this.paused = false;
     this.lobbyGarage = false;
     // (a new match: the boards start with nothing but the score)
-    this.boardFeed = [];
-    this.boardT = 0;
     if (this.showcase) {
       this.field.remove(this.showcase.group);
       this.showcase = null;
@@ -1936,7 +1934,7 @@ export class Game {
         this.lastReset[e.car] = this.time;
         this.fx.burst(c.pos.x, c.pos.y, c.pos.z, 26, 500, new THREE.Color(1.6, 1.8, 2.4), 22, 0.4, 0);
         this.audio.pad(false);
-        if (e.car === this.me) this.news('Flip reset', w.players[e.car].team);
+        if (e.car === this.me) this.ui.feed('Flip reset', w.players[e.car].team);
         break;
       }
       case 'pad': {
@@ -1960,7 +1958,7 @@ export class Game {
           this.wreck.burst(e.x, e.y, e.z, cv ?? { x: 0, y: 0, z: 0 }, new THREE.Color(main), new THREE.Color(v?.loadout.accent ?? 0xffffff));
         }
         if (playing) this.audio.explosion(att(e.x, e.y, e.z), pan(e.x, e.y), false);
-        if (playing && e.by >= 0) this.news(`${name(e.by)} demolished ${name(e.car)}`, w.players[e.by]?.team ?? -1);
+        if (playing && e.by >= 0) this.ui.feed(`${name(e.by)} demolished ${name(e.car)}`, w.players[e.by]?.team ?? -1);
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(30, 0.5);
         if (playing && e.car === this.me) this.controls.rumble(1, 1, 450);
         else if (playing && e.by === this.me) this.controls.rumble(0.8, 0.6, 220);
@@ -1997,30 +1995,28 @@ export class Game {
           const own = e.scorer < 0 && lt !== undefined && w.players[lt]?.team !== e.team ? ' (own goal)' : '';
           this.ui.banner(e.team === 0 ? 'Blue scores!' : 'Orange scores!', `${who}${own} · ${kph} km/h${e.assist >= 0 ? ` · assist ${name(e.assist)}` : ''}`, e.team, 2800, true);
           this.ui.feed(`${who} scored${e.assist >= 0 ? ` (assist ${name(e.assist)})` : ''}`, e.team);
-          this.boardNews([['GOAL! ', BOARD.gold], [who.toUpperCase() + own.toUpperCase(), teamHex(e.team)], [` · ${kph} KM/H`, BOARD.white], ...(e.assist >= 0 ? ([[` · ASSIST ${name(e.assist).toUpperCase()}`, BOARD.white]] as [string, string][]) : [])]);
           if (this.mode === 'guest') w.phase = 'goal';
         }
         break;
       }
       case 'save':
         if (playing) this.audio.cheer('save');
-        if (playing) this.news(`Save! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
+        if (playing) this.ui.feed(`Save! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'award':
         if (playing && e.car === this.me) this.ui.award(e.what, e.pts);
         // (a goal's own award is already on the boards as the goal)
         if (playing && e.pts >= 75) {
           if (e.what === 'Goal') this.ui.feed(`${e.what}! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
-          else this.news(`${e.what}! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
+          else this.ui.feed(`${e.what}! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         }
         break;
       case 'shot':
         if (playing) this.audio.cheer('shot');
-        if (playing) this.news(`Shot on goal · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
+        if (playing) this.ui.feed(`Shot on goal · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'overtime':
         if (playing) this.ui.banner('Overtime', 'Next goal wins', -1, 2600);
-        if (playing) this.boardNews([['OVERTIME · NEXT GOAL WINS', BOARD.gold]]);
         break;
       case 'end':
         if (playing) this.matchEnd();
@@ -2052,51 +2048,16 @@ export class Game {
     if (!dodge && c.pos.z > 90) this.fx.shock(c.pos.x - u.x * 14, c.pos.y - u.y * 14, c.pos.z - u.z * 14, 130, 0.24, white, [u.x, u.y, u.z]);
   }
 
-  /** a line in the kill feed that also goes up on the stadium's LED boards */
-  private news(text: string, team: number): void {
-    this.ui.feed(text, team);
-    this.boardNews([[text.toUpperCase(), team === 0 ? BOARD.blue : team === 1 ? BOARD.orange : BOARD.white]]);
-  }
-
-  /** the boards' news: the latest few things that happened */
-  private boardFeed: BoardItem[] = [];
-  private boardNews(item: BoardItem): void {
-    this.boardFeed.unshift(item);
-    this.boardFeed.length = Math.min(this.boardFeed.length, 4);
-    this.boardT = 0;
-  }
-
-  /** what the LED boards round the bowl say: the score, the news, who's on top, where we are */
-  private boardT = 0;
-  private boardKey = '';
-  private updateBoards(dt: number): void {
-    this.boardT -= dt;
-    if (this.boardT > 0) return;
-    this.boardT = 0.5;
-    const w = this.world;
-    const items: BoardItem[] = [];
-    const where: BoardItem = [[this.lookNames.toUpperCase(), BOARD.white]];
-    if (this.mode === 'attract') {
-      items.push([['BOOSTBALL', BOARD.white]], [['ROCKET-POWERED CAR SOCCER', BOARD.blue]], where, [['PLAY WITH FRIENDS', BOARD.volt]], [['BLUE', BOARD.blue], [' VS ', BOARD.white], ['ORANGE', BOARD.orange]]);
-    } else if (w.opts.freeplay) {
-      items.push([['FREE PLAY', BOARD.volt]], [['UNLIMITED BOOST', BOARD.orange]], ...this.boardFeed, where);
-    } else {
-      items.push([['BLUE ', BOARD.blue], [`${w.score[0]}  –  ${w.score[1]}`, BOARD.white], [' ORANGE', BOARD.orange]]);
-      if (w.overtime) items.push([['OVERTIME · NEXT GOAL WINS', BOARD.gold]]);
-      else if (w.phase === 'play' && w.clock < 60) items.push([['FINAL MINUTE', BOARD.gold]]);
-      items.push(...this.boardFeed);
-      // the top scorer, once anyone has points
-      let top = -1;
-      w.stats.forEach((st, i) => {
-        if (st && st.score >= 50 && (top < 0 || st.score > w.stats[top].score)) top = i;
-      });
-      if (top >= 0) items.push([['TOP SCORER ', BOARD.white], [(w.players[top]?.name ?? '').toUpperCase(), teamHex(w.players[top]?.team ?? -1)], [` · ${w.stats[top].score}`, BOARD.gold]]);
-      items.push(where);
-    }
-    const key = JSON.stringify(items);
-    if (key === this.boardKey) return;
-    this.boardKey = key;
-    this.arena.banner(items);
+  /** what the stadium's scoreboards say */
+  private boardState(): BoardState {
+    const w = this.world, free = !!w.opts.freeplay, end = w.phase === 'end';
+    return {
+      score: w.score,
+      clock: this.ui.clockText(w.clock, w.overtime),
+      left: w.overtime ? 0 : Math.max(0, Math.min(1, w.clock / Math.max(1, w.opts.minutes * 60))),
+      secs: w.overtime || w.clock > 60 ? 99 : Math.ceil(w.clock),
+      mode: free ? 'free' : end && w.score[0] !== w.score[1] ? 'end' : w.overtime ? 'overtime' : 'play',
+    };
   }
 
   private matchEnd(): void {
@@ -2509,7 +2470,7 @@ export class Game {
       this.audio.heatBurn(live && w.heat.dir ? 0.25 + 0.75 * lv : 0, att, 0);
     }
     if (this.stage.work !== this.workNow) this.arena.setWork((this.workNow = this.stage.work));
-    this.arena.update(this.time, w.pads, this.excite, w.score, this.ui.clockText(w.clock, w.overtime));
+    this.arena.update(this.time, w.pads, this.excite, this.boardState());
     // the weather: lightning (the sky, the arena and the rain lit, thunder after), the rain's hiss
     {
       const lt = this.lightning.update(this.time, this.stormK > 0.6 && !this.inStudio);
@@ -2519,7 +2480,6 @@ export class Game {
       this.audio.rain(this.inStudio ? 0 : this.rainK);
       this.audio.wind(this.inStudio ? 0 : this.windK);
     }
-    this.updateBoards(dt);
     this.dayStep(dt);
 
     // hud + sound
@@ -2578,6 +2538,7 @@ export class Game {
       if (this.reflect !== this.stage.movingEnv) this.mirrorOf(this.stage.movingEnv);
       this.carSky();
     }
+    this.arena.screens(this.stage.renderer);
     this.stage.render(dt);
     this.padsPrev.set(w.pads);
   }
@@ -3139,7 +3100,3 @@ function ballPinSprite() {
   sp.visible = false;
   return sp;
 }
-
-/** the LED boards' colours */
-const BOARD = { white: '#e8f0ff', blue: '#4a9dff', orange: '#ff8a2a', gold: '#ffd34a', volt: '#d4ff3a' };
-const teamHex = (t: number) => (t === 0 ? BOARD.blue : t === 1 ? BOARD.orange : BOARD.white);
