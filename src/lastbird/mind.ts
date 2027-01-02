@@ -61,7 +61,7 @@ export class Mind {
   private shoot(f: Foe, d: number, pe: V3) {
     const g = this.g, p = g.p, k = f.k, G = GUNS[f.gun], o = { x: f.x - Math.sin(f.yaw) * 0.55, y: f.y + (1.45 - f.low * 0.56) * k.size, z: f.z - Math.cos(f.yaw) * 0.55 }, sharp = this.sharp.has(f.id), v = Math.hypot(p.vx, p.vz); let hit = 0; const to: V3[] = [];
     // (how wide: farther off and faster is harder; the first of a burst goes wide to say where it came from)
-    const wide = k.wide * 1.2 * g.h.aim * (0.5 + d / 28) * (1 + v * 0.1 + (p.slide > 0 ? 0.8 : 0)) * (sharp ? 1 : 2.6) * (f.seenT < 0.9 ? 2.2 : 1) * (f.path.length ? 1.5 : 1) * (1 - p.low * -0.25);
+    const warn = f.kind === 'sniper' && !f.warned && g.hard < 3; if (warn) f.warned = true; const wide = (warn ? 9 : 1) * k.wide * 1.2 * g.h.aim * (0.5 + d / 28) * (1 + v * 0.1 + (p.slide > 0 ? 0.8 : 0)) * (sharp ? 1 : 2.6) * (f.seenT < 0.9 ? 2.2 : 1) * (f.path.length ? 1.5 : 1) * (1 - p.low * -0.25);
     for (let n = 0; n < G.pellets; n++) {
       const r = wide * Math.sqrt(g.rnd()), a = g.rnd() * 6.283, t = { x: f.aim.x + Math.cos(a) * r * Math.cos(f.yaw), y: f.aim.y + Math.sin(a) * r * 0.75, z: f.aim.z - Math.cos(a) * r * Math.sin(f.yaw) }, l = Math.hypot(t.x - o.x, t.y - o.y, t.z - o.z), q = { x: (t.x - o.x) / l, y: (t.y - o.y) / l, z: (t.z - o.z) / l };
       const h = g.s.ray(o, q, 140), far = h ? h.t : 140, tx = (p.x - o.x) * q.x + (p.y + p.h * 0.5 - o.y) * q.y + (p.z - o.z) * q.z, off = Math.hypot(o.x + q.x * tx - p.x, o.z + q.z * tx - p.z), y = o.y + q.y * tx;

@@ -16,7 +16,7 @@ const f3 = (...v: number[]) => `vec3( ${v.map((q) => q.toFixed(4)).join(', ')} )
 /** everything the shaders share */
 export const U = {
   shR: { value: null as THREE.Data3DTexture | null }, shG: { value: null as THREE.Data3DTexture | null }, shB: { value: null as THREE.Data3DTexture | null }, shS: { value: null as THREE.Data3DTexture | null },
-  lmap: { value: null as THREE.Texture | null }, lsun: { value: null as THREE.Texture | null }, wear: { value: null as THREE.Texture | null }, rustC: { value: null as THREE.Texture | null }, rustN: { value: null as THREE.Texture | null }, paintN: { value: null as THREE.Texture | null }, treadN: { value: null as THREE.Texture | null }, planksC: { value: null as THREE.Texture | null }, clothN: { value: null as THREE.Texture | null },
+  lmap: { value: null as THREE.Texture | null }, lsun: { value: null as THREE.Texture | null }, wear: { value: null as THREE.Texture | null }, rustC: { value: null as THREE.Texture | null }, paintN: { value: null as THREE.Texture | null }, treadN: { value: null as THREE.Texture | null }, planksC: { value: null as THREE.Texture | null }, clothN: { value: null as THREE.Texture | null },
   sky: { value: null as THREE.Texture | null }, skyK: { value: 9 },
   /** the ship's roll and pitch: from her own axes to the world's */ tilt: { value: new THREE.Matrix3() },
   time: { value: 0 }, /** 0..1: the alarm is sounding; how much the lamps flicker; how wet it is */ alarm: { value: 0 }, flick: { value: 0 }, wet: { value: 1 },
@@ -68,11 +68,11 @@ float inside( vec3 p ) { return step( p.y, -0.4 ) + step( abs( p.x ), 11.0 ) * s
 type Kind = 'paint' | 'deck' | 'tread' | 'lino' | 'gear' | 'hgear' | 'rail' | 'grate' | 'net' | 'hull' | 'mark' | 'glassd';
 /** what each is like: whether it has its place in the light picture, how rough, whether rust and damp get at it */
 const KIND: Record<Kind, { lit: boolean; rough: number; bump: string; size: number; metal?: number }> = {
-  paint: { lit: true, rough: 0.5, bump: 'paintN', size: 2.2 }, deck: { lit: true, rough: 0.62, bump: 'rustN', size: 1.6 }, tread: { lit: true, rough: 0.5, bump: 'treadN', size: 0.9 }, lino: { lit: true, rough: 0.3, bump: '', size: 2 }, gear: { lit: false, rough: 0.55, bump: 'paintN', size: 0.9 }, hgear: { lit: false, rough: 0.34, bump: '', size: 1 },
+  paint: { lit: true, rough: 0.5, bump: 'paintN', size: 2.2 }, deck: { lit: true, rough: 0.62, bump: 'paintN', size: 1.1 }, tread: { lit: true, rough: 0.5, bump: 'treadN', size: 0.9 }, lino: { lit: true, rough: 0.3, bump: '', size: 2 }, gear: { lit: false, rough: 0.55, bump: 'paintN', size: 0.9 }, hgear: { lit: false, rough: 0.34, bump: '', size: 1 },
   rail: { lit: false, rough: 0.5, bump: '', size: 0.8 }, grate: { lit: false, rough: 0.6, bump: '', size: 1 }, net: { lit: false, rough: 0.9, bump: '', size: 1 }, hull: { lit: false, rough: 0.5, bump: 'paintN', size: 3 }, mark: { lit: false, rough: 0.55, bump: '', size: 1.3 }, glassd: { lit: false, rough: 0.05, bump: '', size: 1 },
 };
 const GLOW: Record<string, [number, number, number]> = { lampo: [9, 4.2, 1.2], lampw: [8, 6.8, 5], lampr: [5, 0.25, 0.12], lampc: [5, 6.4, 7.4], screen: [0.25, 1.1, 0.9], ledg: [0.3, 3, 0.9], ledr: [3, 0.25, 0.1], dust: [1, 1, 1] };
-const TEX: [keyof typeof U, string, boolean][] = [['wear', 'wear.webp', false], ['rustC', 'rust_c.webp', false], ['planksC', 'planks_c.webp', false], ['rustN', 'rust_n.webp', true], ['paintN', 'paint_n.webp', true], ['treadN', 'tread_n.webp', false], ['clothN', 'cloth_n.webp', false]];
+const TEX: [keyof typeof U, string, boolean][] = [['wear', 'wear.webp', false], ['rustC', 'rust_c.webp', false], ['planksC', 'planks_c.webp', false], ['paintN', 'paint_n.webp', true], ['treadN', 'tread_n.webp', false], ['clothN', 'cloth_n.webp', false]];
 export async function loadMaps(aniso: number, tick: () => void) {
   const L = new THREE.TextureLoader();
   await Promise.all(TEX.map(async ([k, f, high]) => { if (high && LOW.on) return; const t = await L.loadAsync(url(f)); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; (U[k] as { value: unknown }).value = t; tick(); }));
@@ -116,14 +116,14 @@ function patch<M extends THREE.Material>(m: M, name: Kind, moving: boolean, two:
       ${name === 'grate' ? 'if ( an.y > 0.5 ) { vec2 g = abs( fract( wP.xz * vec2( 18.0, 8.0 ) ) - 0.5 ); if ( max( step( 0.33, g.x ), step( 0.42, g.y ) ) < 0.5 && ( away < 7.0 || hsh( gl_FragCoord.xy ) > smoothstep( 7.0, 22.0, away ) * 0.55 ) ) discard; }' : ''}
       ${name === 'net' ? '{ vec2 g = abs( fract( vec2( wP.x + wP.z, wP.x - wP.z ) * 5.0 ) - 0.5 ); if ( max( g.x, g.y ) < 0.41 ) discard; }' : ''}
       vec2 wu = an.y > an.x && an.y > an.z ? wP.xz : an.x > an.z ? wP.zy : wP.xy;
-      vec3 col = vT.rgb; vec3 w1 = texture2D( wear, wu * 0.31 ).rgb; ${low ? 'vec3 w2 = w1;' : 'vec3 w2 = texture2D( wear, wu.yx * 1.37 + 0.37 ).rgb;'}
+      vec3 col = vT.rgb; vec3 w1 = texture2D( wear, wu * 0.31 ).rgb; ${low ? 'vec3 w2 = w1;' : 'vec3 w2 = texture2D( wear, wu * vec2( 1.13, 0.87 ) + 0.37 ).rgb;'}
       float big = nse( wu * 0.47 + 7.3 ) * 0.6 + nse( wu * 1.9 ) * 0.4;
       ${name === 'mark' ? 'if ( w1.b * 0.7 + w2.b * 0.45 > 0.86 && away < 60.0 ) discard; col *= 0.75 + 0.4 * w1.r;' : ''}
       ${name === 'lino' ? 'vec2 tl = abs( fract( wP.xz / 0.6 ) - 0.5 ); col *= 0.86 + 0.28 * hsh( floor( wP.xz / 0.6 ) ) * 0.6 + 0.1 * big; col *= 1.0 - 0.35 * smoothstep( 0.49, 0.497, max( tl.x, tl.y ) ); col *= 1.0 - 0.45 * w1.b * w2.b;' : ''}
       ${rusts ? `col *= 0.62 + 0.5 * w1.r + 0.26 * w2.r * big;
       { float run = an.y < 0.5 ? nse( vec2( wu.x * 9.0, wu.y * 0.55 ) ) * 0.36 : 0.12, g1 = an.y < 0.5 ? w1.g * 0.55 + w2.g * 0.25 : w1.b * 0.5 + w2.b * 0.34, k = g1 + big * 0.5 + run, th = 1.5 - vT.a * 0.5; rusty = smoothstep( th, th + 0.17, k ); float halo = smoothstep( th - 0.24, th + 0.1, k );
-        vec3 rc = texture2D( rustC, wu * 0.42 ).rgb; rc *= rc; col = mix( col, col * vec3( 0.66, 0.46, 0.33 ), halo * 0.62 ); col = mix( col, rc * vec3( 0.62, 0.43, 0.34 ) * ( 0.5 + 0.8 * w2.r ), rusty * 0.92 ); }` : ''}
-      ${name === 'deck' ? 'if ( vT.b < vT.r * 0.45 && vT.r > 0.14 && vT.r < 0.2 ) { vec3 pl = texture2D( planksC, wP.zx * 0.38 ).rgb; col = pl * pl * 2.3; rusty = 0.0; } else { float ch = smoothstep( 0.52, 0.8, w1.b * 0.65 + w2.b * 0.5 ); col = mix( col, vec3( 0.052, 0.04, 0.034 ), ch * 0.7 ); }' : ''}
+        vec3 rc = texture2D( rustC, wu * 0.42 ).rgb; rc *= rc; rc = mix( vec3( 0.2, 0.085, 0.036 ) * ( 0.6 + 0.9 * w2.r ), rc, smoothstep( 0.05, 0.3, rc.r - rc.b ) ); col = mix( col, col * vec3( 0.66, 0.46, 0.33 ), halo * 0.62 ); col = mix( col, rc * vec3( 0.62, 0.43, 0.34 ) * ( 0.5 + 0.8 * w2.r ), rusty * 0.92 ); }` : ''}
+      ${name === 'deck' ? 'if ( vT.b < vT.r * 0.45 && vT.r > 0.14 && vT.r < 0.2 ) { vec3 pl = texture2D( planksC, wP.zx * 0.38 ).rgb; col = pl * pl * 2.3; rusty = 0.0; } else { vec2 sm = abs( fract( wP.xz / vec2( 2.4, 6.0 ) + vec2( 0.5, 0.0 ) ) - 0.5 ) * vec2( 2.4, 6.0 ); float se = 1.0 - smoothstep( 0.008, 0.022, min( sm.x, sm.y ) ); col *= 1.0 - se * 0.45; float ch = smoothstep( 0.52, 0.8, w1.b * 0.65 + w2.b * 0.5 ); col = mix( col, vec3( 0.052, 0.04, 0.034 ), ch * 0.7 ); }' : ''}
       ${floor ? `if ( an.y > 0.9 ) { float pd = nse( wP.xz * 0.27 + 4.0 ) * 0.6 + nse( wP.xz * 0.83 ) * 0.28 + nse( wP.xz * 3.1 ) * 0.12; damp = smoothstep( 0.47, 0.62, pd ) * wet * ${name === 'tread' ? '0.9' : '1.0'}; col *= 1.0 - damp * 0.5 - wet * 0.12; }` : ''}
       diffuseColor.rgb = col; ${bump ? `pk = texture2D( ${k.bump}, wu * ${(1 / k.size).toFixed(3)} ).rgb;` : ''}`);
     const baked = lit ? `vec3 baked = texture2D( lmap, vLm ).rgb; baked *= baked * 6.0; ${low ? '' : 'sunB = texture2D( lsun, vLm ).r;'}` : `vec3 baked = grid( wP, gn ); sunB = sunV( wP + gn * 0.4 ); ${low ? `baked += ${f3(SUNC.r * SUNK / Math.PI, SUNC.g * SUNK / Math.PI, SUNC.b * SUNK / Math.PI)} * sunB * max( dot( gn, ${f3(SUN.x, SUN.y, SUN.z)} ), 0.0 );` : ''}`;
@@ -135,7 +135,7 @@ function patch<M extends THREE.Material>(m: M, name: Kind, moving: boolean, two:
         #include <opaque_fragment>`);
     else {
       f = f.replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness * ( 0.8 + 0.5 * w1.r ); roughnessFactor = mix( roughnessFactor, 0.85, rusty ); ${floor ? 'roughnessFactor = mix( roughnessFactor - 0.12 * wet, 0.045, damp );' : ''} roughnessFactor = clamp( roughnessFactor, 0.04, 1.0 );`);
-      if (bump) f = f.replace('#include <normal_fragment_maps>', `{ vec2 xy = ( pk.rg * 2.0 - 1.0 ) * ${({ treadN: 1.1, rustN: 0.55, paintN: 0.7 } as Record<string, number>)[k.bump].toFixed(2)} * ( 1.0 + rusty ) * ( 1.0 - damp * 0.93 ); vec3 n = gn; n = an.y > an.x && an.y > an.z ? vec3( n.x + xy.x, n.y, n.z + xy.y ) : an.x > an.z ? vec3( n.x, n.y + xy.y, n.z + xy.x ) : vec3( n.x + xy.x, n.y + xy.y, n.z );
+      if (bump) f = f.replace('#include <normal_fragment_maps>', `{ vec2 xy = ( pk.rg * 2.0 - 1.0 ) * ${({ treadN: 1.1, paintN: 0.7 } as Record<string, number>)[k.bump].toFixed(2)} * ( 1.0 + rusty ) * ( 1.0 - damp * 0.93 ); vec3 n = gn; n = an.y > an.x && an.y > an.z ? vec3( n.x + xy.x, n.y, n.z + xy.y ) : an.x > an.z ? vec3( n.x, n.y + xy.y, n.z + xy.x ) : vec3( n.x + xy.x, n.y + xy.y, n.z );
         ${floor ? 'if ( damp > 0.05 ) { vec2 q = wP.xz * 2.1; n.xz += vec2( sin( q.x * 3.0 + time * 1.7 + q.y ), cos( q.y * 2.6 - time * 1.9 + q.x ) ) * 0.012 * damp; }' : ''}
         normal = normalize( ( viewMatrix * vec4( normalize( n ), 0.0 ) ).xyz ); }`);
       f = f.replace('#include <lights_fragment_begin>', `vec3 bn = inverseTransformDirection( normal, viewMatrix ); ${baked} ${trouble}
@@ -164,7 +164,7 @@ export function relight<M extends THREE.Material>(m: M, rim = 0): M {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wP; varying vec3 wN;').replace('#include <project_vertex>', '#include <project_vertex>\nwP = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz; wN = inverseTransformDirection( transformedNormal, viewMatrix );');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 wP; varying vec3 wN; uniform float rimK;\n${SKYF}\n${HAZE}\n${PROBE}`);
     const low = LOW.on ? `irradiance += ${f3(SUNC.r * SUNK, SUNC.g * SUNK, SUNC.b * SUNK)} * sunV( wP ) * max( dot( bn, ${f3(SUN.x, SUN.y, SUN.z)} ), 0.0 );` : '';
-    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', `{ vec3 bn = inverseTransformDirection( normal, viewMatrix ); irradiance += PI * ( grid( wP, bn ) * 1.15 + pop( wP, bn ) ); ${low}
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', `{ vec3 bn = inverseTransformDirection( normal, viewMatrix ); irradiance += PI * ( max( grid( wP, bn ) * 1.15, vec3( 0.030, 0.033, 0.036 ) * ( 0.7 + 0.3 * bn.y ) ) + pop( wP, bn ) ); ${low}
       #ifdef RE_IndirectSpecular
         radiance += grid( wP, inverseTransformDirection( reflect( - geometryViewDir, normal ), viewMatrix ) ) * 0.8; ${rim ? `{ float e = pow( 1.0 - saturate( dot( normal, geometryViewDir ) ), 2.6 ); irradiance += rimK * ${rim.toFixed(2)} * e * vec3( 1.5, 1.6, 1.8 ) * ( 0.15 + grid( wP, bn ).g ); }` : ''}
       #endif

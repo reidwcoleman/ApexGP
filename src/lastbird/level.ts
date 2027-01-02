@@ -108,7 +108,7 @@ flight(-1.4, 2.4, -4.9, -3.5, 3.8, 7.6, '-x');
 for (const b of [...BOXES]) if (b.m === 'grate' && b.b[1] === 7.6 && b.a[0] === -4) { b.b[2] = -5; box(-4, -1.4, 7.45, 7.6, -5, -3.4, 'grate'); } // (room over the stair)
 rail(-1.4, -5, 4, -5, 7.6); rail(-1.4, -3.4, -1.4, -3.5, 7.6);
 for (const [x, z] of [[6.2, -40.4], [-6.4, -37.8], [-7.2, -6.2], [6.9, -7.4]]) thing('pallet', x, 0, z, 1.3, 1.25, 1.2, 1, Math.round(z) & 3);
-thing('winch', 7.6, 0, -38, 1.5, 1.2, 2); thing('winch', -7.6, 0, -40.2, 1.5, 1.2, 2); thing('barrels', 10.6, 0, -6, 1.3, 1.1, 1.3); thing('woodbox', -10.4, 0, -40, 1.2, 1.2, 1.2); thing('woodbox', -3.6, 0, 10, 1.2, 1.2, 1.2); thing('pallet', 3.4, 0, 10.2, 1.3, 1.25, 1.2); thing('woodbox', 9.4, 0, 10, 1.1, 1.1, 1.1); thing('barrels', -9.6, 0, 10.2, 1.3, 1.1, 1.3);
+thing('winch', 10.8, 0, -39.6, 1.5, 1.2, 2); thing('winch', -7.6, 0, -40.2, 1.5, 1.2, 2); thing('barrels', 10.6, 0, -6, 1.3, 1.1, 1.3); thing('woodbox', -10.4, 0, -40, 1.2, 1.2, 1.2); thing('woodbox', -3.6, 0, 10, 1.2, 1.2, 1.2); thing('pallet', 3.4, 0, 10.2, 1.3, 1.25, 1.2); thing('woodbox', 9.4, 0, 10, 1.1, 1.1, 1.1); thing('barrels', -9.6, 0, 10.2, 1.3, 1.1, 1.3);
 for (const s of [-1, 1]) for (const z of [-64, -45, -33, -12, 0]) thing(z % 2 ? 'vent' : 'hosebox', s * 14.25, 0, z, 0.7, 1.3, 0.8, s > 0 ? 3 : 1);
 // the side decks are blocked here and there by cargo that has come adrift, so the way aft is through the stacks
 for (const [s, z] of [[-1, -50], [1, -58.5], [-1, -17], [1, -27]]) { stack(s * 13.4, 0, z, 1, Math.round(-z), 0, 6.06); box(s * 12, s * 15, 2.59, 7, z - 0.5, z + 0.5, 'clip', 'feel'); }
@@ -131,13 +131,13 @@ for (const [x, z] of [[-7, 16.8], [-1.5, 16.8], [4.4, 17], [4.4, 27], [-5, 25.6]
 box(-W, W, F - 0.15, F, H0, 27.6, 'floor'); box(-W, 5.8, F - 0.15, F, 27.6, H1, 'floor'); box(5.8, 9.1, F - 0.15, F, 30.9, H1, 'floor'); box(9.1, W, F - 0.15, F, 29.1, H1, 'floor'); box(7.7, 9.1, F - 0.15, F, 27.6, 30.9, 'floor');
 for (const b of BOXES.filter((q) => q.m === 'floor' && q.a[1] === F - 0.15 && q.b[2] === 27.6 && q.b[0] === W)) { b.b[2] = 25.6; box(-W, 5.8, F - 0.15, F, 25.6, 27.6, 'floor'); box(W - 0.1, W, F - 0.15, F, 25.6, 29.1, 'floor'); }
 rail(5.8, 25.6, 10.9, 25.6, F); rail(5.8, 30.9, 7.7, 30.9, F); rail(9.1, 27.6, 9.1, 29.1, F); rail(7.7, 27.6, 9.1, 27.6, F); rail(7.7, 27.6, 7.7, 30.9, F);
-wall('x', H0, -W, W, F, F, 'white', [], 0.2); wall('z', -W, H0, H1, F, F, 'white', [], 0.2); wall('z', W, H0, H1, F, F, 'white', [[14.2, 15.5]], 0.2); wall('x', H1, -W, W, F, F, 'white', [[-1, 0.3]], 0.2);
+wall('x', H0, -W, W, F, F, 'white', [], 0.2); wall('z', -W, H0, H1, F, F, 'white', [], 0.2); wall('z', W, H0, H1, F, F, 'white', [[14.2, 15.5]], 0.2); wall('x', H1, -W, W, F, F, 'white', [], 0.2);
 wall('z', 5.7, H0, 25.4, F, F - 0.15, 'lining', [[18, 19.3]]); wall('z', 3.1, H0, 30, F, F - 0.15, 'lining', [[14, 15.2], [20, 21.2], [26.4, 27.6]]); wall('x', 30, -W, 3.1, F, F - 0.15, 'lining', [[-6, -4.8]]);
 for (const z of [17.8, 23.8]) wall('x', z, -W, 3.1, F, F - 0.15, 'lining', z < 20 ? [[-9, -7.8]] : []);
 wall('x', 21.9, 5.7, W, F, F - 0.15, 'lining', [[7.4, 8.8]]);
 for (const z of [12.9, 18.7, 24.7]) { thing('bunk', -9.6, F, z + 0.4, 2.0, 1.7, 0.95, 0); thing('desk', -2.2, F, z, 1.5, 0.78, 0.7); thing('lockers', 0.8, F, z + 0.1, 1.8, 1.95, 0.5); }
 thing('messtable', -4, F, 21.4, 1.9, 0.78, 0.9); thing('desk', -6, F, 29.3, 1.5, 0.78, 0.7); thing('racks', 10.3, F, 17.6, 2.4, 2, 0.8, 1); thing('racks', 8, F, 13, 2.4, 2, 0.8, 0); thing('desk', 8.2, F, 21.2, 1.5, 0.78, 0.7); thing('woodbox', 5.05, F, 23.6, 1, 1, 1); thing('woodbox', -8, F, 32.4, 1.1, 1.1, 1.1);
-for (const [x, z, c] of [[4.4, 15, 'red'], [4.4, 22.6, 'red'], [-4, 15, 'cold'], [-4, 20.8, 'cold'], [-4, 27, 'cold'], [8.4, 16.8, 'cold'], [-2, 32, 'red'], [8.4, 23.4, 'red']] as [number, number, Lamp['c']][]) lamp(x, 2 * F - 0.24, z, c, c === 'red' ? 60 : 55, c === 'red' ? 'bulkhead' : 'tube');
+for (const [x, z, c] of [[4.4, 15, 'red'], [4.4, 22.6, 'red'], [-4, 15, 'cold'], [-4, 20.8, 'cold'], [-4, 27, 'cold'], [8.4, 16.8, 'cold'], [-2, 32, 'red'], [8.4, 23.4, 'red']] as [number, number, Lamp['c']][]) lamp(x, 2 * F - 0.24, z, c, c === 'red' ? 20 : 55, c === 'red' ? 'bulkhead' : 'tube');
 
 // ---- officers' deck: shut, but for the gallery down the starboard side that climbs to the bridge
 box(-W, W, 2 * F - 0.15, 2 * F, H0, H1, 'floor'); for (const [x0, x1, z0, z1] of [[-W, W, H0 - 0.1, H0 + 0.1], [-W, W, H1 - 0.1, H1 + 0.1], [-W - 0.1, -W + 0.1, H0, H1], [W - 0.1, W + 0.1, H0, H1]]) box(x0, x1, 2 * F, 3 * F, z0, z1, 'white');
@@ -196,6 +196,9 @@ for (const c of CRATES) { const x0 = c.x - CW / 2, x1 = c.x + CW / 2, z0 = c.z -
   if (!c.open) { box(x0, x1, c.y, c.y + CH, z0, z1, 'cont', 'feel'); continue; }
   box(x0, x0 + T, c.y, c.y + CH, z0, z1, 'cont', 'feel'); box(x1 - T, x1, c.y, c.y + CH, z0, z1, 'cont', 'feel'); box(x0, x1, c.y + CH - 0.12, c.y + CH, z0, z1, 'cont', 'feel'); box(x0, x1, c.y, c.y + 0.14, z0, z1, 'wood', 'feel');
   if (!(c.open & 1)) box(x0, x1, c.y, c.y + CH, z0, z0 + T, 'cont', 'feel'); if (!(c.open & 2)) box(x0, x1, c.y, c.y + CH, z1 - T, z1, 'cont', 'feel'); }
+
+// (a work lamp in every container one can walk through)
+for (const c of CRATES) if (c.open && !LAMPS.some((l) => Math.abs(l.at[0] - c.x) < CW / 2 && Math.abs(l.at[2] - c.z) < c.len / 2 && l.at[1] > c.y && l.at[1] < c.y + CH)) for (const k of c.len > 8 ? [-0.24, 0.24] : [0]) lamp(c.x, c.y + CH - 0.34, c.z + k * c.len, 'white', 17, 'bare');
 
 /** where the light is known for what moves: a grid of points */
 export const GRID = { x: -15.5, y: -11.5, z: -99, gap: 1.5, nx: 22, ny: 18, nz: 124 };

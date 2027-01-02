@@ -524,7 +524,6 @@ def grab(o, lm):
     nr = np.empty(n * 3, np.float32); me.corner_normals.foreach_get('vector', nr); nr = nr.reshape(-1, 3); uv = np.full((n, 2), 1., np.float32)
     if lm: q = np.empty(n * 2, np.float32); me.uv_layers['lm'].data.foreach_get('uv', q); uv = np.clip(q.reshape(-1, 2), 0, 65534 / 65535)
     c = np.ones(n * 4, np.float32); a = me.color_attributes.get('c'); a.data.foreach_get('color', c); tr = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('loops', tr); return v[li], nr, uv, c.reshape(-1, 4), tr
-META = {'parts': {}, 'px': PX}; BIN = bytearray()
 def pack(key, P, N, U, C, T):
     lo, hi = P.min(0), P.max(0); rec = np.zeros(len(P), dtype=[('p', '<u2', 4), ('n', 'i1', 4), ('u', '<u2', 2), ('c', 'u1', 4)]); rec['p'][:, :3] = np.round((P - lo) / np.maximum(hi - lo, 1e-6) * 65535); rec['n'][:, :3] = np.round(N * 127); rec['u'] = np.round(U * 65535); C = np.clip(C, 0, 1).copy(); C[:, :3] = np.sqrt(C[:, :3]); rec['c'] = np.round(C * 255)
     un, inv = np.unique(rec, return_inverse=True); idx = inv.ravel()[T]; t = idx.reshape(-1, 3); t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
@@ -532,12 +531,26 @@ def pack(key, P, N, U, C, T):
     _, first = np.unique(t.ravel(), return_index=True); order = t.ravel()[np.sort(first)]; re = np.zeros(len(un), np.int64); re[order] = np.arange(len(order)); un = un[order]; t = re[t].astype(np.uint32)
     while len(BIN) % 4: BIN.append(0)
     META['parts'][key] = {'n': len(un), 'i': t.size, 'lo': lo.tolist(), 'hi': hi.tolist(), 'at': len(BIN)}; BIN.extend(un['p'].tobytes()); BIN.extend(un['n'].tobytes()); BIN.extend(un['u'].tobytes()); BIN.extend(un['c'].tobytes()); BIN.extend(t.tobytes()); return t.size // 3
-tris = {}
-for (m, k), o in OBJ.items(): tris[m] = tris.get(m, 0) + pack(f'{m}@{k}', *grab(o, m in LITM))
-for name, k in PARTS.items():
-    for m, b in k.bm.items(): o = finish(m, b); tris[name] = tris.get(name, 0) + pack(f'{name}/{m}', *grab(o, False)); bpy.data.objects.remove(o)
-with gzip.GzipFile(f'{OUT}/ship.binz', 'wb', 9, mtime=0) as f: f.write(BIN)
-json.dump(META, open(f'{OUT}/ship.json', 'w'), separators=(',', ':')); print('PACKED ship', sum(tris.values()), 'tris', tris, os.path.getsize(f'{OUT}/ship.binz') // 1024, 'KB', round(time.time() - T00), 's')
+def write(name):
+    global BIN, META; BIN = bytearray(); META = {'parts': {}, 'px': PX}; tris = {}
+    for (m, k), o in OBJ.items(): tris[m] = tris.get(m, 0) + pack(f'{m}@{k}', *grab(o, m in LITM))
+    for (n, m), o in PART.items(): tris[n] = tris.get(n, 0) + pack(f'{n}/{m}', *grab(o, False))
+    with gzip.GzipFile(f'{OUT}/{name}.binz', 'wb', 9, mtime=0) as f: f.write(BIN)
+    json.dump(META, open(f'{OUT}/{name}.json', 'w'), separators=(',', ':')); print('PACKED', name, sum(tris.values()), 'tris', tris, os.path.getsize(f'{OUT}/{name}.binz') // 1024, 'KB', round(time.time() - T00), 's')
+PART = {(n, m): finish(m, b) for n, k in PARTS.items() for m, b in k.bm.items()}; write('ship')
+# the same ship for a small computer: what is flat in as few pieces as it takes, the gear with fewer corners
+def fewer(o, kind, v):
+    was = o.data; c = o.copy(); c.data = was.copy(); sc.collection.objects.link(c); d = c.modifiers.new('d', 'DECIMATE'); d.decimate_type = kind
+    if kind == 'DISSOLVE': d.angle_limit = math.radians(v); d.delimit = {'UV', 'SHARP'}
+    else: d.ratio = v; d.use_collapse_triangulate = True
+    bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(c.evaluated_get(bpy.context.evaluated_depsgraph_get()), preserve_all_data_layers=True, depsgraph=bpy.context.evaluated_depsgraph_get()); bpy.data.objects.remove(c); o.data = me; return was
+full = {}
+for (m, k), o in OBJ.items():
+    if m == 'paint': full[(m, k)] = fewer(o, 'COLLAPSE', .5)
+    elif m in ('gear', 'mark', 'rail', 'ledg', 'ledr', 'glassd'): full[(m, k)] = fewer(o, 'COLLAPSE', .36 if m == 'gear' else .5)
+write('ship_low')
+for k, me in full.items(): OBJ[k].data = me
+for o in PART.values(): bpy.data.objects.remove(o)
 if '--no-bake' in A: sys.exit(0)
 
 # ---------------------------------------------------------------- the light
