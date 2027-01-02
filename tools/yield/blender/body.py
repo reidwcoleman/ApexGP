@@ -271,7 +271,7 @@ def cabin(S, INFO, W, H, R, ZF, ZR, hs):
     if 'rear' in c:
         z = c['rear']; w = W * 2 - .42; pillow('body', (0, fy + .22, z), (w, .17, .52), m, R=rot(-6), k=5); Rr = rot(-24); cc = A([0, fy + .26, z - .24]); pillow('body', cc + Rr[1] * .28, (w, .60, .14), m, R=Rr, k=5); [pillow('body', cc + Rr[1] * .63 + [x, 0, 0], (.25, .14, .10), m, R=Rr, k=3, n=10) for x in (-.42, .42)]; [box('body', cc + Rr[1] * .28 + Rr[2] * .068 + [x, 0, 0], (.006, .5, .01), 'dash', .002, R=Rr) for x in (-.2, .2)]
     z = float(hs.hi.z[0]) + .02; box('body', (0, float(R(0, z)) - .11, z + .07), (.22, .06, .02), 'plastic', .01); cyl('body', (0, float(R(0, z)) - .04, z + .05), (0, float(R(0, z)) - .09, z + .07), .008, 'plastic', 8)
-    for s in (1, -1): box('body', (s * .30, float(R(.3, z - .1)) - .055, z - .10), (.38, .016, .15), 'white', .006, R=rot(12))
+    for s in (1, -1): box('body', (s * .30, float(R(.3, z - .12)) - .046, z - .13), (.36, .012, .13), 'white', .005, R=rot(-4))
     # under and behind
     zt = S['tailZ'] + .12
     if S['kind'] != 'pickup':
