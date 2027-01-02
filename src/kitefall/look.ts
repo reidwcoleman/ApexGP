@@ -82,7 +82,11 @@ void kfShade( vec3 w, vec3 n ) {
   #ifdef KF_LEAF
     kfSun = land;
   #else
-    float all = 1.0 - smoothstep( -0.35, 0.95, s.r - w.y - 0.35 );
+    #ifdef KF_GROUND
+      float all = 1.0 - smoothstep( -0.05, 0.7, s.r - w.y - 0.1 );
+    #else
+      float all = 1.0 - smoothstep( -0.35, 0.95, s.r - w.y - 0.35 );
+    #endif
     kfSun = min( land, mix( 1.0, all, far ) );
     kfIn = smoothstep( 0.15, 1.1, s.b - w.y ); kfAmb = mix( 1.0, 0.66, kfIn );
   #endif
@@ -97,7 +101,9 @@ void kfShade( vec3 w, vec3 n ) {
 export function patchChunks() {
   const C = THREE.ShaderChunk as Record<string, string>;
   if (C.lights_fragment_begin.includes('KF')) return;
-  const i = C.lights_fragment_begin.indexOf('NUM_DIR_LIGHTS');
+  // (the sun's own part of it: the name turns up earlier too, and for a while the shade was laid on the lamps, where nobody could see it)
+  const i = C.lights_fragment_begin.indexOf('directionalLight = directionalLights[');
+  if (i < 0) throw new Error('three has moved its sunlight');
   const j = C.lights_fragment_begin.indexOf('RE_Direct( directLight', i);
   C.lights_fragment_begin = C.lights_fragment_begin.slice(0, j) + '\n#ifdef KF\n directLight.color *= kfSun;\n#endif\n' + C.lights_fragment_begin.slice(j);
   C.aomap_fragment += '\n#ifdef KF\n #ifdef KF_MATTE\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * mix( kDn, kUp, ( vec4( normal, 0.0 ) * viewMatrix ).y * 0.5 + 0.5 );\n#endif\n reflectedLight.indirectDiffuse *= kfAmb * mix( vec3( 1.0 ), vec3( 1.32, 1.0, 0.72 ), kfIn ); reflectedLight.indirectSpecular *= kfAmb * kfAmb;\n#endif\n';
@@ -267,6 +273,11 @@ export class Shade {
         this.top[i] = Math.max(this.top[i], y);
         if (roof) this.cover[i] = Math.max(this.cover[i], y);
       }
+  }
+  /** how much of the sun gets to somebody standing there, 0..1 */
+  lit(x: number, y: number, z: number): number {
+    const a = clamp(Math.floor(x + HALF), 0, SIZE - 1), b = clamp(Math.floor(z + HALF), 0, SIZE - 1), t = THREE.DataUtils.fromHalfFloat(this.data[(b * SIZE + a) * 4]) - y;
+    return 1 - clamp((t + 0.1) / 1.1);
   }
   bake() {
     const sweep = (src: ArrayLike<number>, own: boolean) => {

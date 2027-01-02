@@ -1,6 +1,6 @@
 """City + its light -> what the browser loads. Runs after blender/venice/build.py; pack.mjs squeezes the result."""
 import numpy as np, json, os, cv2, sys
-H = os.path.dirname(os.path.abspath(__file__)); PL = os.environ.get('PLACE', 'venice'); B = f'{H}/../../assets-src/{PL}/build/'; OUT = f'{H}/../../public/{PL}/'; CELL = 24. if PL == 'venice' else 32.
+H = os.path.dirname(os.path.abspath(__file__)); PL = os.environ.get('PLACE', 'venice'); B = f'{H}/../../assets-src/{PL}/build/'; OUT = f'{H}/../../public/{PL}/'; CELL = 24. if PL == 'venice' else 52.
 sys.path.insert(0, H); from mesh import MATS
 z = np.load(B + 'city.npz'); L = np.load(B + 'light.npz'); p, n, uv, t, m, i, hi = (z[k] for k in ('p', 'n', 'uv', 't', 'm', 'i', 'hi')); page, luv, F, area = L['page'], L['luv'], L['F'], L['area']; NV = len(p); SCALE, POW = 5., 1 / 2.4
 import json as J; SUN_E = np.array(J.load(open(OUT + 'sky.json')).get('sun', [6.3, 5.55, 4.55])) / np.pi

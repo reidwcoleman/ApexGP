@@ -3,6 +3,7 @@ import { resolve, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { biscaynePacks } from './tools/biscayne/packs.mjs';
 
 /**
  * The generated-image cache's key (src/core/pixelCache.ts): a hash of what makes those images — the
@@ -42,6 +43,8 @@ export default defineConfig(({ command }) => ({
   // keys the generated-image cache (src/core/pixelCache.ts): repainted once when what paints it changes
   define: { __BUILD__: JSON.stringify(command === 'build' ? pixelBuild() : 'dev'), __ISLE__: JSON.stringify(command === 'build' ? isle() : '') },
   server: { port: 5190, open: false },
+  // Biscayne's hundreds of small files go into a dozen packs, in dist only (src/biscayne/packs.ts)
+  plugins: [biscaynePacks()],
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 3000,
@@ -49,7 +52,7 @@ export default defineConfig(({ command }) => ({
       // (a page that isn't there, one being taken out or not yet put in, is left out of the build
       // rather than failing every other game's deploy)
       input: Object.fromEntries(
-        Object.entries({ play: 'play.html', hardcount: 'hardcount.html', backiron: 'backiron.html', muddysunday: 'muddysunday.html', passo: 'passo.html', trailbrake: 'trailbrake.html', discesa: 'discesa.html', main: 'index.html', saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', kickplate: 'kickplate.html', flatline: 'flatline.html', bluebird: 'bluebird.html', farafield: 'farafield.html', deepcut: 'deepcut.html', splitline: 'splitline.html', kitefall: 'kitefall.html', sunny: 'sunny.html', ...ownStories })
+        Object.entries({ play: 'play.html', hardcount: 'hardcount.html', backiron: 'backiron.html', muddysunday: 'muddysunday.html', passo: 'passo.html', biscayne: 'biscayne.html', trailbrake: 'trailbrake.html', discesa: 'discesa.html', main: 'index.html', saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', kickplate: 'kickplate.html', flatline: 'flatline.html', bluebird: 'bluebird.html', farafield: 'farafield.html', deepcut: 'deepcut.html', splitline: 'splitline.html', kitefall: 'kitefall.html', sunny: 'sunny.html', ...ownStories })
           .map(([k, f]) => [k, resolve(__dirname, f)] as const)
           .filter(([, f]) => fs.existsSync(f)),
       ),

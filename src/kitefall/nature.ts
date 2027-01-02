@@ -550,7 +550,7 @@ export function leafMaterial(): THREE.MeshLambertMaterial {
     frag: `
       // leaves part for the eye: those right in front of it, and those hiding whoever it follows
       { vec3 cw = vW - cameraPosition, cb = uBody + vec3( 0.0, 1.1, 0.0 ) - cameraPosition; float dc = length( cw ), lb = length( cb ); vec3 cd = cb / max( lb, 1e-3 ); float al = dot( cw, cd ), of = length( cw - cd * al );
-        float keep = smoothstep( 0.7, 2.6, dc ); if ( uClear > 0.0 ) keep = min( keep, smoothstep( uClear * 0.22, uClear * 0.36, dc ) ); if ( lb < 12.0 && al > 0.0 && al < lb - 0.2 ) keep = min( keep, mix( 0.16, 1.0, smoothstep( 0.7, 1.9, of ) ) );
+        float keep = smoothstep( 0.7, 2.6, dc ); if ( uClear > 0.0 ) keep = min( keep, smoothstep( uClear * 0.22, uClear * 0.36, dc ) ); if ( lb < 12.0 && al > 0.0 && al < lb - 0.2 ) keep = min( keep, mix( 0.06, 1.0, smoothstep( 0.95, 2.1, of ) ) );
         if ( keep < 0.999 && fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) > keep ) discard; }
       vec3 base = pow( vTi, vec3( 2.2 ) ); float ao = vLf.x;
       vec3 sunny = base * vec3( 1.22, 1.16, 0.82 ), deep = base * vec3( 0.34, 0.5, 0.5 );
@@ -561,16 +561,38 @@ export function leafMaterial(): THREE.MeshLambertMaterial {
   return leafMat;
 }
 /** the crown of a tree: cards set in shells round its balls, each lit as part of the whole */
+/** a trunk from a way off: four sides from where it stands to where it ends, in the colour it comes to */
+export function stub(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const P = g.getAttribute('position'), n = P.count, o = new THREE.BufferGeometry();
+  let lo = 9e9, hi = -9e9;
+  for (let i = 0; i < n; i++) (lo = Math.min(lo, P.getY(i))), (hi = Math.max(hi, P.getY(i)));
+  const ring = (from: number, to: number) => { let x = 0, z = 0, k = 0, r = 0; for (const go of [0, 1]) { for (let i = 0; i < n; i++) { const y = P.getY(i); if (y < from || y > to) continue; if (go) r += Math.hypot(P.getX(i) - x, P.getZ(i) - z) / k; else (x += P.getX(i)), (z += P.getZ(i)), k++; } if (!go) (x /= k || 1), (z /= k || 1); if (!k) break; } return [x, z, Math.max(0.05, r)]; };
+  const H = hi - lo, a = ring(lo + H * 0.05, lo + H * 0.4), b = ring(hi - H * 0.25, hi), A = k4(a, lo), B = k4(b, hi);
+  const pos = [...A, ...B].flat(), nor = [...A, ...B].flatMap((_, i) => { const t = (i % 4) * (Math.PI / 2); return [Math.cos(t), 0, Math.sin(t)]; }), idx: number[] = [];
+  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; idx.push(i, i + 4, j, j, i + 4, j + 4); }
+  for (const k of Object.keys(g.attributes)) {
+    const s = g.getAttribute(k) as THREE.BufferAttribute, w = s.itemSize, out = new (s.array.constructor as Float32ArrayConstructor)(8 * w);
+    if (k === 'position') out.set(pos);
+    else if (k === 'normal') out.set(nor);
+    else if (k === 'uv') for (let i = 0; i < 8; i++) (out[i * 2] = (i % 4) * 0.4), (out[i * 2 + 1] = i < 4 ? 0 : H);
+    else for (let q = 0; q < w; q++) { let v = 0; for (let i = 0; i < n; i++) v += s.array[i * w + q] / n; for (let i = 0; i < 8; i++) out[i * w + q] = k === 'aMat' && !q ? s.array[0] : v; }
+    o.setAttribute(k, new THREE.BufferAttribute(out, w, s.normalized));
+  }
+  o.setIndex(idx);
+  o.computeBoundingSphere();
+  return o;
+}
+const k4 = (r: number[], y: number) => [0, 1, 2, 3].map((i) => [r[0] + Math.cos((i * Math.PI) / 2) * r[2], y, r[1] + Math.sin((i * Math.PI) / 2) * r[2]]);
 export function leafGeo(d: TreeDef, lod: number, seed = 1): THREE.BufferGeometry {
   const r: Rng = rng(seed * 991 + d.cards);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], lf: number[] = [], idx: number[] = [];
-  const frac = lod === 0 ? 1 : lod === 1 ? 0.4 : 0.17, size = d.size * (lod === 0 ? 1 : lod === 1 ? 1.5 : 2.2);
+  const frac = lod === 0 ? 1 : lod === 1 ? 0.4 : lod === 2 ? 0.17 : 0.12, size = d.size * (lod === 0 ? 1 : lod === 1 ? 1.5 : lod === 2 ? 2.2 : 2.6);
   const n = Math.max(6, Math.round(d.cards * frac)), tot = d.crown.reduce((a, c) => a + c[3] * c[3], 0);
   const top = Math.max(...d.crown.map((c) => c[1] + c[3])), bot = Math.min(...d.crown.map((c) => c[1] - c[3]));
   const mid = new THREE.Vector3(...d.crown.reduce((a, c) => [a[0] + (c[0] * c[3] * c[3]) / tot, a[1] + (c[1] * c[3] * c[3]) / tot, a[2] + (c[2] * c[3] * c[3]) / tot], [0, 0, 0]));
   const A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3(), P = new THREE.Vector3(), Q = new THREE.Vector3();
   const card = (c: THREE.Vector3, u: THREE.Vector3, v: THREE.Vector3, s: number, sv: number, cell: number, nrm: (p: THREE.Vector3) => THREE.Vector3, ao: (p: THREE.Vector3) => number, sway: number, curl = 0) => {
-    const id = r(), o = pos.length / 3, rows = curl ? 3 : 1;
+    const id = r(), o = pos.length / 3, rows = curl && lod < 3 ? 3 : 1;
     for (let b = 0; b <= rows; b++)
       for (const a of [-1, 1]) {
         const t = b / rows;
@@ -602,7 +624,10 @@ export function leafGeo(d: TreeDef, lod: number, seed = 1): THREE.BufferGeometry
       }
     }
   else if (d.form === 1)
-    for (const c of d.crown) {
+    for (const [tier, c] of d.crown.entries()) {
+      // (from far off every other ring of branches, each a little fuller)
+      const thin = lod === 3 && d.crown.length > 5;
+      if (thin && tier % 2 && tier < d.crown.length - 1) continue;
       const k = Math.max(4, Math.round((n * c[3]) / d.crown.reduce((a, q) => a + q[3], 0)));
       for (let i = 0; i < k; i++) {
         const ph = (i / k) * 6.283 + c[1] * 1.7 + (r() - 0.5) * 0.7, dn = 0.2 + r() * 0.42;
@@ -613,7 +638,7 @@ export function leafGeo(d: TreeDef, lod: number, seed = 1): THREE.BufferGeometry
         // (each rolled a little on its own stem, so a tier has depth and daylight in it)
         A.y += (r() - 0.5) * 0.9;
         A.normalize();
-        card(P.clone(), A.clone(), D.clone(), len * (lod ? 0.85 : 0.5), len, 1, (p) => new THREE.Vector3(p.x - c[0], 0.75 * c[3], p.z - c[2]).normalize(), (p) => Math.min(1, 0.12 + 0.75 * (Math.hypot(p.x - c[0], p.z - c[2]) / c[3]) ** 1.3 + (p.y / top) * 0.2), 0.7);
+        card(P.clone(), A.clone(), D.clone(), len * (thin ? 1.25 : lod ? 0.85 : 0.5), len * (thin ? 1.12 : 1), 1, (p) => new THREE.Vector3(p.x - c[0], 0.75 * c[3], p.z - c[2]).normalize(), (p) => Math.min(1, 0.12 + 0.75 * (Math.hypot(p.x - c[0], p.z - c[2]) / c[3]) ** 1.3 + (p.y / top) * 0.2), 0.7);
       }
     }
   else

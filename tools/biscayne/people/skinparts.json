@@ -1,0 +1,7 @@
+{
+ "Female_Adult_01": {"arm": 0.30, "chest": 1.36}, "Female_Adult_02": {"leg": [0, 0.62], "foot": 1, "chest": 1.40}, "Female_Adult_03": {"arm": 0.1, "chest": 1.24, "foot": 1}, "Female_Adult_08": {"arm": 0.18, "chest": 1.33, "leg": [0.4, 0.6]},
+ "Female_Adult_12": {"leg": [0.1, 0.62]}, "Female_Adult_13": {"arm": 0.2, "chest": 1.28}, "Female_Adult_17": {"arm": 0.18, "chest": 1.28, "foot": 1}, "Female_Party_01": {"arm": 0.1, "chest": 1.22, "leg": [0.35, 0.9]},
+ "Female_Party_02": {"arm": 0.18, "chest": 1.3, "leg": [0, 0.9], "foot": 1}, "Sports_Female_01": {"all": 1}, "Sports_Female_02": {"arm": 0.1, "chest": 1.24}, "Business_Female_01": {"chest": 1.2, "foot": 1}, "Business_Female_03": {"leg": [0, 0.64], "foot": 1, "chest": 1.3},
+ "Pilot_Female_02": {"arm": 0.22, "chest": 1.35, "foot": 1}, "Male_Adult_01": {"arm": 0.24, "leg": [0.1, 0.62], "chest": 1.4}, "Male_Adult_04": {}, "Male_Adult_08": {"arm": 0.32, "chest": 1.4}, "Male_Adult_09": {"arm": 0.22}, "Male_Adult_11": {"arm": 0.22, "chest": 1.38},
+ "Male_Adult_12": {}, "Male_Adult_14": {"chest": 1.45}, "Male_Adult_16": {"arm": 0.22}, "Sports_Male_01": {"all": 1}, "Sports_Male_04": {"arm": 0.12, "chest": 1.36, "leg": [0.1, 0.72]}, "Business_Male_05": {}, "Business_Male_06": {"chest": 1.4}, "Business_Male_07": {}, "Construction_Male_07": {}, "Security_Male_01": {}
+}

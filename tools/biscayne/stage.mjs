@@ -1,0 +1,4 @@
+/** Look at map files that are not in the game yet: STAGE="geo=assets-src/biscayne/geo/o2,ground=assets-src/biscayne/geo/g2" node tools/biscayne/view.mjs ...
+ *  what the page asks of biscayne/<name>/ comes from that folder when it is there, else from public/ as always */
+import fs from 'node:fs'; import path from 'node:path';
+export async function stage(page) { for (const [name, dir] of (process.env.STAGE ?? '').split(',').filter(Boolean).map((s) => s.split('='))) await page.route(new RegExp(`/biscayne/${name}/[^?]+`), async (r) => { const f = path.join(dir, r.request().url().split(`/biscayne/${name}/`)[1].split('?')[0]); if (fs.existsSync(f)) await r.fulfill({ body: fs.readFileSync(f), contentType: f.endsWith('.json') ? 'application/json' : f.endsWith('.webp') ? 'image/webp' : 'application/octet-stream' }); else if (/\/g_/.test(f)) await r.fulfill({ status: 404 }); else await r.continue(); }); }

@@ -1,0 +1,25 @@
+import type { Ctx } from '../ctx';
+import type { Desk } from './sound';
+/** What an old pickup does besides driving: its starter needs a moment, it smokes when it is cold, its springs squeak, its bed and tailgate rattle, its drums sing as it comes to a stand. Called once a frame from sys/audio.ts while it is the player's car */
+const R = Math.random, clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x); let warm = 0, crank = -1, ran = false, flare = 0, ticking = 0, squeakAt = 0, rattleAt = 0, smoke = 0, was: number[] = [0, 0, 0, 0], sing: { o: OscillatorNode; g: GainNode } | null = null, home: Desk | null = null;
+/** a starter motor turning a V8: eight squeezes for every two turns, slower at each, the whine of its pinion over it */
+function starter(d: Desk, T: number) {
+  const c = d.c, t = c.currentTime, out = c.createGain(), f = c.createBiquadFilter(), n = Math.ceil(T * 60), K = new Float32Array(n), P = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / 60, beat = Math.pow(.5 + .5 * Math.cos(x * 6.2832 * 6.4), 1.6); K[i] = Math.min(1, x / .03, (T - x) / .05) * (.35 + .65 * beat); P[i] = 74 * (.82 + .22 * beat) * (1 - .06 * x); }
+  f.type = 'lowpass'; f.frequency.value = 1500; out.gain.setValueCurveAtTime(K, t, T); f.connect(out).connect(d.cabin); for (const [type, m, v] of [['sawtooth', 1, .085], ['square', 6.3, .014], ['sawtooth', 9.45, .010]] as const) { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueCurveAtTime(P.map((x) => x * m), t, T); g.gain.value = v; o.connect(g).connect(f); o.start(t); o.stop(t + T + .02); } (d as any).burst(t, .05, 'bandpass', 900, 500, 1.2, .20, d.cabin); (d as any).burst(t + T - .02, .05, 'bandpass', 1300, 700, 1.4, .12, d.cabin);
+}
+export function oldTruck(d: Desk, c: Ctx, dt: number, on: boolean, ins: number): { on: boolean; rpm: number } {
+  const p = c.sys.player, s = p.sim, B = d as any, t = d.c.currentTime, v = s.speed; if (home !== d) { home = d; sing = null; }
+  // ---- the key: turned when he has sat down, or when the drive begins. Cold it takes one and a half seconds, warm half of one; whoever is moving already is not held up
+  if (!on) { ran = false; crank = -1; } else if (!ran && crank < 0) { if (v > 4) ran = true; else { crank = .55 + .95 * (1 - warm) + R() * .2; starter(d, crank); } } if (crank > 0) { crank -= dt; if (crank <= 0 || v > 6) { crank = -1; ran = true; flare = 1; smoke = 1 - warm * .8; } }
+  warm = clamp(warm + dt * (ran ? .011 : -.0015), 0, 1); flare *= Math.exp(-dt * 1.9);
+  // ---- blue-white out of the pipe: a cloud when it catches, a thread while it is cold
+  const load = s.thr ?? 0; if (ran && p.fx) { smoke = Math.max(0, smoke - dt * .16); const rate = 26 * smoke + 5 * (1 - warm) * (.4 + load); ticking += rate * dt; while (ticking > 1) { ticking--; const x = -.875, y = .34, z = -2.14, k = R() * dt; p.fx.puff({ x: s.x + s.L[0] * x + s.F[0] * z - s.vx * k, y: s.y + y, z: s.z + s.L[2] * x + s.F[2] * z - s.vz * k, r: .07, grow: .55 + .75 * smoke, life: 1.1 + 1.3 * smoke, a: (.05 + .16 * smoke) * (1 / (1 + v * .12)), cr: .70, cg: .72, cb: .76, vx: s.vx * .3 - s.L[0] * .9 - s.F[0] * .5, vz: s.vz * .3 - s.L[2] * .9 - s.F[2] * .5, vy: .25 }); } }
+  // ---- springs and everything that is loose
+  if (on) {
+    let travel = 0, quick = 0; for (let i = 0; i < 4; i++) { const q = s.drop?.[i] ?? 0, w = Math.abs(q - was[i]) / Math.max(dt, .004); was[i] = q; travel = Math.max(travel, w); quick += w; } const jolt = Math.abs(s.jolt ?? 0), k = clamp(quick * .35 + jolt * .02, 0, 1), near = .55 + .45 * ins;
+    if (travel > .10 && t > squeakAt) { squeakAt = t + .12 + R() * .5 / (.3 + travel); const f = 540 + R() * 420, l = .05 + R() * .09, a = .010 * near * clamp(travel * 2, .3, 1.5); B.tone(t, l, 'triangle', f, f * (1.12 + R() * .2), a, d.cabin); if (R() < .5) B.tone(t + l * 1.1, l * .8, 'triangle', f * 1.15, f * .92, a * .7, d.cabin); }
+    if (k > .16 && t > rattleAt && v > 1.5) { rattleAt = t + .05 + R() * .16 / k; const n = 1 + Math.floor(R() * 3 * k + k); for (let i = 0; i < n; i++) B.burst(t + i * (.018 + R() * .03), .025 + R() * .03, 'bandpass', 1300 + R() * 2600, 900 + R() * 900, 3 + R() * 5, .055 * k * near * (.5 + R()), d.cabin); if (k > .5) { B.burst(t, .07, 'bandpass', 330 + R() * 160, 240, 2.4, .16 * k * near, d.cabin); if (R() < .35) B.tone(t + .01, .20, 'triangle', 1180 + R() * 700, 1120, .012 * k, d.cabin); } }
+  }
+  { const want = on && s.brk > .12 && v > .4 && v < 5 && !s.reverse ? .012 * clamp(s.brk * 1.6, 0, 1) * Math.min(1, v / 1.2) * Math.min(1, (5 - v) / 2) : 0; if (want && !sing) { const o = d.c.createOscillator(), g = d.c.createGain(); o.type = 'triangle'; o.frequency.value = 1730; g.gain.value = 0; o.connect(g).connect(d.cabin); o.start(); sing = { o, g }; } if (sing) { sing.g.gain.setTargetAtTime(want, t, .04); sing.o.frequency.setTargetAtTime(1650 + v * 34 + Math.sin(t * 31) * 12, t, .03); } }
+  return { on: ran, rpm: flare * 780 + (1 - warm) * 140 * (v < 2 ? 1 : 0) - 330 * clamp((1500 - s.rpm) / 550, 0, 1) /* (the sim never turns an engine below 950; this one is heard at 620) */ };
+}

@@ -1,0 +1,6 @@
+/** Work on pictures while the game loads, on up to three other cores (pics.worker.ts). The workers go home by themselves when nothing has come for a while */
+let team: { w: Worker; open: number }[] = [], next = 0, home = 0; const wait = new Map<number, { ok: (o: Uint8Array[]) => void; no: (e: Error) => void; at: { open: number } }>();
+export function aside(job: 'stack' | 'sheet' | 'cut' | 'pair' | 'waves', m: object = {}): Promise<Uint8Array[]> {
+  clearTimeout(home); let t = team.find((x) => x.open === 0); if (!t && team.length < 3) { t = { w: new Worker(new URL('./pics.worker.ts', import.meta.url), { type: 'module' }), open: 0 }; t.w.onmessage = (e) => { const q = wait.get(e.data.id); wait.delete(e.data.id); if (!q) return; q.at.open--; if (e.data.bad) q.no(new Error(e.data.bad)); else q.ok(e.data.out); if (!wait.size) { clearTimeout(home); home = window.setTimeout(() => { for (const x of team) x.w.terminate(); team = []; }, 8000); } }; t.w.onerror = (e) => { for (const [k, q] of wait) if (q.at === t) { wait.delete(k); q.no(new Error(e.message || 'worker')); } team = team.filter((x) => x !== t); }; team.push(t); }
+  t ??= team.reduce((a, b) => (b.open < a.open ? b : a)); t.open++; const id = ++next, at = t; return new Promise((ok, no) => { wait.set(id, { ok, no, at }); at.w.postMessage({ id, job, m }); });
+}

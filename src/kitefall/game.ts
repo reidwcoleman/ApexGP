@@ -15,6 +15,7 @@ import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
 import ICONS from './icons.json';
 import { Crowd, type Stance } from './crowd.ts';
+import { Under } from './under.ts';
 import { Pool } from './pool.ts';
 import { hide, Hud, esc } from './hud.ts';
 import { pieceGeo } from './piecekit.ts';
@@ -150,7 +151,7 @@ export class Game {
     const w = this.w, paint = w.paint;
     this.post = new Post(this.r, w.scene, this.cam, this.lean);
     this.fx = new Fx(w.scene);
-    if (w.swift) this.crowds = new Crowd(this.cast, w.swift, w.paint, w.plain);
+    if (w.swift) this.crowds = new Crowd(this.cast, w.swift, w.paint, w.plain), w.scene.add((this.under = new Under()).mesh);
     this.fx.scale = this.lean ? 0.5 : 1;
     this.deb = new Debris(w.scene, paint, w.solids, this.lean);
     // (the eight everybody has come first; the sixteen to win follow while the quay is up)
@@ -207,6 +208,7 @@ export class Game {
     // (each way a shape's numbers are packed is another thing for the chip to make ready: the scenery's, and what's in people's hands)
     const packed = pieceGeo('wall', 'bwood', 'solid', 1).build(true);
     for (const m of [w.paint, w.plain, w.fresh, w.open]) one(tint(box), m), many(box, m), many(packed, m);
+    if (this.under) this.under.mesh.count = 1;
     w.swift?.rehearse(true, [w.paint, w.plain, w.fresh, w.open]);
     for (let k = 0; k < CARS.length; k++) g.add(new CarModel(k, w.paint, this.lean).root);
     for (const id of [...this.cast.ready, FIRST[0] + '~deep']) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
@@ -239,6 +241,7 @@ export class Game {
     await parts;
     this.ghost.visible = this.boat.visible = false;
     w.swift?.rehearse(false);
+    this.under?.begin(), this.under?.done();
     w.trying = false;
     this.deb.clear();
     for (const a of this.warmed) a.dispose();
@@ -1808,14 +1811,15 @@ export class Game {
     const room = (o: number, a: number, mx = 0, mz = 0, my = 0) => {
       const c = Math.cos(a), n = Math.sin(a), sx = r.x * c + r.z * n, sz = r.z * c - r.x * n;
       let l = back;
-      // (it has a width: either side of it has to pass; and going downstairs, so does the top)
-      for (const e of my < -0.08 ? [-0.17, 0.17, 0] : [-0.17, 0.17]) { const h = S.ray(q.x + mx + sx * (o + e), y + my + (e ? 0 : 0.17), q.z + mz + sz * (o + e), -(f.x * c + f.z * n), -f.y, -(f.z * c - f.x * n), l + R, slim); if (h) l = Math.max(0, Math.min(l, h.t - R)); }
+      // (it has a width: either side of it has to pass; and going downstairs or looking down, so does the top; looking up, the underside)
+      const v = my < -0.08 || f.y < -0.15 ? 0.17 : f.y > 0.15 ? -0.17 : 0;
+      for (const e of v ? [-0.17, 0.17, 0] : [-0.17, 0.17]) { const h = S.ray(q.x + mx + sx * (o + e), y + my + (e ? 0 : v), q.z + mz + sz * (o + e), -(f.x * c + f.z * n), -f.y, -(f.z * c - f.x * n), l + R, slim); if (h) l = Math.max(0, Math.min(l, h.t - R)); }
       return l;
     };
-    // the next third of a second: which way they'll be facing, where they'll be, and how far out from the head there's room to the side
+    // the next half second: which way they'll be facing, where they'll be, and how far out from the head there's room to the side
     const T: [number, number, number, number, number, number][] = [[0, 0, 0, 0, Math.min(side, wall), 0]], feet = q.y - low;
     let cap = T[0][4];
-    if (!air) for (const t of [0.025, 0.07, 0.14, 0.24, 0.36]) {
+    if (!air) for (const t of [0.025, 0.07, 0.14, 0.24, 0.36, 0.52]) {
       const a = this.spin * t, c = Math.cos(a), n = Math.sin(a), mx = b.x * t, mz = b.z * t, ml = Math.hypot(mx, mz);
       // (they won't be going through walls)
       if (ml > 0.05 && S.ray(q.x, y, q.z, mx / ml, 0, mz / ml, ml + 0.3, slim, false)) break;
@@ -1825,7 +1829,7 @@ export class Game {
       T.push([t, a, mx, mz, o, my]);
     }
     // how far back it could be now, and still be in time for all of that, standing so far out by then
-    const worth = (at: (t: number) => number) => { let l = back; for (const [t, a, mx, mz, o, my] of T) { if (l <= t * 5) break; l = Math.min(l, room(Math.min(o, at(t)), a, mx, mz, my) + t * 5); } return l; };
+    const worth = (at: (t: number) => number) => { let l = back; for (const [t, a, mx, mz, o, my] of T) { if (l <= t * 3.7) break; l = Math.min(l, room(Math.min(o, at(t)), a, mx, mz, my) + t * 3.7); } return l; };
     let pick = cap, best = worth(() => pick);
     if (best < back - 0.05) {
       let top = best - (side - pick) * 0.8 + (this.pickL === 1 ? 0.2 : 0), was = 1;
@@ -1847,7 +1851,7 @@ export class Game {
     const L = Math.min(hard, soon);
     if (L < this.boomL - 0.02) this.easeT = 0.16; else this.easeT -= dt;
     if (now) this.boomL = L;
-    else if (L < this.boomL) this.boomL = damp(this.boomL, L, 26, dt);
+    else if (L < this.boomL) this.boomL = Math.max(damp(this.boomL, L, 32, dt), this.boomL - 13 * dt);
     else if (this.easeT <= 0) this.boomL = damp(this.boomL, L, aim ? 8 : 3.6, dt);
     this.boomL = Math.max(0.2, Math.min(this.boomL, hard));
     this.popOut = false;
@@ -1921,6 +1925,33 @@ export class Game {
     if (a !== this.me) (av.root.visible = false), (av.idle = true);
     return av;
   }
+  /** what everybody near, and every car, throws on the ground (the lighter mode has no shadow map) */
+  private shadows() {
+    const U2 = this.under, m = this.m!, c = this.cam.position, S = this.w.solids, I = this.w.isl, T = this.w.shade;
+    if (!U2) return;
+    U2.begin();
+    const lie = (x: number, z: number, y: number): [number, [number, number, number]] => {
+      const f = S.floorAt(x, z, y + 0.5);
+      if (f.s && f.s.t === 0) return [f.y, [0, 1, 0]];
+      const e = 0.35, h = f.s ? (a: number, b: number) => S.floorAt(a, b, y + 0.9).y : (a: number, b: number) => I.heightAt(a, b), dx = clamp((h(x + e, z) - h(x - e, z)) / (2 * e), -1.2, 1.2), dz = clamp((h(x, z + e) - h(x, z - e)) / (2 * e), -1.2, 1.2), l = Math.hypot(dx, 1, dz);
+      return [f.y, [-dx / l, 1 / l, -dz / l]];
+    };
+    for (const a of m.actors) {
+      if (!a.alive || a.ride || a.air === 1 || a.air === 3 || a.swim) continue;
+      const d = Math.hypot(a.b.x - c.x, a.b.y - c.y, a.b.z - c.z);
+      if (d > 45) continue;
+      const av = this.av.get(a.id), p = av?.root.visible ? av.root.position : a.b, [y, n] = lie(p.x, p.z, p.y), up = Math.max(0, p.y - y);
+      if (up < 7) U2.body(p.x, y, p.z, n, a.down ? 0.6 : a.crouch ? 1.2 : 1.75, up, T.lit(p.x, y, p.z), d < 26);
+    }
+    for (const v of m.skiffs) {
+      const x = v.b.x, z = v.b.z;
+      if (Math.hypot(x - c.x, z - c.z) > 60) continue;
+      const w = this.lead(v), X = x + v.b.vx * w, Z = z + v.b.vz * w, [y, n] = lie(X, Z, v.b.y + 0.3);
+      if (v.b.y - y < 3) U2.car(X, y, Z, v.yaw, n, 1.9, 4.3, T.lit(X, y, Z));
+    }
+    U2.done();
+  }
+  private under: Under | null = null;
   private people(dt: number) {
     const m = this.m!, c = this.cam.position, lim = this.lean ? 9 - this.w.thrift : 200, list: { a: Actor; d: number }[] = [];
     this.beat++;
@@ -1999,6 +2030,7 @@ export class Game {
       if (tr?.c.length && d < 160) for (const sd of [-0.5, 0.5]) { const c2 = tr.c[Math.floor(Math.random() * tr.c.length)]; this.fx.add({ x: b.x + Math.cos(a.yaw) * sd, y: b.y + 0.4, z: b.z - Math.sin(a.yaw) * sd, vx: (Math.random() - 0.5) * 0.6, vy: 0.4, vz: (Math.random() - 0.5) * 0.6, life: 0.9 + Math.random() * 0.5, s0: 0.14, s1: 0.02, kind: 1, r: c2[0], g: c2[1], b: c2[2], drag: 1 }); }
     }
     if (this.crowds) for (let k = lim; k < list.length; k++) this.asCrowd(list[k].a);
+    this.shadows();
     // those on their way home: hauled up by their kites
     for (const g of this.gone) {
       g.t += dt;

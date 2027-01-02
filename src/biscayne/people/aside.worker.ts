@@ -1,0 +1,12 @@
+import { MeshoptDecoder as D } from 'meshoptimizer';
+import { parseBx, unzip } from '../bx';
+import { makeFrames } from './frames';
+import { detailData, patternData } from './made';
+/** The heavy sums of people's loading, beside the page (aside.ts) */
+const open = async (b: ArrayBuffer) => parseBx(await unzip(new Response(b)));
+/** corners and triangles of one of the files of tools/biscayne/split.mjs: which corners they are, 8 words for each (see `vb` in data.ts), the shapes of the heads' ones (6 words), runs of triangles [first, count] and the numbers in them */
+async function part({ buf }: { buf: ArrayBuffer }) { await D.ready; const bx = await open(buf), m = bx.meta, whole = !m.split && m.vn !== undefined, n: number = whole ? m.vn : m.v, k: number = whole ? m.in : m.i, raw = new Uint8Array(n * 28), ib = new Uint32Array(k); D.decodeVertexBuffer(raw, n, 28, bx.a.vb as Uint8Array); D.decodeIndexBuffer(new Uint8Array(ib.buffer), k, 4, bx.a.ib as Uint8Array);
+  const vb = new Uint32Array(n * 8), v = new DataView(raw.buffer); for (let i = 0; i < n; i++) { const o = i * 28, e = i * 8; vb[e + 5] = v.getUint32(o, true); vb[e + 6] = v.getUint16(o + 4, true); vb[e + 7] = v.getUint32(o + 8, true) & 0xffffff; const w = v.getInt8(o + 15), zone = Math.round(Math.abs(w) / 13) - 1, ao = Math.max(0, v.getInt8(o + 11)) * 2; vb[e] = v.getUint32(o + 12, true); vb[e + 1] = v.getUint32(o + 16, true); vb[e + 2] = v.getUint32(o + 20, true); vb[e + 3] = v.getUint32(o + 24, true); vb[e + 4] = (v.getUint16(o + 6, true) | (zone << 16) | (Math.min(255, ao) << 24)) >>> 0; }
+  const src = bx.a.shapes as Int8Array, H = src.length / 21, sh = new Int8Array(H * 24); for (let i = 0; i < H; i++) sh.set(src.subarray(i * 21, i * 21 + 21), i * 24); return { meta: m, ids: whole ? Uint32Array.from({ length: n }, (_, i) => i) : bx.a.ids, runs: whole ? Uint32Array.of(0, k) : bx.a.runs, vb, ib, shapes: new Uint32Array(sh.buffer) }; }
+const JOBS: Record<string, (m: any) => any> = { part, async frames({ bufs }: { bufs: ArrayBuffer[] }) { return makeFrames(await Promise.all(bufs.map(open))); }, detail: detailData, patterns: patternData };
+self.onmessage = async (e: MessageEvent) => { const { id, job, m } = e.data; try { const out = await JOBS[job](m), move = new Set<ArrayBuffer>(); for (const x of ArrayBuffer.isView(out) ? [out] : Object.values(out)) if (ArrayBuffer.isView(x)) move.add(x.buffer as ArrayBuffer); (self as any).postMessage({ id, out }, [...move]); } catch (err) { (self as any).postMessage({ id, bad: String((err as Error)?.stack ?? err) }); } };

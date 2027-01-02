@@ -1,0 +1,37 @@
+import * as TSL from 'three/tsl';
+import { U } from '../uniforms';
+import { ripples } from '../gfx/surface';
+/** Rain on the ground, from the first drop to the last puddle, checked against photographs of South Beach streets the day before Hurricane Irma:
+ *  wet asphalt under a white sky is GREY, not black: it gets darker by a third to a half, and the film on it shows the whole sky softly; only standing water is a mirror, with a hard ragged edge and a dark damp seam round it.
+ *  coming on: single dark spots, more and more of them, then a film, then puddles from the lowest places up · drying: the tyres' tracks first, then the open road, the seams of the puddles last */
+type N = any; const { Fn, If, dot, float, floor, fract, length, max, mix, normalize, select, sin, smoothstep, step, vec2, vec3 } = TSL as any;
+const h2 = (v: N): N => fract(sin(dot(v, vec2(127.1, 311.7))).mul(43758.5453)), lum = (c: N): N => dot(c, vec3(.2126, .7152, .0722));
+export interface WetIn { P: N; eye: N; noise: (s: number, off?: number) => N; tex: N; /** the plain plane */ flat: N; /** 1 = level */ up: N; por: N; /** how readily water stands here */ pud: N; /** height of the bumps */ h: N; /** 0..1 a real low place: gutter, wheel rut, rim of a patch */ low: N; /** 0..1 where wheels run (dries first) */ track: N; /** 0..1 water runs here when it pours; metres along it and across it */ flow?: { k: N; s: N; d: N }; blades?: N }
+/** changes colour, roughness and normal in place */
+export const wetGround = (o: WetIn, cc: N, rr: N, nn: N) => {
+  const { P, eye, noise, up } = o, por = o.por, falls = smoothstep(.0, .05, U.rain).toVar() as N, a = noise(38, .17), b = noise(9.7, .53), f = noise(2.1).toVar() as N, fine = noise(.37).toVar() as N;
+  // how wet the surface is
+  const cov = smoothstep(.0, .30, U.wet).toVar() as N, spots = cov.toVar() as N; If(eye.lessThan(26).and(falls.greaterThan(.01)).and(U.wet.lessThan(.27)), () => { const one = (s: number, k: number): N => { const q = P.div(s).add(k) as N, c = floor(q) as N, h = h2(c) as N, d = length(fract(q).sub(.5).sub(vec2(fract(h.mul(17.3)), fract(h.mul(41.7))).sub(.5).mul(.62))) as N, g = fract(h.mul(7.13)) as N, r = g.mul(g).mul(.26).add(.10) as N; return smoothstep(r.add(.05), r.sub(.03), d.add(f.a.sub(.5).mul(.14))).mul(step(fract(h.mul(3.71)), cov.mul(.62))); }; spots.assign(mix(max(max(one(.061, 0), one(.043, 7.7)), one(.107, 13.1)), 1, smoothstep(.15, .27, U.wet))); spots.assign(mix(spots, smoothstep(.02, .27, U.wet), smoothstep(14, 26, eye))); });
+  const thr = o.track.mul(.30).add(a.g.mul(.22)).add(b.r.mul(.22)).add(f.b.sub(.5).mul(.16)).add(.02) as N, dries = smoothstep(thr.sub(.07), thr.add(.16), U.wet) as N, w = mix(dries, spots, falls).mul(mix(float(.55), float(1), o.flat.y.clamp(0, 1))).toVar() as N;
+  // standing water: soft basins of the street, its real low places, a ragged edge
+  const level = a.r.mul(.40).add(b.g.mul(.26)).add(f.b.mul(.07)).add(fine.g.mul(.018)).add(.0335) /* (water draws its own rim smooth: with more of the fine clouds puddles were torn paper) */.add(o.low.mul(.30)).toVar() as N, lim = mix(float(1.02), smoothstep(.7, 1, U.rain).mul(-.055).add(.57), smoothstep(.12, 1, U.wet.mul(o.pud.mul(.55).add(.45)))).toVar() as N, on = up.mul(step(.01, o.pud)).mul(smoothstep(.10, .3, U.wet)) as N, pool = smoothstep(lim, lim.add(.045), level).mul(on).toVar() as N, seam = smoothstep(lim.sub(.085), lim, level).mul(on) as N;
+  w.assign(max(w, seam.mul(.95))); const pores = smoothstep(.45, .85, o.h.oneMinus()).mul(w).mul(up).mul(.22) as N;
+  const run = float(0).toVar() as N; if (o.flow) { run.assign(o.flow.k.mul(smoothstep(.22, .6, U.rain)).mul(smoothstep(.35, .7, U.wet)).mul(smoothstep(-.1, .28, f.r.add(b.b).sub(.72)).mul(.4).add(.6)).mul(up)); pool.assign(max(pool, run)); }
+  if (o.blades) { pool.mulAssign(float(o.blades).oneMinus()); }
+  // the look
+  const wetc = cc.mul(mix(float(1), mix(float(.88), float(.52), por), w)).mul(o.blades ? float(o.blades).mul(w).mul(-.18).add(1) : 1) as N, l = lum(wetc) as N, c1 = mix(vec3(l), wetc, w.mul(por).mul(o.blades ? float(o.blades).mul(.5).add(.16) : .16).add(1)).mul(U.night.mul(w).mul(-.40).add(1)).toVar() as N; /* (at night the film throws the lamps' light on, away from the eye: the road is black between its streaks) */ cc.assign(mix(c1, c1.mul(vec3(.70, .69, .66)).add(vec3(.006, .0055, .0045)), pool).max(0));
+  const filmR = o.blades ? rr.mul(mix(float(.40), float(1), o.blades)).max(.14) : mix(mix(float(.31), float(.15), smoothstep(.3, .75, a.b.mul(.5).add(b.a.mul(.5)))), mix(float(.21), float(.11), smoothstep(.3, .75, a.b.mul(.5).add(b.a.mul(.5)))), smoothstep(.15, .5, U.rain)) /* while it pours the film is thick: it fills the grain of the asphalt */.add(fine.r.sub(.5).mul(.10)).sub(pores.mul(.3)) as N; rr.assign(mix(mix(rr, filmR.min(rr), w), float(.022), pool));
+  nn.assign(normalize(mix(nn, o.flat, w.mul(up).mul(por.mul(.6).add(.4)).mul(smoothstep(.15, .5, U.rain).mul(.24).add(.66)).mul(o.blades ? float(o.blades).oneMinus() : 1)))); nn.assign(normalize(mix(nn, vec3(0, 1, 0), pool.mul(.97))));
+  // what moves on it: rings, wind in the puddles, water running to the drain
+  If(eye.lessThan(60).and(pool.greaterThan(.01)), () => { /* (only where water stands: rings on the thin film were not to be seen) */
+    const near = smoothstep(60, 22, eye) as N, rip = ripples(P).mul(pool.mul(.55).add(.02)).mul(smoothstep(.0, .12, U.rain)).mul(.36) as N, wv = (o.tex as N).sample(P.div(.83).sub(U.wind.mul(U.time).mul(.045))).level(1).rg.add((o.tex as N).sample(P.yx.div(.37).sub(U.wind.yx.mul(U.time).mul(.06))).level(1).ba).sub(1) as N, slope = rip.add(wv.mul(pool).mul(length(U.wind).mul(.0035).add(U.gust.mul(.035)))).toVar() as N;
+    if (o.flow) If(run.greaterThan(.01), () => { const s = o.flow!.s.div(1.5).sub(U.time.mul(.42)) as N, q = (o.tex as N).sample(vec2(s, o.flow!.d.div(.42))).level(.5).rg.add((o.tex as N).sample(vec2(s.mul(2.3).sub(U.time.mul(.3)), o.flow!.d.div(.21).add(.4))).level(.5).ba).sub(1) as N; slope.addAssign(q.mul(run).mul(.16)); });
+    nn.assign(normalize(nn.add(vec3(slope.x, 0, slope.y).mul(near).mul(up)))); });
+  If(eye.lessThan(26).and(U.rain.greaterThan(.02)), () => {
+    // every drop that bursts is a white fleck for a moment; from some way off a downpour lies on the road as a pale fur
+    const burst = (s: number, k: number): N => { const q = P.div(s).add(k) as N, c = floor(q) as N, h = h2(c) as N, tt = U.time.mul(5.2).add(h.mul(9)) as N, n = floor(tt) as N, g = h2(c.add(n.mul(.37))) as N, at = vec2(fract(g.mul(13.7)), fract(g.mul(57.1))).mul(.7).add(.15) as N, r = fract(tt).mul(.05).add(.022).add(eye.mul(.0011 / s * .16)) as N; return smoothstep(r, r.mul(.35), length(fract(q).sub(at))).mul(step(g, U.rain.mul(.42))).mul(fract(tt).oneMinus()); };
+    const spark = burst(.16, 0).add(burst(.23, 5.3)).mul(smoothstep(26, 8, eye)).mul(up).toVar() as N; if (o.blades) spark.mulAssign(float(o.blades).mul(-.7).add(1)); cc.assign(mix(cc, vec3(.62, .64, .65), spark.mul(.55).clamp(0, .8))); rr.assign(mix(rr, .55, spark.mul(.6).clamp(0, .9))); });
+  const fur = smoothstep(.45, 1, U.rain).mul(smoothstep(7, 45, eye)).mul(up).mul(U.night.mul(-.085).add(.10)) as N; /* (by night there is no white sky for it to throw back: it made the road matt and grey, where it should be black) */ cc.assign(mix(cc, vec3(.46, .475, .485), o.blades ? fur.mul(float(o.blades).mul(-.7).add(1)) : fur)); rr.assign(mix(rr, max(rr, .30), fur.mul(3.2).clamp(0, 1).mul(.6)));
+  return { pool, w };
+};
+void Fn; void select;

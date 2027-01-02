@@ -1,0 +1,11 @@
+import { turn } from '../packs';
+import type { Part } from './data';
+declare const GPUBufferUsage: Record<string, number>;
+/** Corners that come later go to their places in the big buffers on the chip: 2 MB a frame are sent, a small program puts each corner where it belongs */
+const WGSL = (words: number) => /* wgsl */`
+@group(0) @binding(0) var<storage, read> ids: array<u32>; @group(0) @binding(1) var<storage, read> src: array<u32>; @group(0) @binding(2) var<storage, read_write> dst: array<u32>; @group(0) @binding(3) var<uniform> n: vec4u;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3u) { let i = g.x; if (i >= n.x) { return; } let v = ids[i] * ${words}u; for (var k = 0u; k < ${words}u; k++) { dst[v + k] = src[i * ${words}u + k]; } }`;
+const SLICE = 65536;
+async function scatter(dev: GPUDevice, dst: GPUBuffer, ids: Uint32Array, src: Uint32Array, words: number) { if (!ids.length) return; const st = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, a = dev.createBuffer({ size: SLICE * 4, usage: st }), b = dev.createBuffer({ size: SLICE * words * 4, usage: st }), u = dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }), pipe = await dev.createComputePipelineAsync({ layout: 'auto', compute: { module: dev.createShaderModule({ code: WGSL(words) }), entryPoint: 'main' } }), bg = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [a, b, dst, u].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+  for (let o = 0; o < ids.length; o += SLICE) { await turn(); const n = Math.min(SLICE, ids.length - o); dev.queue.writeBuffer(a, 0, ids as any, o, n); dev.queue.writeBuffer(b, 0, src as any, o * words, n * words); dev.queue.writeBuffer(u, 0, new Uint32Array([n, 0, 0, 0])); const e = dev.createCommandEncoder(), c = e.beginComputePass(); c.setPipeline(pipe); c.setBindGroup(0, bg); c.dispatchWorkgroups(Math.ceil(n / 64)); c.end(); dev.queue.submit([e.finish()]); } a.destroy(); b.destroy(); u.destroy(); }
+export async function spread(dev: GPUDevice, p: Part, vb: GPUBuffer, shapes: GPUBuffer, heads: number) { await scatter(dev, vb, p.ids, p.vb, 8); let h = 0; while (h < p.ids.length && p.ids[h] < heads) h++; await scatter(dev, shapes, p.ids.subarray(0, h), p.shapes, 6); await turn(); }

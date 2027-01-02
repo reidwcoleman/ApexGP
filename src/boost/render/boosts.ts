@@ -11,7 +11,7 @@ import { RK, type RibbonStyle } from './trail.ts';
  */
 const RATE = chromebook() ? 0.7 : 1;
 /** how bright a lit billow of the standard boost is (normal mode's film curve takes some off) */
-const FULL = chromebook() ? 1.0 : 1.75;
+const FULL = chromebook() ? 1.0 : 1.35;
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 const HOT = C(2.8, 2.6, 2.3);
 const TEAM_LIGHT = [C(0.3, 0.9, 2.9), C(2.9, 0.85, 0.16)];
@@ -44,7 +44,7 @@ function ribbon(trail: number, team: number, accent: number): RibbonStyle {
     case 14: return R(RK.PIXEL, C(0.4, 3, 1.2), C(0.25, 2.2, 2.6), 0.55, 13, 20);
     case 15: return R(RK.ENERGY, C(2.8, 3, 3.2), C(1.0, 1.4, 3.2), 0.8, 6, 12);
     // (a hot heart to the flame at the bell; the flame itself is billows, see shed)
-    default: return R(RK.FIRE, C(3, 2.7, 1.5), C(2.9, 1.5, 0.16), 0.2, 13, 30);
+    default: return R(RK.FIRE, C(2.6, 2.0, 0.9), C(2.2, 0.9, 0.1), 0.16, 10, 20);
   }
 }
 
@@ -191,8 +191,10 @@ export function shed(trail: number, j: Jet): void {
       // standard: thick yellow fire rolling out of the bells in billows, swelling as it's left behind,
       // orange where it cools, sparks thrown off it
       // (billows lit in yellow, so close they run together, over a white-hot heart at the bells)
-      each(34, (x, y, z) => { const w = Math.random(); fx.smoke({ ...off(x, y, z, 300, 60, 0.08), r: FULL, g: FULL * (0.6 + 0.16 * w), b: FULL * (0.035 + 0.05 * w), life: rnd(0.4, 0.56) * lk, size: rnd(44, 60), grow: rnd(190, 260), drag: 3.2, grav: -40, spin: rnd(-2, 2), sh: SH.SMOKE }, true); });
-      each(14, (x, y, z) => fx.smoke({ ...off(x, y, z, 300, 50, 0.3), r: 3, g: 2.0, b: 0.5, life: rnd(0.22, 0.32) * lk, size: rnd(36, 46), grow: rnd(140, 200), drag: 3.4, spin: rnd(-2.4, 2.4), dark: 0, sh: SH.FIRE }, true));
+      // (real flame first, tearing apart as it leaves the bell; the billow round it thin enough to see the car and
+      // the fire through, yellow at its heart and orange where it has cooled)
+      each(20, (x, y, z) => { const w = Math.random(); fx.smoke({ ...off(x, y, z, 320, 70, 0.08), r: FULL, g: FULL * (0.4 + 0.2 * w), b: FULL * (0.03 + 0.04 * w), a: 0.55, life: rnd(0.36, 0.54) * lk, size: rnd(30, 44), grow: rnd(170, 250), drag: 3.2, grav: -50, spin: rnd(-2, 2), sh: SH.SMOKE }, true); });
+      each(30, (x, y, z) => fx.smoke({ ...off(x, y, z, 420, 60, 0.26), r: 3, g: rnd(1.25, 1.8), b: 0.28, life: rnd(0.24, 0.38) * lk, size: rnd(22, 32), grow: rnd(110, 190), drag: 3.0, grav: -60, spin: rnd(-2.4, 2.4), dark: 0.06, from: 0.32, sh: SH.FIRE }, true));
       streaks(20, C(3, 2.0, 0.5), 620, 620, 0.45, 5, 260);
     }
   }

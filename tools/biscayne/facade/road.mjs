@@ -1,0 +1,4 @@
+/** Cameras on the road for look.sh:  look.sh name 14 $(node road.mjs "2920,-420" "2650,-480,r")   (r = facing the other way; third number after r = metres of eye height) */
+import { read } from '../bx.mjs'; const { a } = read('public/biscayne/geo/net.binz'), lp = a.lp, ls = a.ls; const out = [];
+for (const q of process.argv.slice(2)) { const [x, z, r, up] = q.split(','); let b = -1, d = 1e9, L = 0; for (let l = 0; l < ls.length - 1; l++) { if (a.kind[l]) continue; for (let k = ls[l]; k < ls[l + 1] - 1; k++) { const e = Math.hypot(lp[k * 3] - x, lp[k * 3 + 2] - z); if (e < d) { d = e; b = k; L = l; } } } const dx = lp[b * 3 + 3] - lp[b * 3], dz = lp[b * 3 + 5] - lp[b * 3 + 2], l = Math.hypot(dx, dz) * (r === 'r' ? -1 : 1), y = lp[b * 3 + 1] + +(up ?? 1.5); out.push([lp[b * 3], y, lp[b * 3 + 2], lp[b * 3] + dx / l * 40, y + 5.5, lp[b * 3 + 2] + dz / l * 40, 64].map((v) => +v.toFixed(2)).join(',')); }
+console.log(out.join('\n'));

@@ -1,0 +1,59 @@
+"""Paints the skin of the arm onto the baked places (bake.npz): colour -> public/biscayne/cars/driver_c.webp, slopes and roughness as three grey pictures one under the other -> driver_n.webp"""
+import os, sys, numpy as np; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from skin import A, un; from scipy.ndimage import gaussian_filter as G, map_coordinates, distance_transform_edt; from scipy.spatial import cKDTree; from PIL import Image
+OUT = os.path.abspath(A + '../../../public/biscayne/cars') + '/'; d = np.load(A + 'bake.npz'); P, N, N1, T1, S, M = d['P'].astype(np.float32), un(d['N']), un(d['N1']), un(d['T1']), np.sign(d['s']), d['mask']; H, W = M.shape; a0 = np.load(A + 'arm0.npz'); J = {k[2:]: a0[k] for k in a0.files if k.startswith('J_')}; rng = np.random.default_rng(12); ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+def cloud(n, oct=4, fall=.55, seed=1):
+    r = np.random.default_rng(seed); o = 0; w = 1
+    for i in range(oct): k = n * 2 ** i; q = r.normal(size=(k + 3, 2 * k + 3)); y, x = np.meshgrid(np.arange(H) * k / H, np.arange(W) * 2 * k / W, indexing='ij'); o = o + w * map_coordinates(q, [y, x], order=3); w *= fall
+    return (o - o.mean()) / o.std()
+B = np.cross(N1, T1) * S[..., None]; sx, sy, sz = (N * T1).sum(-1), (N * B).sum(-1), np.clip((N * N1).sum(-1), .3, 1); sx, sy = sx / sz, sy / sz; bx, by = sx.copy(), sy.copy()
+mm = np.linalg.norm(np.gradient(P, axis=1), axis=-1) * 1000; mm = np.where(M, np.clip(G(np.where(M, mm, np.median(mm[M])), 2), .1, 1.2), .3)  # millimetres a dot
+Y, X = np.mgrid[0:H, 0:W].astype(np.float32); back = (X < 560) & (Y < 625); palm = (X > 480) & (X < 1010) & (Y > 430); wrist = (X < 505) & (Y > 700); fore = X > 1100
+# ---- where is what
+seg = lambda a, b: (lambda t: np.linalg.norm(P - a - t[..., None] * (b - a), axis=-1))(np.clip(((P - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1))
+near = lambda k, r: np.exp(-(np.linalg.norm(P - J[k], axis=-1) / r) ** 2)
+knuck = sum(near(f + '2', .0095) for f in ('point', 'middle', 'ring', 'pink')) + sum(near(f + '3', .0075) * .6 for f in ('point', 'middle', 'ring', 'pink')) + sum(near(f + '1', .013) * .8 for f in ('point', 'middle', 'ring', 'pink')) + near('thumb2', .012) * .6 + near('thumb3', .010); tips = sum(near(f + 'tip', .011) for f in ('point', 'middle', 'ring', 'pink', 'thumb'))
+nails = np.zeros((H, W), np.float32); lun = nails.copy(); edge = nails.copy(); rimn = nails.copy(); grow = nails.copy()
+for cx, cy, w, l, ang in [(107.7, 391.7, 16.2, 17.2, -52), (107.7, 207.7, 12.6, 15.2, -50), (240.7, 94.3, 13.6, 17.0, -14), (395.7, 90, 12.6, 16.8, 2), (536, 171, 11.0, 12.9, 22)]:
+    t = np.radians(ang); u = (X - cx) * np.cos(t) + (Y - cy) * -np.sin(t) * -1; u = (X - cx) * np.cos(t) + (Y - cy) * np.sin(t); v = -(X - cx) * np.sin(t) + (Y - cy) * np.cos(t); r = ((np.abs(u) / w) ** 3 + (np.abs(v) / l) ** 3) ** (1 / 3); q = ss(1.05, .93, r); nails = np.maximum(nails, q); lun = np.maximum(lun, q * ss(1.05, .85, np.hypot(u / (w * .72), (v - l * 1.02) / (l * .52)))); edge = np.maximum(edge, q * ss(-.80, -.93, v / l + (u / w) ** 2 * .22)); rimn = np.maximum(rimn, np.exp(-((r - 1.12) / .10) ** 2)); grow = np.maximum(grow, q * (np.sin(u * 2.1) * .5 + .5) * .5)
+# ---- veins: lines over the back of the hand and up the forearm, set down on the skin in space
+pt = lambda x, y: P[int(y / 3), int(x / 3)]; KD = cKDTree(P[M][::3]); pm = P[M][::3]; nm = N1[M][::3]
+w0, el = J['hand'] if 'hand' in J else P[wrist & M][P[wrist & M][:, 2].argsort()[:400]].mean(0), P[fore & M][np.abs(P[fore & M][:, 2] - 1.08) < .004].mean(0); ax = un(el - w0); mid = pt(1130, 1000); b0 = un((mid - w0) - ax * ((mid - w0) @ ax)); side = -np.cross(ax, b0)
+def onarm(s, ang): o = w0 + (el - w0) * s; a = np.radians(ang); r = b0 * np.cos(a) + side * np.sin(a); c = o + r * .045; return pm[KD.query(c)[1]]
+rows = [([pt(1000, 830), pt(950, 960), pt(985, 1120), pt(1040, 1330), pt(1020, 1500), onarm(.02, 12), onarm(.14, 24), onarm(.3, 34), onarm(.5, 30), onarm(.72, 40), onarm(.95, 60)], 1.15), ([pt(1290, 830), pt(1245, 960), pt(1190, 1110), pt(1100, 1290), pt(1050, 1440)], .95), ([pt(1235, 980), pt(1130, 1040), pt(985, 1120)], .7), ([pt(740, 1060), pt(800, 1250), pt(880, 1420), pt(900, 1560), onarm(.03, 62), onarm(.2, 74), onarm(.4, 66), onarm(.65, 84), onarm(.95, 98)], 1.2), ([pt(1440, 1000), pt(1385, 1180), pt(1330, 1360), pt(1330, 1510), onarm(.05, -40), onarm(.25, -52), onarm(.5, -44), onarm(.8, -62)], .9), ([onarm(.14, 24), onarm(.24, 50), onarm(.33, 70)], .7), ([onarm(.5, -44), onarm(.58, -8), onarm(.72, 40)], .6), ([onarm(.0, 172), onarm(.2, 165), onarm(.45, 176), onarm(.7, 160), onarm(.95, 168)], .55), ([onarm(.05, 200), onarm(.3, 208), onarm(.6, 196)], .5)]
+from scipy.interpolate import splprep, splev
+veinh = np.zeros((H, W), np.float32); veinc = veinh.copy(); pp = P[M]; na = N1[M]
+for pts, k in rows:
+    tck, _ = splprep(np.array(pts).T, s=0, k=min(3, len(pts) - 1)); L = np.array(splev(np.linspace(0, 1, 260), tck)).T; L = L + .0006 * np.stack([np.sin(np.linspace(0, 37 * k, 260) + i * 2 + k * 9) for i in range(3)], 1); L = G(pm[KD.query(L)[1]], (5, 0), mode='nearest'); di, ii = cKDTree(L).query(pp, distance_upper_bound=.006); fade = np.minimum(1, np.minimum(np.arange(260) / 26, (259 - np.arange(260)) / 26))[np.minimum(ii, 259)]; same = ss(0, .5, (na * nm[KD.query(L)[1]][np.minimum(ii, 259)]).sum(-1)); q = np.zeros((H, W), np.float32); q[M] = np.where(np.isfinite(di), np.exp(-(di / .0017) ** 2), 0) * fade * k * same; veinh = np.maximum(veinh, q); q = np.zeros((H, W), np.float32); q[M] = np.where(np.isfinite(di), np.exp(-(di / .0030) ** 2), 0) * fade * k * same; veinc = np.maximum(veinc, q)
+hgt = veinh * .42  # mm
+# knuckle folds: short bent lines across the middle joints, and finer ones over the end joints and the thumb
+def folds(px, py, dx, dy, width, n, step, amp):
+    t = np.hypot(dx, dy); ux, uy = dx / t, dy / t; v = (X - px) * ux + (Y - py) * uy; u = -(X - px) * uy + (Y - py) * ux; o = np.zeros((H, W), np.float32); r = np.random.default_rng(int(px * 7 + py))
+    for i in range(n): c = (i - (n - 1) / 2) * step; w = width * (1 - .5 * abs(i - (n - 1) / 2) / max(1, n / 2)) * r.uniform(.75, 1.1); b = u + r.uniform(-2, 2); wav = np.sin(b * .35 + i) * .7 + np.sin(b * .9 + i * 3) * .35; o -= amp * r.uniform(.6, 1) * np.exp(-((v - c + wav + np.sign(i - (n - 1) / 2) * (b / width) ** 2 * step * -.9) / .85) ** 2) * ss(1, .55, np.abs(b) / w)
+    return o
+for (px, py), (dx, dy), w, n, st, am in [((285, 208), (-22, -70), 17, 7, 4.2, .20), ((396, 208), (0, -60), 17, 7, 4.2, .20), ((190, 279), (-50, -50), 16, 6, 4.2, .20), ((487, 250), (32, -50), 13, 6, 3.8, .18), ((261, 143), (-10, -30), 12, 4, 3.4, .12), ((397, 143), (0, -30), 12, 4, 3.4, .12), ((146, 239), (-20, -20), 12, 4, 3.4, .12), ((512, 212), (14, -20), 10, 4, 3.2, .12), ((147, 428), (-30, -28), 17, 6, 4.4, .18)]: hgt = hgt + folds(px, py, dx, dy, w, n, st, am)
+hgt += rimn * .10; gx, gy = np.gradient(hgt, axis=1) / mm, np.gradient(hgt, axis=0) / mm; sx, sy = sx - gx, sy + gy  # (rows run down, v runs up)
+# ---- colour, linear light
+c1, c2, c3, c4 = cloud(6, 5, .6, 1), cloud(14, 4, .7, 2), cloud(60, 3, .8, 3), cloud(170, 2, .9, 5); dorsal = ss(-.7, .7, (N1 * b0).sum(-1)) 
+tan, pale = np.array([.405, .240, .162]), np.array([.490, .310, .222]); C = pale + (tan - pale) * dorsal[..., None]; nb = un(np.median(N1[back & M & (Y > 330) & (Y < 480)], axis=0)); inhand = ss(.005, -.035, (P - w0) @ ax); pk = (inhand * ss(.25, -.45, (N1 * nb).sum(-1)))[..., None]; C = pale + (tan - pale) * (dorsal * (1 - inhand) + inhand)[..., None]; C = C * (1 - pk) + np.array([.495, .288, .208]) * pk; red = np.array([1.05, .74, .66]); mixin = lambda C, k, m: C * (1 + (np.array(m) - 1) * np.clip(k, 0, 1.5)[..., None])
+C = mixin(C, np.clip(.30 * c1 + .22 * c2 + .12, 0, 1), (1.04, .84, .78)); C = mixin(C, np.clip(-.3 * c1 + .2 * c3, 0, 1), (.93, .97, 1.02)); C = mixin(C, knuck * np.where(palm, .35, .9), red); C = mixin(C, tips * .8, (1.06, .78, .74)); C = mixin(C, rimn * .4, (1.0, .78, .72)); C = mixin(C, veinc * .22 * (1 - .5 * palm), (.66, .84, .94)); C *= (1 + .022 * c3 + .03 * c4)[..., None]
+cav = np.zeros((H, W), np.float32); fold = np.where(M, np.clip(G(hgt, 1.1) * 0 - hgt, 0, None), 0); C = mixin(C, np.clip(fold * 3.2, 0, 1), (.66, .50, .45))  # blood shows in the folds
+div = (np.gradient(np.clip(bx, -1, 1), axis=1) - np.gradient(np.clip(by, -1, 1), axis=0)); cr = np.clip(G(np.where(M, div, 0), .9) * 6, 0, 1); C = mixin(C, cr, (.80, .66, .62))  # creases of the palm and round the nails
+s = rng.random((H, W)) > .99965; fk = G(s.astype(np.float32), .9) * 5 + G((rng.random((H, W)) > .999975).astype(np.float32), 1.7) * 14; C = mixin(C, np.clip(fk, 0, .75) * dorsal, (.62, .48, .42))
+nail = np.array([.520, .315, .262]); q = nails[..., None]; C = C * (1 - q) + nail * (1 + .05 * c4 + .03 * grow)[..., None] * q; C = C * (1 - .45 * lun[..., None]) + np.array([.62, .45, .39]) * .45 * lun[..., None]; e = edge[..., None] * .85; C = C * (1 - e) + np.array([.66, .55, .46]) * e
+# ---- hairs: on the back of the forearm, thin on the wrist and the hand, a few on the first bones of the fingers. Each a tapered line 6..16 mm long that lies down toward the little finger
+lay = np.zeros((H * 2, W * 2), np.float32); T = un(ax[None] * -1)[0]; dens = np.where(fore, ss(-.35, .7, (N1 * b0).sum(-1)) * ss(1.0, .2, np.abs((P - w0) @ ax / np.linalg.norm(el - w0) - .5)) * .9, 0) + np.where(wrist, ss(.0, .6, (N1 * b0).sum(-1)) * .38, 0) + np.where(back, .07 * ss(560, 380, Y) * ss(250, 330, Y) * ss(200, 330, X) + .16 * sum(np.exp(-((X - x) ** 2 + (Y - y) ** 2) / 260) for x, y in ((262, 262 - 20), (398, 250), (218, 300), (470, 285))), 0); dens = np.where(M & (nails < .01), np.clip(dens, 0, 1), 0)
+Tx = (T[None, None] * T1).sum(-1); Ty = (T[None, None] * B).sum(-1); big = 1 / np.maximum(mm, .15); cand = np.argwhere(M); pick = cand[rng.integers(0, len(cand), 15000)]; cnt = 0
+for y0, x0 in pick:
+    if rng.random() > dens[y0, x0]: continue
+    cnt += 1; a = np.arctan2(-Ty[y0, x0], Tx[y0, x0]) + rng.normal(.45, .28); L = rng.uniform(5, 14) * big[y0, x0] * 2; k = rng.normal(0, .5) / L; x, y = x0 * 2., y0 * 2.; dark = rng.uniform(.45, 1)
+    for i in range(int(L)):
+        f = i / L; w = dark * (1 - f) ** .5; xi, yi = int(x), int(y); fx, fy = x - xi, y - yi
+        if not (0 <= xi < 2 * W - 1 and 0 <= yi < 2 * H - 1) or not M[yi // 2, xi // 2]: break
+        for (u, v, q) in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)): lay[yi + v, xi + u] = max(lay[yi + v, xi + u], min(1, w * q * 1.5))
+        x += np.cos(a); y += np.sin(a); a += k
+hair = lay.reshape(H, 2, W, 2).mean((1, 3)); print('hairs', cnt); C = C * (1 - .46 * np.clip(hair * 1.4, 0, 1)[..., None]) + np.array([.085, .045, .025]) * .46 * np.clip(hair * 1.4, 0, 1)[..., None]
+R = .50 + .05 * c2 - .06 * knuck * dorsal + .03 * c4 + .05 * np.where(palm, 1, 0) - .04 * tips; R = R * (1 - nails) + .24 * nails + .2 * edge; R = np.clip(R, .12, .9)
+# ---- past the edges the pictures go on
+i = distance_transform_edt(~M, return_distances=False, return_indices=True); C, sx, sy, R = C[i[0], i[1]], sx[i[0], i[1]], sy[i[0], i[1]], R[i[0], i[1]]
+srgb = lambda x: np.where(x < .0031308, x * 12.92, 1.055 * np.clip(x, 1e-6, 1) ** (1 / 2.4) - .055); Image.fromarray((np.clip(srgb(C), 0, 1) * 255 + .5).astype(np.uint8)).save(OUT + 'driver_c.webp', quality=84, method=6); g = lambda x: np.clip(x * 127.5 / 1.0 + 127.5, 0, 255); Image.fromarray(np.concatenate([g(sx), g(sy), R * 255]).astype(np.uint8)).save(OUT + 'driver_n.webp', quality=72, method=6); print({k: os.path.getsize(OUT + k) for k in ('driver_c.webp', 'driver_n.webp')}, 'steep', np.percentile(np.abs(sx[M]), [50, 95, 99.5]))
+Image.fromarray((np.clip(srgb(C), 0, 1) * 255 + .5).astype(np.uint8)).save(A + 'arm_c.png')

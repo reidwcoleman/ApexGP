@@ -5,7 +5,7 @@
  *   stairs begin in a hall or the main room, with a free cell to step on from and one to step off to;
  *   a double-back stair comes out over where it went in, so floors stack round one stairwell;
  *   bedrooms and bathrooms open off a landing, never through one another unless the second is that bedroom's own bathroom.
- * Letters: L living room, K kitchen, D dining room, H hall or landing, B C E F bedrooms, T bathroom, S study, W M shops, V store,
+ * Letters: Z the one room of a hut, L living room, K kitchen, D dining room, H hall or landing, B C E F bedrooms, T bathroom, S study, W M shops, V store,
  *   N children's room, Q games or music room, J studio, O office, I tavern, U larder, Y boot room and washing,
  *   G barn or workshop floor, A loft, P terrace (outside), * open to the floor below.
  */
@@ -28,6 +28,10 @@ const F = (g: string, link: string, up?: Up): Floor => ({ g: g.split(' '), link,
 
 /** homes of one floor, by width x depth */
 export const COTTAGES: Record<string, Plan[]> = {
+  // (one room in the middle of nowhere: a hut, a hut with a deck, or two rooms and a covered porch)
+  '1x1': [P('hut', [[0, 0, 'N']], F('Z', ''))],
+  '1x2': [P('hut with a deck', [[0, 0, 'N']], F('Z P', 'Z-P'))],
+  '2x1': [P('hut with a side deck', [[0, 0, 'N']], F('ZP', 'Z-P'))],
   '2x2': [P('one up one down', [[0, 0, 'N'], [1, 1, 'E']], F('LK BK', 'L=K L-B'))],
   '2x3': [
     P('reading cottage', [[1, 0, 'N'], [1, 2, 'S']], F('LL LQ BK', 'L=Q L-B Q-K')),
@@ -137,6 +141,12 @@ export function barn(w: number, d: number, loft: boolean): Plan {
 export interface RoomKit { must: string[]; may: string[]; mid?: string[]; wall?: string[]; ceil?: string[]; lin?: string; fl?: string; in?: string[]; not?: string[] }
 const CITY = ['city', 'star', 'depot'], HOT = ['souk'], WILD = ['frost', 'post', 'lodge', 'pit', 'yard'], OLD = ['keep', 'ruin'], PICS = ['pics', 'mirr', 'picture', 'shelfb', 'clockw', 'mapw', 'helm', 'trophy'];
 export const ROOMS: Record<string, RoomKit[]> = {
+  Z: [
+    { must: ['bed', 'stoveb'], may: ['trunk', 'boots', 'crates', 'pot'], wall: ['pics', 'helm', 'pegs', 'shelfb'], ceil: ['pendant'], lin: 'BD' },
+    { must: ['workbench', 'shelv2'], may: ['crates', 'casks', 'sacks', 'tyres'], wall: ['toolw', 'ledge'], ceil: ['pendant'] },
+    { must: ['desk', 'bookc'], may: ['globe', 'scope', 'armch', 'pile'], wall: ['mapw', 'board', 'pics'], ceil: ['pendant'], lin: 'B', fl: 'flP' },
+    { must: ['armch', 'stoveb', 'casks'], may: ['catb', 'pile', 'plantb', 'trunk'], wall: ['trophy', 'picture', 'ledge'], ceil: ['pendant'], lin: 'AB', fl: 'flC' },
+  ],
   L: [
     { must: ['hearth2', 'sofa', 'armch', 'lampf'], may: ['bookc', 'sideb', 'plantb', 'catb', 'gramo', 'clock', 'armch', 'pile'], wall: PICS, ceil: ['chand', 'pendant'], lin: 'AD', fl: 'flP', not: [...HOT, ...OLD] },
     { must: ['bookc', 'sofa', 'hearth', 'globe'], may: ['armch', 'lampf', 'desk', 'plantb', 'pile', 'scope', 'bookc'], wall: ['mapw', 'pics', 'clockw'], ceil: ['pendant', 'chand'], lin: 'B', fl: 'flP', not: [...HOT, ...OLD] },

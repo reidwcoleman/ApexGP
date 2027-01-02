@@ -220,7 +220,7 @@ export class RibbonBatch {
       view.set(cam.x - P[i].x, cam.y - P[i].y, cam.z - P[i].z).normalize();
       side.crossVectors(dir, view);
       // (the ball's streak thins to a line seen from straight behind, instead of covering the ball)
-      const thin = st.kind === RK.BALL ? 0.04 + 0.96 * THREE.MathUtils.smoothstep(side.length(), 0.25, 0.8) : 1;
+      const thin = st.kind === RK.BALL ? 0.04 + 0.96 * THREE.MathUtils.smoothstep(side.length(), 0.25, 0.8) : st.kind === RK.FIRE ? 0.12 + 0.88 * THREE.MathUtils.smoothstep(side.length(), 0.3, 0.9) : 1;
       if (side.lengthSq() < 1e-6) side.set(0, 0, 1);
       side.normalize();
       const age = Math.min(1, (t - P[i].t) / st.life);

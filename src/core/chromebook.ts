@@ -59,6 +59,7 @@ export function chromebookNote(game: string, off = false): void {
   const show = () => {
     const b = document.createElement('div');
     b.setAttribute('role', 'status');
+    b.className = 'cb-note';
     b.style.cssText =
       'position:fixed;left:16px;bottom:16px;z-index:2147483000;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 14px;border-radius:14px;background:rgba(18,17,16,.9);color:#f3efe9;font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:opacity .4s,transform .4s;pointer-events:auto';
     b.innerHTML =

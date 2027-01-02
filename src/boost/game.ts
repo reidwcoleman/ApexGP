@@ -5,15 +5,16 @@ import { chromebook } from '../core/chromebook';
 import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, leanLight, TRACK_U, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
-import { WORLD_U } from './render/world.ts';
+import { WORLD_U, fetchWorld, worldHere } from './render/world.ts';
 import { Wear } from './render/wear.ts';
 import { Tracks } from './render/tracks.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
+import { fetchSky } from './render/skies.ts';
 import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, weatherIn, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
-import { CarView, carFlames, carNight, carShadows, shadowsBegin, shadowsEnd, TEAM_COLORS } from './render/car.ts';
+import { CAR_SKY, CarView, carFlames, carNight, carShadows, shadowsBegin, shadowsEnd, TEAM_COLORS } from './render/car.ts';
 import { analyse, myRatings, record, setPadKind, Tracker, type MatchReport } from './career.ts';
 
 /** a player's ratings as sent over the wire: four sane numbers, or nothing */
@@ -322,12 +323,20 @@ export class Game {
 
   /** the arena and the time of day (the stage's light and the arena's dressing together) */
   setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherPick | string): void {
+    this.lookArgs = [map, time, weather];
     const m0 = MAPS[asMap(map)];
     const pick = asPick(weather);
     const wx = weatherIn(m0, pick === 'random' ? this.rolled : pick);
     const m = mapFor(m0, wx);
     const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
+    // (an arena not fetched yet: the one that's up stays till it comes, a moment)
+    if (!worldHere(m0.id) && this.dressed) {
+      const args = this.lookArgs;
+      void fetchWorld(m0.id).then(() => this.lookArgs === args && this.setLook(map, time, weather));
+      return;
+    }
+    this.dressed = true;
     // (the cities' floor is hard: a hit sends no ripple through it)
     this.fx.grass = !m0.city;
     this.lookKey = m.id + t.id + wx;
@@ -364,15 +373,29 @@ export class Game {
       WORLD_U.uCityOn.value = 1;
     }
     this.reflect = this.stage.captureEnv(hide);
+    this.carSky();
     for (const v of this.views) v.setEnv(this.reflect);
     this.showcase?.setEnv(this.reflect);
     const bm = this.ball.mesh.material as THREE.MeshStandardMaterial;
     bm.envMap = this.reflect;
     bm.needsUpdate = true;
   }
+  /** what the cars' clear coat mirrors: the capture, and the sky and the turf in this light */
+  private carSky(): void {
+    const t = this.stage.look, c = CAR_SKY;
+    c.uCarCube.value = this.stage.raw;
+    c.uCarOn.value = this.stage.raw ? 1 : 0;
+    c.uSkyUp.value.setRGB(...t.zenith);
+    c.uSkyLow.value.setRGB(...t.horizon);
+    const lit = 0.25 + 0.75 * t.day;
+    c.uTurf.value.setRGB(0.045 * lit, 0.085 * lit, 0.022 * lit);
+  }
   private reflect: THREE.Texture | null = null;
   private warmed = false;
   private lookKey = '';
+  /** some arena is up */
+  private dressed = false;
+  private lookArgs: [string | undefined, string | undefined, string | undefined] = [undefined, undefined, undefined];
   private lastReset: number[] = Array(8).fill(-9);
 
   /** build cars for a roster */
@@ -1463,6 +1486,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ the loop
+  private rest = 0;
   start(): void {
     const frame = () => {
       this.syncDev();
@@ -1471,7 +1495,7 @@ export class Game {
       // (a long frame: a Chromebook compiling, a tab coming back. The host's news queued meanwhile isn't
       // in yet, so the silence check waits a moment rather than call it a dropped line)
       if (now - this.last > 700) this.stallAt = now;
-      const dt = Math.min(0.1, (now - this.last) / 1000);
+      let dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       this.controls.menuMode = this.mode === 'attract' || this.paused || this.ui.menuOpen();
       // menus need the pointer; a match without it shows how to lock it
@@ -1484,7 +1508,17 @@ export class Game {
       this.cam.orbit.x = lk.x;
       this.cam.orbit.y = lk.y;
       if (this.qcCat >= 0 && this.time > this.qcT) this.qcCat = -1;
-      this.advance(dt);
+      // (Chromebook mode's menus: the match nobody sees behind your car isn't played, and the picture is drawn at
+      // half pace, or a few times a second with a screen over it: cool and quiet, and the menus answer at once)
+      const shop = this.inGarage && this.mode === 'attract', still = shop || (this.paused && this.mode !== 'host' && this.mode !== 'guest');
+      if (this.stage.lean && still) {
+        this.stage.easy = true;
+        this.rest += dt;
+        if (this.rest < (this.ui.covered() ? 0.14 : 0.03)) return;
+        dt = Math.min(0.1, this.rest);
+        this.rest = 0;
+      } else this.stage.easy = false;
+      if (!shop || !this.stage.lean) this.advance(dt);
       this.render(dt);
       this.fpsN++;
       this.fpsT += dt;
@@ -1847,6 +1881,7 @@ export class Game {
         break;
       }
       case 'save':
+        if (playing) this.audio.cheer('save');
         if (playing) this.news(`Save! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'award':
@@ -1858,6 +1893,7 @@ export class Game {
         }
         break;
       case 'shot':
+        if (playing) this.audio.cheer('shot');
         if (playing) this.news(`Shot on goal · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'overtime':
@@ -2526,7 +2562,8 @@ export class Game {
     const lift = onTable ? PODIUM_H : 0;
     v.group.position.set(0, 0, v.rest + lift);
     // (the showroom: the car turns on the turntable; the garage: it stands still and the camera goes round)
-    if (this.hero) v.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.time * 0.22 + 2.2);
+    // (it sways about its best side, nose toward you: all the way round it showed its back half the time)
+    if (this.hero) v.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (this.inStudio ? -Math.PI / 2 - 0.2 : -0.75) - 0.35 - 0.75 * Math.cos(this.time * 0.24));
     else v.group.quaternion.identity();
     v.group.visible = true;
     const boosting = this.previewTrail || this.showBoost;
@@ -2541,20 +2578,22 @@ export class Game {
       // (in the showroom: toward the low sun, its glow along the peaks behind the car)
       const a = (this.inStudio ? -Math.PI / 2 - 0.2 : -0.75) + Math.sin(this.time * 0.13) * 0.08;
       // (in the showroom: lower and tilted up, so the sunset and the peaks fill the top of the frame)
-      const cz = this.inStudio ? 64 : 120;
-      const cam = new V3(Math.cos(a) * 520, Math.sin(a) * 520, cz + Math.sin(this.time * 0.21) * 10);
+      // (on a tall window further off, so the whole car stays in the picture)
+      const wide = Math.min(1, this.stage.camera.aspect / 1.7), far = 430 / wide;
+      const cz = this.inStudio ? 58 : 64;
+      const cam = new V3(Math.cos(a) * far, Math.sin(a) * far, cz + Math.sin(this.time * 0.21) * 8);
       const d = new V3(-cam.x, -cam.y, 0).norm();
       // (the look point pushed off to the left of the car, so the car sits right of centre)
       const left = new V3(-d.y, d.x, 0);
-      this.stage.camera.fov = this.inStudio ? 40 : 30;
+      this.stage.camera.fov = 38;
       this.stage.camera.updateProjectionMatrix();
-      placeCam(this.stage.camera, cam, new V3(left.x * 118, left.y * 118, this.inStudio ? 105 : 18));
+      placeCam(this.stage.camera, cam, new V3(left.x * 92 * wide, left.y * 92 * wide, this.inStudio ? 72 : 66));
     } else {
       const a = this.time * 0.35;
-      this.stage.camera.fov = this.inStudio ? 42 : 34;
+      this.stage.camera.fov = 38;
       this.stage.camera.updateProjectionMatrix();
       // (offset so the car sits right of the menu)
-      placeCam(this.stage.camera, new V3(Math.cos(a) * 560, Math.sin(a) * 560, this.inStudio ? 80 : 150), new V3(Math.sin(a) * 120, -Math.cos(a) * 120, this.inStudio ? 95 : 22));
+      placeCam(this.stage.camera, new V3(Math.cos(a) * 450, Math.sin(a) * 450, 84), new V3(Math.sin(a) * 88, -Math.cos(a) * 88, 52));
     }
     if (this.dbgCam) {
       this.stage.camera.fov = this.dbgCam.fov;
@@ -2755,10 +2794,26 @@ export class Game {
   // ------------------------------------------------------------------ boot helpers
   /** compile every shader up front so the first boost / goal doesn't hitch */
   async warm(): Promise<void> {
-    // what the menu shows compiles on the GPU's own threads
-    await this.stage.compile(this.stage.scene);
+    // (the sky over the first arena, asked for when its look was set: worth a moment's wait)
+    const again = () => {
+      this.lookKey = '';
+      this.setLook(...(this.lookArgs as Parameters<Game['setLook']>));
+    };
+    const sky = this.stage.look.sky;
+    if (sky) {
+      await Promise.race([fetchSky(sky.id), new Promise((ok) => setTimeout(ok, 1500))]);
+      again();
+    }
+    this.stage.onSky = again;
+    // what the menu shows compiles on the GPU's own threads. In Chromebook mode what the cars mirror doesn't need
+    // the arena drawn first, so it goes on them before that: put on after, every paint was compiled twice over
     this.warmed = true;
-    this.capture();
+    if (this.stage.lean) {
+      this.capture();
+      this.stage.leanNow();
+    }
+    await this.stage.compile(this.stage.scene);
+    if (!this.stage.lean) this.capture();
     this.stage.render(0.016);
     this.stage.expectLit = true;
     // everything else (explosions, sparks, the other paints) compiles behind the menu, on throwaway

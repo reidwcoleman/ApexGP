@@ -236,6 +236,11 @@ export function buildSpectacle(map: MapLook): Spectacle | null {
   if (map.id !== 'park') return null;
   const parts = [airship(21000, 12500), balloons(5, 3, 26000, 52000, 7000, 15000), birds(16, 7, 5200)];
   const group = new THREE.Group();
-  for (const p of parts) group.add(p.group);
+  // (in their places from the start: until its first move the airship's sign hung over the centre spot, and the cars
+  // mirrored that and not the sky)
+  for (const p of parts) {
+    group.add(p.group);
+    p.update(0, 0);
+  }
   return { group, update: (t, d) => parts.forEach((p) => p.update(t, d)) };
 }

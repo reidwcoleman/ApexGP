@@ -1,0 +1,4 @@
+#!/bin/bash
+# milliseconds with and without the buildings' layers at a few places:  perf.sh [hour]
+cd "$(dirname "$0")/../../.."; H=${1:-14}; S=''; for c in "2925,1.4,-300,2905,4,-420,62" "2650,1.4,-480,2645,4,-620,62" "-3140,1.6,1330,-3090,14,1200,62" "-1500,12,900,-2900,80,900,50"; do S="$S[\"BB.cam($c),BB.ctx.sys.buildings.settled(20000).then(t=>BB.bench(40)).then(b=>{const s=BB.stats();return [b.ms,b.cpu,s.calls,s.tris,s.buildings.nearTris,s.buildings.reliefTris]})\",50],[\"(BB.ctx.scene.getObjectByName('buildings').visible=false,BB.bench(40).then(b=>{BB.ctx.scene.getObjectByName('buildings').visible=true;return ['without',b.ms,b.cpu]}))\",50],"; done
+MAX=200 tools/biscayne/heavy.sh gpu node tools/biscayne/view.mjs "only=${ONLY:-buildings}&hour=$H${Q:+&$Q}" shots/bld_perf.jpg "[${S%,}]"
