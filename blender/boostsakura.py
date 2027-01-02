@@ -264,7 +264,7 @@ def sakura():
     mesh('toro', g)
     for nm, lo, hi in (('azalea0', 0x9c1f56, 0xff86b4), ('azalea1', 0x2c5a26, 0x82a83e)):
         g = G()
-        rock(g, (0, 0, 0.5), (1.5, 1.3, 1.05), 5, 2, tone(lin(lo, 0), 0.8), lin(hi, 0), 0.16, flat=-0.6, soft=0.9)
+        rock(g, (0, 0, 0.5), (1.5, 1.3, 1.05), 5, 2, tone(lin(lo, LEAFY), 0.8), lin(hi, LEAFY), 0.16, flat=-0.6, soft=0.9)
         mesh(nm, g)
     for k, (x, y, a) in enumerate(ring(16.6, 6.4, 0.5)):
         if (abs(x) < 25 and abs(y) > 50) or math.hypot(abs(x) - 58, abs(y) - 46) < 5.5:
@@ -450,7 +450,7 @@ def sakura():
     P = [(0, 0, -0.2), (0.9, 0.2, 2.4), (-0.3, 0.6, 4.6), (0.7, 0.1, 7.0)]
     g.tube(P, [0.36, 0.3, 0.24, 0.14], 7, col=lin(0x5a4636, 0.05))
     for k, (x, y, z_, w) in enumerate(((2.9, 0.6, 3.0, 2.0), (-2.6, 1.0, 4.4, 2.1), (1.9, -1.6, 5.4, 1.7), (-0.8, 2.0, 6.0, 1.5), (0.7, 0.1, 7.6, 2.0))):
-        rock(g, (x, y, z_), (w * 1.25, w * 1.15, w * 0.52), 60 + k, 2, lin(0x173a20, 0), lin(0x5b8a3a, 0), 0.3, flat=-w * 0.22, soft=0.75)
+        rock(g, (x, y, z_), (w * 1.25, w * 1.15, w * 0.52), 60 + k, 2, lin(0x173a20, LEAFY), lin(0x5b8a3a, LEAFY), 0.3, flat=-w * 0.22, soft=0.75)
         g.tube([(P[2][0], P[2][1], z_ - 1.2), (x, y, z_ - 0.2)], 0.1, 4, col=lin(0x5a4636, 0.05))
     mesh('pine', g)
     placed = []
@@ -492,7 +492,8 @@ def sakura():
         for j in range(5):
             a, d = j * 2.4, 6.5 * math.sqrt(j)
             c0, c1 = ((0xb0567e, 0xffd3e0), (0x2f5426, 0x9ab552), (0xc06a90, 0xffe4ec), (0x3a6230, 0xa9c060))[(j * 2 + k) % 4]
-            rock(g, (math.cos(a) * d, math.sin(a) * d, 5 + q.uniform(-1, 2)), (7.5, 7.5, 6.2), 130 + k * 7 + j, 2, lin(c0, 0), lin(c1, 0), 0.5, flat=-6.0, soft=0.6)
+            rock(g, (math.cos(a) * d, math.sin(a) * d, 5 + q.uniform(-1, 2)), (7.5, 7.5, 6.2), 130 + k * 7 + j, 2, lin(c0, LEAFY), lin(c1, LEAFY), 0.5, flat=-6.0, soft=0.9)
+            sprays(g, q, (math.cos(a) * d, math.sin(a) * d, 5), 7.6, 6.4, 'cherry' if c0 in (0xb0567e, 0xc06a90) else 'broad', lin(c0), lin(c1), 24)
         mesh(f'far_grove{k}', g)
     for k in range(64 if LOW else 90):
         a = k * 2.39996
@@ -507,7 +508,7 @@ def sakura():
             for (ra, fa), (rb, fb) in (((R0, 0.0), ((R0 + R1) / 2, 0.6)), (((R0 + R1) / 2, 0.6), (R1, 1.0))):
                 P = lambda a, rr, f: (math.cos(a) * rr, math.sin(a) * rr, hg(a) * f - 3 * (f == 0))
                 q = [P(a1, ra, fa), P(a0, ra, fa), P(a0, rb, fb), P(a1, rb, fb)]
-                g.poly(q, 'solid', [(*blend(lin(c0), lin(c1), f), 0) for f in (fa, fa, fb, fb)])
+                g.poly(q, 'solid', [(*blend(lin(c0), lin(c1), f), LEAFY) for f in (fa, fa, fb, fb)])
     mesh('far_ridges', g)
     put('far_ridges')
     g = G()  # (the mountain: a long concave sweep up to a broken crown, snow lying down its gullies)

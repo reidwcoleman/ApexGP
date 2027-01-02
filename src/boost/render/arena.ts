@@ -4,6 +4,7 @@ import { chromebook } from '../../core/chromebook';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ARENA, PADS } from '../sim/arena.ts';
+import { BLUNT, PAD, padEdge, padZ } from './padshape.ts';
 import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } from '../sim/shape.ts';
 import { FRAME_W, goalBox } from './goalbox.ts';
 import { goalWalls } from './goalwalls.ts';
@@ -107,8 +108,8 @@ float bbStandShade(vec3 p){
 `;
 
 /**
- * The ramps round the pitch, the way the real game dresses them: pale panels between dark seams up the
- * whole curve, a kerb at its foot, a dark rail where it meets the wall with a dash of light on every
+ * The ramps round the pitch, the way the real game dresses them: pale panels between dark seams above
+ * a perforated tread, a line of light between, a dark rail where it meets the wall with a dash of light on every
  * panel. w: along the wall, up it (cm); gives `rc` (the colour) and `re` (its light, for the team's).
  */
 const RAMP_GLSL = /* glsl */ `
@@ -123,60 +124,63 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   float du = (0.5 - abs(fract(pu + lean) - 0.5)) * 512.0;
   float half2 = abs(fract(pu * 2.0) - 0.5) * 256.0;
   float shade = bbHash(vec2(id, 3.0));
-  rc = uWall * (1.0 + 0.07 * shade) * (0.985 + 0.03 * n);
-  // the lower slab a touch darker than the upper, a step between them
+  // pale slabs above, a darker tread below them, a groove with the team's light in it between the two
   float up = smoothstep(118.0 - fz, 118.0 + fz, w.y);
-  rc *= mix(0.86, 1.0, up);
-  float seam = (1.0 - smoothstep(2.6, 2.6 + fx * 1.2, du)) * far;
-  seam = max(seam, (1.0 - smoothstep(1.8, 1.8 + fz * 1.2, abs(w.y - 118.0))));
-  seam = max(seam, (1.0 - smoothstep(1.2, 1.2 + fx, abs(half2 - 128.0))) * up * far * 0.6);
-  // a notch let into every other upper slab
-  float nx = abs(fract(pu) - 0.5) * 512.0, nz = abs(w.y - 186.0);
-  float notch = step(0.5, fract(id * 0.5 + 0.25)) * (1.0 - smoothstep(74.0, 74.0 + fx, nx + max(0.0, nz - 8.0))) * (1.0 - smoothstep(15.0, 15.0 + fz, nz));
-  rc *= 1.0 - 0.42 * notch * far;
-  // each slab a solid thing: its edges bevelled (one side catching the light, the other turned from it),
-  // the light falling away toward the floor, a bolt at each corner, vents in the lower slabs
-  float side = step(0.5, fract(pu)) * 2.0 - 1.0;
-  rc *= 1.0 - 0.17 * side * exp(-max(du - 2.6, 0.0) / 6.0) * far;
-  rc *= 1.0 + 0.2 * smoothstep(118.0, 121.0, w.y) * (1.0 - smoothstep(121.0, 129.0, w.y)) - 0.16 * smoothstep(100.0, 117.0, w.y) * (1.0 - up);
-  rc *= mix(0.8, 1.0, smoothstep(0.0, 105.0, w.y)) * (0.95 + 0.12 * smoothstep(125.0, 245.0, w.y));
+  rc = uWall * (1.06 + 0.06 * shade) * (0.985 + 0.03 * n) * mix(vec3(0.6, 0.62, 0.67), vec3(1.0), up);
+  float seam = (1.0 - smoothstep(1.7, 1.7 + fx * 1.2, du)) * far;
+  seam = max(seam, (1.0 - smoothstep(1.0, 1.0 + fx, abs(half2 - 128.0))) * (1.0 - up) * far * 0.5);
+  float nx = abs(fract(pu) - 0.5) * 512.0;
   float near = 1.0 - smoothstep(1.2, 4.0, fx);
+  // each slab a solid thing: its edges bevelled, one side catching the light, the other turned from it
+  float side = step(0.5, fract(pu)) * 2.0 - 1.0;
+  rc *= 1.0 - 0.12 * side * exp(-max(du - 1.7, 0.0) / 5.0) * far;
+  rc *= mix(0.84, 1.0, smoothstep(0.0, 105.0, w.y)) * (0.96 + 0.1 * smoothstep(125.0, 245.0, w.y));
+  // the tread: a fine honeycomb of holes, gone to its own grey before it can crawl
+  float hole = smoothstep(0.34, 0.26, length((fract(vec2(w.x / 13.0 + 0.5 * mod(floor(w.y / 11.3), 2.0), w.y / 11.3)) - 0.5) * vec2(1.15, 1.0)));
+  float band = smoothstep(22.0, 24.0, w.y) * smoothstep(104.0, 102.0, w.y) * step(18.0, du);
+  rc *= 1.0 - band * mix(0.14, 0.52 * hole, 1.0 - smoothstep(1.4, 3.6, max(fx, fz)));
+  // a hatch in every fourth upper slab, its edge just let in, a bolt at each corner of every one
+  float hx = max(nx - 78.0, abs(w.y - 184.0) - 30.0), hk = step(0.75, fract(id * 0.25));
+  rc *= 1.0 - hk * far * (0.28 * (1.0 - smoothstep(1.2, 1.2 + fx, abs(hx))) + 0.05 * step(hx, 0.0));
   if (near > 0.0) {
-    float bolt = length(vec2(du - 17.0, min(abs(w.y - 134.0), abs(w.y - 235.0))));
-    rc *= 1.0 - near * (0.5 * (1.0 - smoothstep(2.6, 2.6 + fx, bolt)) - 0.25 * (1.0 - smoothstep(0.8, 0.8 + fx, length(vec2(bolt - 2.6, 0.0)))));
+    float bolt = length(vec2(du - 15.0, min(abs(w.y - 134.0), abs(w.y - 234.0))));
+    rc *= 1.0 - near * 0.4 * (1.0 - smoothstep(2.4, 2.4 + fx, bolt)) * step(0.6, bolt * 0.5);
   }
-  float vent = step(0.75, fract(id * 0.25)) * (1.0 - smoothstep(66.0, 66.0 + fx, nx)) * (1.0 - smoothstep(24.0, 24.0 + fz, abs(w.y - 62.0)));
-  rc *= 1.0 - vent * far * mix(0.35, 0.62 * smoothstep(0.35, 0.5, abs(fract(w.y / 12.0) - 0.5) * 2.0), 1.0 - smoothstep(2.0, 6.0, fz));
-  // the team's paint: a slanted block on every fourth upper slab, two thin ones beside it
-  if (uPattern < 1.5 || uPattern > 3.5) {
-    float px = (fract(pu * 0.25) - 0.5) * 2048.0 + (w.y - 184.0) * 0.55;
-    float blk = max(1.0 - smoothstep(66.0, 66.0 + fx, abs(px)), 1.0 - smoothstep(9.0, 9.0 + fx, min(abs(abs(px) - 92.0), abs(abs(px) - 124.0))));
-    bbPaint = blk * (1.0 - smoothstep(44.0, 44.0 + fz, abs(w.y - 184.0))) * (0.82 + 0.18 * n);
+  // the team's paint: a run of slanted bars on every other upper slab, each thinner than the last
+  {
+    float px = (fract(pu * 0.5 + 0.25) - 0.5) * 1024.0 + (w.y - 184.0) * 0.6, q = (px + 150.0) / 60.0, qi = floor(q);
+    float bw = 46.0 - 8.0 * qi, in5 = step(0.0, qi) * step(qi, 4.0);
+    bbPaint = in5 * (1.0 - smoothstep(bw * 0.5 - fx * 0.5, bw * 0.5 + fx * 0.5, abs(fract(q) - 0.5) * 60.0)) * (1.0 - smoothstep(34.0 - fz * 0.5, 34.0 + fz * 0.5, abs(w.y - 184.0))) * (0.86 + 0.14 * n);
+    bbPaint = mix(bbPaint, 0.16, smoothstep(14.0, 40.0, fx)) * step(uPattern, 1.5) + bbPaint * step(3.5, uPattern);
   }
-  rc *= 1.0 - 0.72 * seam;
+  rc *= 1.0 - 0.55 * seam;
+  float groove = 1.0 - smoothstep(4.5, 4.5 + fz, abs(w.y - 118.0));
+  rc *= 1.0 - 0.8 * groove;
+  float line = (1.0 - smoothstep(2.0, 2.0 + fz, abs(w.y - 118.0))) * smoothstep(12.0, 16.0, du + 40.0 * (1.0 - far));
   if (uPattern > 2.5 && uPattern < 3.5) {
     // (the castle's: a blossom let into every slab in gold, a gold thread over them)
     vec2 q = vec2((fract(pu) - 0.5) * 512.0, w.y - 184.0);
     float pr = length(q) - 40.0 * (0.5 + 0.5 * sqrt(abs(cos(atan(q.x, q.y) * 2.5))));
     float g_ = max(1.0 - smoothstep(-fx, fx, pr), 1.0 - smoothstep(2.5, 2.5 + fz, abs(w.y - 238.0)));
     rc = mix(rc, vec3(0.75, 0.46, 0.12), g_ * mix(1.0, 0.4, smoothstep(8.0, 40.0, fx)));
-    rc = mix(rc, vec3(0.3, 0.035, 0.02), smoothstep(118.0 + fz, 118.0 - fz, w.y) * 0.75);
+    rc = mix(rc, vec3(0.36, 0.045, 0.025), (1.0 - up) * (1.0 - groove) * 0.7);
   } else if (uPattern > 1.5 && uPattern < 2.5) {
     // (the temple's: a stepped fret cut round the upper slabs, moss creeping up from the grass)
     float t3 = abs(fract(w.x / 128.0) - 0.5) * 2.0, fy = (w.y - 134.0) / 96.0;
     float fr_ = step(floor(t3 * 5.0) / 5.0, fy) * step(0.0, fy) * step(fy, 1.0) * far;
     rc *= 1.0 - 0.4 * fr_;
     float ms = smoothstep(0.55, 0.85, n * 0.7 + 0.6 * (1.0 - smoothstep(0.0, 210.0, w.y)));
-    rc = mix(rc, vec3(0.055, 0.13, 0.022) * (0.7 + 0.7 * n), ms * 0.4);
+    rc = mix(rc, vec3(0.07, 0.15, 0.03) * (0.7 + 0.7 * n), ms * 0.3);
   }
   // the kerb at its foot
-  rc = mix(rc * 0.42, rc, smoothstep(5.0 - fz, 5.0 + fz, w.y));
+  rc = mix(rc * 0.55, rc, smoothstep(5.0 - fz, 5.0 + fz, w.y));
   // the rail along the top
   float rail = smoothstep(250.0 - fz, 250.0 + fz, w.y);
   rc = mix(rc, uWall * 0.16 + 0.008, rail);
   rc *= 1.0 + rail * 1.2 * (1.0 - smoothstep(2.0, 2.0 + fz, abs(w.y - 254.0)));
   float dash = (1.0 - smoothstep(92.0 - fx, 92.0 + fx, nx)) * (1.0 - smoothstep(6.0, 6.0 + fz, abs(w.y - 276.0)));
   re = mix(dash, 0.3 * (1.0 - smoothstep(8.0, 8.0 + fz, abs(w.y - 276.0))), smoothstep(40.0, 120.0, fx));
+  re = max(re, line * 0.42);
 }
 `;
 
@@ -1209,7 +1213,7 @@ function leanShell(uT: { value: number }): THREE.Group {
           float n = bbNoise(vec2(vBB.x, z) * 0.02);
           vec3 col; float dashK;
           bbRamp(vec2(vBB.x, z), n, col, dashK);
-          col = mix(col, team * 0.42 * mix(0.5, 1.0, uDay), bbPaint * 0.92) * mix(0.9, 0.95, uDay);
+          col = mix(col, team * 0.55 * mix(0.5, 1.0, uDay), bbPaint * 0.95) * mix(0.9, 0.95, uDay);
           float drift = uFrost * (1.0 - smoothstep(110.0 + n * 90.0, 230.0 + n * 140.0, z));
           vec3 snowW = vec3(0.6, 0.63, 0.68) * (0.9 + 0.12 * n) * mix(0.8, 1.0, uDay);
           col = mix(col, mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n)), smoothstep(0.0, 0.25, drift) * 0.97);
@@ -1649,7 +1653,7 @@ function shell(): THREE.Group {
   const uT = { value: 0 };
   if (chromebook()) return leanShell(uT);
   // the ramps and the rail the boards stand on
-  const lowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.1, side: THREE.DoubleSide });
+  const lowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.46, metalness: 0.08, side: THREE.DoubleSide });
   simPatch(
     lowMat,
     /* glsl */ `
@@ -1664,7 +1668,7 @@ function shell(): THREE.Group {
     float n = bbNoise(vec2(vBB.x, z) * 0.02);
     vec3 col; float dashK;
     bbRamp(vec2(vBB.x, z), n, col, dashK);
-    col = mix(col, teamMix * 0.24, bbPaint * 0.92);
+    col = mix(col, teamMix * mix(0.5, 0.62, uDay), bbPaint * 0.96);
     // (by day the far walls stand in the blue of the sky's light alone: a little of the sun's back in)
     col *= mix(vec3(0.9) + 1.3 * uCityK, vec3(2.5, 2.1, 1.65), uDay);
     // snow banked up the ramps to the foot of the walls, in drifts, bluer in their shadow
@@ -2043,14 +2047,15 @@ function leanGoals(a: THREE.Group, b: THREE.Group): void {
 const PAD_HOT = new THREE.Color(1.0, 0.48, 0.05);
 
 /**
- * The boost pads, dressed the way the real game's are. Small: a three-cornered plate, its sides drawn in, white
- * and grey, a dark drum in the middle with an amber heart, a tray of light at each corner, and thin flame
- * standing off all four. Big: the same on a heavier scale, its corners raised into claws, a lit column in the
- * middle and a ball of amber glass riding on the light over it. Taken, everything on it goes dark until it's back.
+ * The boost pads, dressed the way the real game's are. Small: a low three-cornered platform, its sides drawn in, white
+ * and grey, ramps down to the grass all round with a line of light along them, a dark drum in the middle with an
+ * amber heart, a tray of light at each corner, and thin flame standing off all four. Big: the same on a heavier
+ * scale with a ball of amber glass riding on the light over it. Taken, it goes up in a flash and stays dark until
+ * it's back. Its shape is padshape.ts's, which whatever crosses it is drawn riding on.
  *
  * All 34 are three draws in either mode and nothing is sent but each one's countdown: what's solid
  * (part: 0 painted or metal, its colour on the corners; 1 a drum's top; 2 a tray of light; 3 the ball; 4 the
- * column's light), what's flame (5 a curtain, 6 the beam), and the sparks.
+ * line of light round its edge), what's flame (5 a curtain, 6 the beam), and the sparks.
  */
 function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<number>) => void } {
   const lean = chromebook();
@@ -2059,7 +2064,7 @@ function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<
   const uPad = { value: new Float32Array(N) };
   const uT = { value: 0 };
   type C3 = [number, number, number];
-  const WHITE: C3 = [0.62, 0.65, 0.74], GREY: C3 = [0.2, 0.215, 0.27], MID: C3 = [0.36, 0.38, 0.45], DARK: C3 = [0.012, 0.013, 0.017], NONE: C3 = [1, 1, 1];
+  const WHITE: C3 = [0.62, 0.65, 0.74], GREY: C3 = [0.2, 0.215, 0.27], MID: C3 = [0.36, 0.38, 0.45], DARK: C3 = [0.012, 0.013, 0.017], TREAD: C3 = [0.045, 0.048, 0.06], NONE: C3 = [1, 1, 1];
   interface Lot { pos: number[]; nor: number[]; col: number[]; uv: number[]; part: number[] }
   const lot = (): Lot => ({ pos: [], nor: [], col: [], uv: [], part: [] });
   type P3 = [number, number, number];
@@ -2076,29 +2081,16 @@ function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<
     }
   };
   const TAU = Math.PI * 2;
-  /** the plate's outline: three blunt corners, the sides between them drawn in */
-  const SIDE = lean ? 4 : 9;
-  const outline = (tip: number, waist: number, blunt: number): { a: number; r: number; corner: boolean }[] => {
-    const o: { a: number; r: number; corner: boolean }[] = [];
-    for (let k = 0; k < 3; k++) {
-      const c = Math.PI / 2 + (k * TAU) / 3;
-      const from = c + blunt, to = c + TAU / 3 - blunt;
-      o.push({ a: c - blunt, r: tip, corner: true });
-      for (let i = 0; i < SIDE; i++) {
-        const u = (i / SIDE) * 2 - 1;
-        o.push({ a: from + ((to - from) * (u + 1)) / 2, r: waist + (tip - waist) * Math.pow(Math.abs(u), 2.3), corner: false });
-      }
-    }
-    return o;
-  };
+  /** the angles it's built at: the two ends of each blunt corner, and along the sides between them */
+  const SIDE = lean ? 4 : 10;
+  const spokes: { a: number; corner: boolean }[] = [];
+  for (let k = 0; k < 3; k++) {
+    const c = Math.PI / 2 + (k * TAU) / 3, from = c + BLUNT, to = c + TAU / 3 - BLUNT;
+    spokes.push({ a: c - BLUNT, corner: true });
+    if (!lean) spokes.push({ a: c, corner: true });
+    for (let i = 0; i < SIDE; i++) spokes.push({ a: from + ((to - from) * i) / SIDE, corner: false });
+  }
   const at = (a: number, r: number, z: number): P3 => [Math.cos(a) * r, Math.sin(a) * r, z];
-  const drum = (l: Lot, r0: number, z0: number, r1: number, z1: number, c: C3, part = 0, n = lean ? 14 : 36) => {
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * TAU, b = ((k + 1) / n) * TAU, s = (r0 - r1) / Math.max(1, z1 - z0);
-      const na = new THREE.Vector3(Math.cos(a), Math.sin(a), s).normalize().toArray() as P3, nb = new THREE.Vector3(Math.cos(b), Math.sin(b), s).normalize().toArray() as P3;
-      face(l, [at(a, r0, z0), at(b, r0, z0), at(b, r1, z1), at(a, r1, z1)], c, part, [[k / n, 0], [(k + 1) / n, 0], [(k + 1) / n, 1], [k / n, 1]], [na, nb, nb, na]);
-    }
-  };
   const top = (l: Lot, r: number, z: number, part: number, n = lean ? 14 : 36) => {
     for (let k = 0; k < n; k++) {
       const a = (k / n) * TAU, b = ((k + 1) / n) * TAU;
@@ -2107,71 +2099,45 @@ function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<
   };
   const make = (big: boolean): { solid: Lot; flame: Lot } => {
     const l = lot(), f = lot();
-    const S = big ? 1.62 : 1, H = big ? 13 : 7.5, RIM = big ? 8 : 5;
-    const tip = 106 * S, waist = 63 * S, blunt = 0.25;
-    const O = outline(tip, waist, blunt), M = O.length;
-    const core = 41 * S, ring0 = 49 * S, ring1 = 56 * S;
-    // (how high the plate is at a radius: domed a little toward the middle)
-    const zAt = (r: number) => H - (H - RIM) * Math.min(1, Math.max(0, (r - ring1) / (tip - ring1)));
+    const d = PAD[big ? 1 : 0], S = big ? 1.62 : 1, M = spokes.length;
+    const up = (a: number, r: number, over = 0): P3 => at(a, r, padZ(d, a, r) + over);
+    const well = d.core * 1.16, ring = d.core * 1.34;
     for (let k = 0; k < M; k++) {
-      const p = O[k], q = O[(k + 1) % M];
-      const strip = (r0: number, r1: number, s0: number, s1: number, c: C3) => face(l, [at(p.a, r0, zAt(r0)), at(p.a, s0, zAt(s0)), at(q.a, s1, zAt(s1)), at(q.a, r1, zAt(r1))], c);
-      // the dark well round the drum, a white ring, then grey between white arms, a white edge
-      strip(core * 0.96, core * 0.96, ring0, ring0, MID);
-      strip(ring0, ring0, ring1, ring1, WHITE);
-      const e = 0.86;
-      const arm = !p.corner && (k % (SIDE + 1) <= 1 || k % (SIDE + 1) >= SIDE);
-      strip(ring1, ring1, ring1 + (p.r - ring1) * e, ring1 + (q.r - ring1) * e, arm ? WHITE : p.corner ? GREY : MID);
-      strip(ring1 + (p.r - ring1) * e, ring1 + (q.r - ring1) * e, p.r, q.r, WHITE);
-      // its black underside, standing out a little all round
-      const o = big ? 9 : 6;
-      face(l, [at(p.a, p.r, RIM), at(p.a, p.r + o, RIM - 2.5), at(q.a, q.r + o, RIM - 2.5), at(q.a, q.r, RIM)], DARK);
-      face(l, [at(p.a, p.r + o, RIM - 2.5), at(p.a, p.r + o + 2, -1), at(q.a, q.r + o + 2, -1), at(q.a, q.r + o, RIM - 2.5)], DARK);
+      const p = spokes[k], q = spokes[(k + 1) % M], ep = padEdge(d, p.a), eq = padEdge(d, q.a);
+      const strip = (r0: number, r1: number, s0: number, s1: number, c: C3, part = 0) =>
+        face(l, [up(p.a, r0), up(p.a, s0), up(q.a, s1), up(q.a, r1)], c, part, [[k / M, 0], [k / M, 1], [(k + 1) / M, 1], [(k + 1) / M, 0]]);
+      const out = (r: number, e: number) => ring + (e - ring) * r;
+      // the drum's sloping lip, the dark well round it, a white ring, then grey between white arms, a white edge
+      const in0 = d.core - d.lip;
+      strip(in0, in0, d.core, d.core, GREY);
+      strip(d.core, d.core, well, well, DARK);
+      strip(well, well, ring, ring, WHITE);
+      const side = k % (M / 3) - (lean ? 1 : 2), arm = !p.corner && (side <= (lean ? 0 : 1) || side >= SIDE - (lean ? 1 : 2));
+      const c = arm ? WHITE : p.corner ? GREY : MID;
+      strip(ring, ring, out(0.5, ep), out(0.5, eq), c);
+      strip(out(0.5, ep), out(0.5, eq), out(0.86, ep), out(0.86, eq), c);
+      strip(out(0.86, ep), out(0.86, eq), ep, eq, WHITE);
+      // the ramp down to the grass all round: a line of light along its top, then dark tread
+      const w = d.ramp;
+      strip(ep, eq, ep + w * 0.14, eq + w * 0.14, TREAD);
+      strip(ep + w * 0.14, eq + w * 0.14, ep + w * 0.34, eq + w * 0.34, NONE, 4);
+      strip(ep + w * 0.34, eq + w * 0.34, ep + w, eq + w, TREAD);
     }
-    // a tray of light at each corner in a dark cradle; on a big one a white claw curling up behind it
+    // a tray of light let into each corner
     for (let k = 0; k < 3; k++) {
       const c = Math.PI / 2 + (k * TAU) / 3, u: P3 = [Math.cos(c), Math.sin(c), 0], v: P3 = [-Math.sin(c), Math.cos(c), 0];
       const T = (r: number, w: number, z: number): P3 => [u[0] * r + v[0] * w, u[1] * r + v[1] * w, z];
-      const r0 = 74 * S, r1 = 104 * S, w0 = 15 * S, w1 = 24 * S, z0 = H - 1, zi = H + 2.5 * S, zo = H + (big ? 26 : 9);
-      face(l, [T(r0, w0, z0), T(r0, -w0, z0), T(r0, -w0, zi), T(r0, w0, zi)], DARK);
-      face(l, [T(r1 + 4, -w1, 0), T(r1 + 4, w1, 0), T(r1 + 4, w1, zo), T(r1 + 4, -w1, zo)], DARK);
-      for (const s of [-1, 1]) {
-        const q: P3[] = [T(r0, s * w0, 0), T(r1 + 4, s * w1, 0), T(r1 + 4, s * w1, zo), T(r0, s * w0, zi)];
-        face(l, s < 0 ? q : q.reverse(), DARK);
-      }
-      const rim = 3 * S;
-      face(l, [T(r0, -w0, zi), T(r1 + 4, -w1, zo), T(r1 + 4, w1, zo), T(r0, w0, zi)], DARK);
-      face(l, [T(r0 + rim, -w0 + rim, zi + 1), T(r1, -w1 + rim, zo + 0.6), T(r1, w1 - rim, zo + 0.6), T(r0 + rim, w0 - rim, zi + 1)], NONE, 2, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      const r0 = 72 * S, r1 = 97 * S, w0 = 12 * S, w1 = 20 * S, m = 3 * S;
+      const z0 = padZ(d, c, r0), z1 = padZ(d, c, r1);
+      face(l, [T(r0 - m, -w0 - m, z0 + 1), T(r1 + m, -w1 - m, z1 + 1), T(r1 + m, w1 + m, z1 + 1), T(r0 - m, w0 + m, z0 + 1)], DARK);
+      face(l, [T(r0, -w0, z0 + 2), T(r1, -w1, z1 + 2), T(r1, w1, z1 + 2), T(r0, w0, z0 + 2)], NONE, 2, [[0, 0], [1, 0], [1, 1], [0, 1]]);
       const fh = big ? 95 : 46;
-      face(f, [T(r1, -w1 + rim, zo), T(r1, w1 - rim, zo), T(r1 + fh * 0.22, w1 + 3, zo + fh), T(r1 + fh * 0.22, -w1 - 3, zo + fh)], NONE, 5, [[0, 0], [0.4, 0], [0.4, 1], [0, 1]]);
-      if (big) {
-        const P: [number, number, number][] = [[r1 + 4, w1 + 5, 0], [r1 + 17, w1 + 3, 22], [r1 + 21, w1 - 6, 46], [r1 + 12, w1 - 20, 70]];
-        for (let i = 0; i < 3; i++) {
-          const [ra, wa, za] = P[i], [rb, wb, zb] = P[i + 1], d = 9;
-          face(l, [T(ra + d, -wa, za), T(ra + d, wa, za), T(rb + d * 0.6, wb, zb), T(rb + d * 0.6, -wb, zb)], i === 1 ? MID : WHITE);
-          face(l, [T(ra, wa, za), T(ra, -wa, za), T(rb, -wb, zb), T(rb, wb, zb)], WHITE);
-          for (const s of [-1, 1]) {
-            const q: P3[] = [T(ra, s * wa, za), T(ra + d, s * wa, za), T(rb + d * 0.6, s * wb, zb), T(rb, s * wb, zb)];
-            face(l, s < 0 ? q : q.reverse(), MID);
-          }
-        }
-      }
+      face(f, [T(r1, -w1, z1 + 2), T(r1, w1, z1 + 2), T(r1 + fh * 0.22, w1 + 5, z1 + fh), T(r1 + fh * 0.22, -w1 - 5, z1 + fh)], NONE, 5, [[0, 0], [0.4, 0], [0.4, 1], [0, 1]]);
     }
-    // the drum
-    if (big) {
-      drum(l, core, H - 1, core * 0.94, H + 7, DARK);
-      drum(l, core * 0.84, H + 7, core * 0.8, H + 24, NONE, 4);
-      drum(l, core * 0.98, H + 24, core * 0.92, H + 32, WHITE);
-      drum(l, core * 0.92, H + 32, core * 0.8, H + 34, DARK);
-      drum(l, core * 0.94, H + 6.9, core * 0.84, H + 7, DARK);
-      top(l, core * 0.8, H + 34, 1);
-    } else {
-      drum(l, core, H - 1.5, core * 0.985, H + 4, DARK);
-      drum(l, core * 0.985, H + 4, core * 0.92, H + 6, GREY);
-      top(l, core * 0.92, H + 6, 1);
-    }
-    // flame standing off its rim
-    const n = lean ? 10 : 24, R = (big ? 0.8 : 0.9) * core, z = H + (big ? 34 : 6), h = big ? 120 : 78;
+    // the drum's top, and flame standing off its rim
+    const z = d.h + d.drum;
+    top(l, d.core - d.lip, z, 1);
+    const n = lean ? 10 : 24, R = d.core * (big ? 0.78 : 0.8), h = big ? 120 : 78;
     for (let k = 0; k < n; k++) {
       const a = (k / n) * TAU, b = ((k + 1) / n) * TAU;
       face(f, [at(a, R, z), at(b, R, z), at(b, R * 1.1, z + h), at(a, R * 1.1, z + h)], NONE, 5, [[(k / n) * 2, 0], [((k + 1) / n) * 2, 0], [((k + 1) / n) * 2, 1], [(k / n) * 2, 1]]);
@@ -2259,9 +2225,9 @@ function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<
            s *= s; s *= s; s *= s; s *= s; s *= s;
            c += vec3(1.0, 0.9, 0.7) * s * 0.9;
          } else {
-           // the column's lit band
-           float bar = step(0.18, abs(fract(vP.x * 6.0) - 0.5));
-           c = vec3(0.03) * vL + on * mix(vec3(0.8, 0.2, 0.01), vec3(1.35, 0.68, 0.1), 1.0 - abs(vP.y - 0.5) * 2.0) * (0.25 + 0.95 * bar);
+           // the line of light round its edge, a brighter stretch running round it
+           float run = fract(vP.x * 3.0 - t * 0.35);
+           c = vec3(0.03) * vL + on * mix(vec3(0.85, 0.24, 0.012), vec3(1.5, 0.78, 0.16), smoothstep(0.7, 1.0, run) * 0.8 + 0.2);
          }
          #ifndef BB_LEAN
          c *= 1.0 + 0.45 * on;
@@ -2285,13 +2251,17 @@ function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     uniforms: { uPad, uT, uNoise: WORLD_U.uNoise },
-    vertexShader: `${decl} varying vec4 vU;
+    vertexShader: `${decl} varying vec4 vU; varying float vFlash;
       void main(){ ${live}
-        vec4 mv = modelViewMatrix * vec4(position * (0.02 + 0.98 * on) + vec3(aPad.xy, 0.0), 1.0);
+        // (just taken, it all goes up in one tall flash, as the real one does)
+        float since = (aPad.z < 5.5 ? 10.0 : 4.0) - wait, gone = (1.0 - on) * step(0.0, since) * max(0.0, 1.0 - since * 2.6);
+        float k0 = max(on, step(0.001, gone));
+        vFlash = gone;
+        vec4 mv = modelViewMatrix * vec4(position * (0.02 + 0.98 * k0) * vec3(vec2(1.0 - 0.25 * gone), 1.0 + 2.2 * (1.0 - gone) * step(0.001, gone) + 0.8 * gone) + vec3(aPad.xy, 0.0), 1.0);
         float k = abs(dot(normalize(normalMatrix * normal), normalize(mv.xyz)));
-        vU = vec4(uv, part > 5.5 ? 2.0 + k : 0.0, on * (aPad.z + 1.0));
+        vU = vec4(uv, part > 5.5 ? 2.0 + k : 0.0, k0 * (aPad.z + 1.0));
         gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: /* glsl */ `uniform float uT; uniform sampler2D uNoise; varying vec4 vU;
+    fragmentShader: /* glsl */ `uniform float uT; uniform sampler2D uNoise; varying vec4 vU; varying float vFlash;
       void main(){
         float h = vU.y, k;
         if (vU.w < 0.5) discard;
@@ -2302,6 +2272,7 @@ function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<
           float lick = smoothstep(h * 0.75, h * 0.75 + 0.42, n.r * 0.65 + n.g * 0.5);
           k = (1.0 - h) * (1.0 - h) * (0.2 + 0.85 * lick) + 0.05 * (1.0 - h);
         }
+        if (vFlash > 0.0) k *= 2.6 * vFlash;
         gl_FragColor = vec4(mix(vec3(1.0, 0.27, 0.01), vec3(1.0, 0.55, 0.08), k) * k * ${lean ? '0.8' : '1.0'}, 1.0);
       }`,
   });
@@ -2357,8 +2328,8 @@ function ledBoard(): THREE.CanvasTexture {
   if (boardSource) return boardSource;
   // (one canvas, one texture: drawn again when what the boards say changes: the game's own news, or
   // the arena's standing words until there is some)
-  // (Chromebook mode: the canvas at half resolution: a quarter of the upload when the news changes)
-  const BS = chromebook() ? 0.5 : 1;
+  // (Chromebook mode: the canvas at half the sharpness: a quarter of the upload when the news changes)
+  const BS = chromebook() ? 1 : 2;
   const c = document.createElement('canvas');
   c.width = 4096 * BS;
   c.height = 64 * BS;

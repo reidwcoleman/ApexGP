@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { chromebook } from '../../core/chromebook';
 import { sdf } from '../sim/arena.ts';
+import { ballOver, padHeight } from './padshape.ts';
 import { BALL } from '../sim/ball.ts';
 
 /**
@@ -179,6 +180,8 @@ export class BallView {
   }
 
   private drawn = 0;
+  /** how high the boost pad under it is */
+  private over = 0;
   /** the halo has something to show */
   lit = true;
 
@@ -191,7 +194,7 @@ export class BallView {
     this.marker.visible = this.markA > 0.01;
     if (!this.marker.visible) return;
     // (above the grass blades, which grow ~12 cm; Chromebook mode has none)
-    this.marker.position.set(p.x, p.y, chromebook() ? 2.5 : 14);
+    this.marker.position.set(p.x, p.y, (chromebook() ? 2.5 : 14) + this.over);
     const u = (this.marker.material as THREE.ShaderMaterial).uniforms;
     u.uA.value = this.markA;
   }
@@ -203,12 +206,16 @@ export class BallView {
   }
 
   update(pos: THREE.Vector3, quat: THREE.Quaternion, dt: number): void {
+    // (over a boost pad it rolls across the top of it)
+    const up = ballOver(pos.x, pos.y, pos.z, BALL.R);
+    this.over = up > 0 ? padHeight(pos.x, pos.y) : 0;
     this.mesh.position.copy(pos);
+    this.mesh.position.z += up;
     this.mesh.quaternion.copy(quat);
-    this.glow.position.copy(pos);
+    this.glow.position.copy(this.mesh.position);
     // darker and tighter near the floor, wider and fainter up high
     const h = Math.max(0, pos.z - BALL.R);
-    this.shadow.position.set(pos.x, pos.y, 1.5);
+    this.shadow.position.set(pos.x, pos.y, 1.5 + this.over);
     this.shadow.scale.setScalar(BALL.R * (0.95 + Math.min(0.6, h / 2500)));
     // (on the flat floor only: it fades out where the floor curves up into the walls)
     const edge = floorEdge(pos.x, pos.y);

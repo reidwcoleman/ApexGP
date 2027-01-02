@@ -13,16 +13,20 @@ await p.goto(`http://localhost:${port}/boost.html?free=1&settle=0&chromebook=${c
 await p.waitForFunction(() => window.__ready, null, { timeout: 60000 });
 const n = await p.evaluate(async () => {
   const g = window.__boost, raf = () => new Promise((q) => requestAnimationFrame(q));
-  const seen = [];
+  const seen = [], late = [];
+  // (an arena's file may still be on its way: nothing's been looked at till it's up)
+  const up = async (m) => { const t = performance.now(); while (g.stage.map.id !== m && performance.now() - t < 20000) await raf(); if (g.stage.map.id !== m) late.push(m); };
   for (const m of ['park', 'tokyo', 'miami', 'sakura', 'jungle', 'reef'])
     for (const w of m === 'reef' ? ['clear'] : m === 'jungle' ? ['clear', 'cloudy', 'fog', 'rain', 'storm'] : ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'blizzard'])
       for (const t of m === 'park' && (w === 'clear' || w === 'rain') ? ['morning', 'day', 'sunset', 'night'] : ['day']) {
         g.setLook(m, t, w);
+        await up(m);
         for (let i = 0; i < 3; i++) await raf();
         seen.push(g.lookNames);
       }
   // (old saved picks land on the park; back and forth again now everything's built)
-  for (const m of ['harbor', 'jungle', 'tokyo', 'reef', 'apex', 'jungle']) { g.setLook(m, 'day', 'clear'); await raf(); await raf(); seen.push(m + ' -> ' + g.stage.map.name); }
+  for (const m of ['harbor', 'jungle', 'tokyo', 'reef', 'apex', 'jungle']) { g.setLook(m, 'day', 'clear'); await up(m === 'harbor' || m === 'apex' ? 'park' : m); await raf(); seen.push(m + ' -> ' + g.stage.map.name); }
+  if (late.length) seen.push('NEVER CAME UP: ' + late.join());
   return seen;
 });
 console.log(n.length, 'looks:', n.slice(-6).join(' | '));

@@ -57,6 +57,14 @@ export const placePaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatter
     col = mix(uPitchA, uPitchB, n * 0.4) * (0.97 + 0.06 * ${nz}(P * 0.03 + 2.0));
     vec3 teal = vec3(0.008, 0.115, 0.125), gold = vec3(0.6, 0.27, 0.035);
     vec3 tm = P.y < 0.0 ? vec3(0.01, 0.07, 0.36) : vec3(0.72, 0.12, 0.008);
+    // (the open floor: big squares of warm stone and pale marble set on their corners, a thin line of glaze between, and
+    // two gold rules running the length of it)
+    vec2 dg = vec2(P.x + P.y, P.x - P.y) / 905.0, df = 0.5 - abs(fract(dg) - 0.5);
+    float chk = mod(floor(dg.x) + floor(dg.y), 2.0);
+    col *= mix(vec3(1.3, 1.2, 1.04), vec3(0.98, 1.04, 1.02), chk) * mix(0.9, 1.12, chk);
+    col = mix(col, teal * 1.5, BB_IN(min(df.x, df.y) * 905.0 - 15.0) * 0.8 * worn_);
+    vec2 dm = abs(fract(dg) - 0.5) * 905.0;
+    col = mix(col, mix(gold, teal * 1.6, chk), BB_IN(abs(max(dm.x, dm.y) - 150.0) - 11.0) * 0.75 * worn_);
     vec2 q = vec2(P.x, a_.y) / 460.0;
     q.y *= 2.0;
     float j = floor(q.y), of = 0.5 * mod(j, 2.0);
@@ -69,6 +77,10 @@ export const placePaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatter
     vec3 sc = mix(teal, tm, smoothstep(1500.0, 2700.0, a_.y)) * (1.0 + 0.3 * smoothstep(0.1, 0.46, d1)) * (0.94 + 0.12 * mod(jj, 2.0));
     sc = mix(sc, vec3(0.72, 0.55, 0.26), edge_ * 0.85);
     col = mix(col, sc, zone * 0.9 * worn_);
+    // (each field of scales framed: a band of glaze, then gold)
+    float zd = min(max(max(a_.x - 1690.0, 1880.0 - a_.y), a_.y - 3900.0), max(abs(a_.x - 2950.0) - 700.0, max(900.0 - a_.y, a_.y - 3500.0)));
+    col = mix(col, teal * 0.8, BB_IN(abs(zd - 24.0) - 26.0) * 0.95);
+    col = mix(col, gold, BB_IN(abs(zd - 24.0) - 8.0));
     // the border: deep glaze, a wave running along it, gold either side
     float ed = -oct - 560.0;
     float bd = BB_IN(ed - 300.0);

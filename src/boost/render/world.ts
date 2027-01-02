@@ -565,6 +565,41 @@ float stoneAt(float gl, vec3 w, vec3 n){
   float e = min(f.x * 2.08, f.y), w_ = max(fw.x, fw.y);
   return mix(mix(0.42, 0.78 + 0.45 * h2(vec2(floor(p.x), r)), smoothstep(0.02, 0.07 + w_, e)), 0.93, smoothstep(0.3, 0.9, w_));
 }
+/** wild things, by their gloss: 0.04 bare rock (beds of it, cracks down it, moss where it's damp or level), 0.03 a far
+ * roof of leaves (crowns on crowns, lit on the sun's side). What to multiply the colour by */
+vec3 wildAt(float gl, vec3 w, vec3 n){
+  if (abs(gl - 0.0355) > 0.0075) return vec3(1.0);
+  float al = abs(n.x) > abs(n.z) ? w.z : w.x;
+  vec2 s = (abs(n.x) > abs(n.z) ? uSunDir.zy : uSunDir.xy) * 0.9;
+  if (gl > 0.0355) {
+    vec2 p = vec2(al, w.y);
+    vec3 a = texture2D(uNoise, p / vec2(330.0, 190.0)).rgb;
+    float warp = a.r * 7.0;
+    // the beds: each its own shade, its lip catching the light
+    float t = (w.y + warp) / 5.2, f = fract(t), bed = h1(floor(t));
+    float k = 0.74 + 0.4 * bed + 0.3 * smoothstep(0.72, 0.95, f) - 0.38 * smoothstep(0.16, 0.0, f);
+    // cracks, mostly down it; grain; and the relief of both, from the side the sun's on
+    float c0 = texture2D(uNoise, p / vec2(74.0, 260.0) + a.g * 0.05).g, g0 = texture2D(uNoise, p / 41.0).b;
+    #ifdef W_LEAN
+    float c1 = 0.5 + (a.b - 0.5) * 0.5, g1 = 0.5;
+    #else
+    float c1 = texture2D(uNoise, (p + s) / vec2(74.0, 260.0) + a.g * 0.05).g, g1 = texture2D(uNoise, (p + s * 0.5) / 41.0).b;
+    #endif
+    k *= 1.0 - 0.55 * smoothstep(0.1, 0.0, abs(c0 - 0.5)) + clamp((c0 - c1) * 2.2 + (g0 - g1) * 1.3, -0.45, 0.5);
+    k *= 0.8 + 0.4 * g0;
+    float moss = smoothstep(0.42, 0.72, a.b * 0.55 + g0 * 0.25 + 0.3 * smoothstep(0.55, 0.9, f) + 0.5 * max(n.y, 0.0));
+    return k * mix(mix(vec3(1.08, 1.0, 0.88), vec3(0.9, 0.98, 1.06), bed), vec3(0.34, 0.66, 0.16), moss * 0.75);
+  }
+  vec2 p = vec2(al, w.y * 1.25 + (abs(n.x) > abs(n.z) ? w.x : w.z) * 0.6);
+  float b0 = texture2D(uNoise, p / 46.0).g, c = texture2D(uNoise, p / 15.0).b;
+  #ifdef W_LEAN
+  float a = b0, b1 = 0.5;
+  #else
+  float a = texture2D(uNoise, p / 120.0).r, b1 = texture2D(uNoise, (p + s * 0.8) / 46.0).g;
+  #endif
+  float k = mix(0.5, 1.45, a * 0.35 + b0 * 0.4 + c * 0.35) + clamp((b0 - b1) * 1.8, -0.35, 0.45);
+  return k * mix(vec3(0.9, 0.98, 1.05), vec3(1.08, 1.02, 0.86), a);
+}
 vec3 snowOn(vec3 alb, vec3 n){ return mix(alb, vec3(0.74, 0.78, 0.84), uSnow * smoothstep(0.35, 0.75, n.y)); }
 #define OUT(c) gl_FragColor = vec4(c, 1.0); \n
 `;
@@ -577,7 +612,7 @@ const FRAG: Record<string, string> = {
     clearView();
     vec3 n = normalize(vN);
     float ao = mix(0.62, 1.0, smoothstep(0.0, 1.6, vW.y + 0.35));
-    vec3 alb = snowOn(leafy(vCol.rgb, 0.85) * stoneAt(vCol.a, vW, n), n);
+    vec3 alb = snowOn(leafy(vCol.rgb, 0.85) * stoneAt(vCol.a, vW, n) * wildAt(vCol.a, vW, n), n);
     vec3 c = lit(alb, n, vCol.a, ao);
     // (under the sea, the light from the surface wandering over everything)
     if (uSea > 0.5) c += alb * uSunCol * bbCaustic(vW.xz + vW.y * 0.6, uT) * (0.35 + 0.65 * max(n.y, 0.0)) * 1.1;
@@ -876,7 +911,7 @@ const FRAG_LEAN: Record<string, string> = {
 
 // (all of them in one, by what each triangle is, so a whole city is one thing to draw)
 FRAG_LEAN.flat = `clearView();
-  if (vKind < 0.5) { gl_FragColor = vec4(vL * stoneAt(vCol.a, vW, vN) * vF.a + vF.rgb, 1.0); }
+  if (vKind < 0.5) { gl_FragColor = vec4(vL * stoneAt(vCol.a, vW, vN) * wildAt(vCol.a, vW, vN) * vF.a + vF.rgb, 1.0); }
   else if (vKind < 2.5 || (vKind > 8.5 && vKind < 9.5)) { ${FLAT} }
   else if (vKind < 3.5) { ${FRAG_LEAN.wall}; }
   else if (vKind < 4.5) { ${FRAG.sign}; }
