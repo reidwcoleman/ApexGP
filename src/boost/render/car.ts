@@ -281,6 +281,9 @@ function glowColour(pt: Paint, team: number, acc: THREE.Color): THREE.Color {
 
 const TAIL_ON = new THREE.Color(1.15, 0.014, 0.014);
 
+/** a name plate's height over a near car, cm */
+const TAG_H = 42;
+
 /** where else a car could dip into a boost pad: under its middle, nose and tail, and the corners of its roof */
 const RIDE_PTS: [number, number, number][] = [[10, 0, -9], [60, 0, -7], [-42, 0, -7], [60, 32, -5], [60, -32, -5], [-42, 32, -5], [-42, -32, -5], [20, 26, 28], [20, -26, 28], [-36, 26, 28], [-36, -26, 28]];
 const RIDE_N = [0, 0, 0, 0], RIDE_V = new THREE.Vector3(), RIDE_Q = new THREE.Quaternion(), RIDE_E = new THREE.Euler();
@@ -1002,25 +1005,44 @@ export class CarView {
     });
   }
 
+  /** the name over the car: white on a plate in the team's colour, blue's with round ends, orange's with points */
   setName(name: string): void {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 96;
-    const x = c.getContext('2d')!;
-    x.font = '800 56px "Barlow Condensed", Arial, sans-serif';
+    const c = document.createElement('canvas'), x = c.getContext('2d')!;
+    const font = '700 42px "Archivo Narrow", "Arial Narrow", Arial, sans-serif', text = name.toUpperCase();
+    x.font = font;
+    const H = 64, W = Math.ceil(x.measureText(text).width) + 72, m = 5, e = 24;
+    c.width = W;
+    c.height = H;
+    x.font = font;
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    x.lineWidth = 10;
-    x.strokeStyle = 'rgba(0,0,0,0.75)';
-    x.strokeText(name.toUpperCase(), 256, 50);
-    x.fillStyle = this.team === 0 ? '#7fb6ff' : '#ffb27a';
-    x.fillText(name.toUpperCase(), 256, 50);
+    x.beginPath();
+    if (this.team === 0) x.roundRect(m, m, W - 2 * m, H - 2 * m, (H - 2 * m) / 2);
+    else {
+      for (const [px, py] of [[m, H / 2], [m + e, m], [W - m - e, m], [W - m, H / 2], [W - m - e, H - m], [m + e, H - m]]) x.lineTo(px, py);
+      x.closePath();
+    }
+    x.fillStyle = this.team === 0 ? '#1450e6' : '#f2661a';
+    x.fill();
+    x.lineWidth = 3;
+    x.strokeStyle = this.team === 0 ? 'rgba(150,190,255,0.55)' : 'rgba(255,214,180,0.9)';
+    x.stroke();
+    x.fillStyle = '#fff';
+    x.fillText(text, W / 2, H / 2 + 3);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, fog: false }));
-    sp.scale.set(160, 30, 1);
-    sp.position.set(0, 0, 110);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, fog: false, toneMapped: false }));
     sp.renderOrder = 20;
+    // (it shrinks with distance less than the car does, so it can be read from the other goal)
+    const at = new THREE.Vector3(), eye = new THREE.Vector3();
+    sp.onBeforeRender = (_r, _s, cam) => {
+      const d = at.setFromMatrixPosition(sp.matrixWorld).distanceTo(eye.setFromMatrixPosition(cam.matrixWorld));
+      const k = (TAG_H * Math.max(1, (d * 100) / 1500) ** 0.8) / 100, m = sp.matrixWorld.elements;
+      m[0] = (k * W) / H;
+      m[5] = m[10] = k;
+      m[1] = m[2] = m[4] = m[6] = m[8] = m[9] = 0;
+    };
+    sp.position.set(0, 0, 118);
     this.tag = sp;
     this.group.add(sp);
   }

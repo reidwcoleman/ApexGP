@@ -14,6 +14,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
   ];
   return `<button class="su-card" data-su="${id}"><b>${name}</b>${rows.map(([a, b]) => `<span><em>${a}</em><kbd>${b}</kbd></span>`).join('')}</button>`;
 }
+import { statIcon } from './hudicons.ts';
 import { botPlan, teamLook, type BotMode, type LobbyState } from './net.ts';
 import type { OpenLobby } from './lobbies.ts';
 import { asMap, asPick, asTimePick, MAP_IDS, MAPS, PICK_IDS, TIME_PICKS, TIMES, weatherIn, WEATHERS, type MapId, type TimePick, type WeatherPick } from './render/looks.ts';
@@ -258,6 +259,16 @@ export function saveProfile(p: Profile): void {
   }
 }
 
+/** a player's line on the stats board */
+export interface BoardRow {
+  name: string;
+  team: number;
+  st: Stats;
+  me: boolean;
+  bot?: boolean;
+  ping?: number;
+}
+
 export class UI {
   readonly root: HTMLElement;
   // (the HUD asks for the same few elements every frame: looked up once, again only if one's been replaced)
@@ -491,19 +502,19 @@ export class UI {
 </div>
 
 <div class="hud" id="hud" hidden>
-  <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span><em></em><i></i></div><div class="s o"><span id="h-so">0</span></div></div>
+  <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span><em></em></div><div class="s o"><span id="h-so">0</span></div></div>
   <div class="heatbar" id="h-heat"><i class="hb-ar l"><b></b><b></b><b></b></i><span class="hb-c"><span class="hb-t"><svg viewBox="0 0 24 24"><path d="M12 2.5c.6 3.2 3.4 4.8 4.6 7.6 1.6 3.6-.4 8.4-4.6 9.4-4.4 1-8-2.4-7.6-6.6.2-2.4 1.6-3.8 2.6-5 .2 1.8 1 2.8 2 3.2C8.6 8.6 10.4 5.4 12 2.5z"/></svg>Heatseeker</span><span class="hb-sp" id="h-heat-sp">Ready</span><span class="hb-pips">${'<i></i>'.repeat(8)}</span></span><i class="hb-ar r"><b></b><b></b><b></b></i></div>
   <div class="keeper" id="h-keeper"></div>
   <div class="fps" id="h-fps" ${p.fps ? '' : 'hidden'}><b>–</b> fps<span></span></div>
   <div class="feed"></div>
-  <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div></div>
-  <div class="count" id="h-count"></div>
+  <div class="mlog" id="h-log"></div>
+  <div class="boost"><svg viewBox="-130 -130 260 260" id="h-bsvg"></svg><div class="num" id="h-bn">33</div></div>
+  <div class="msg" id="h-msg"></div>
   <div class="intro" id="h-intro"></div>
   <div class="winners" id="h-win"></div>
-  <div class="banner" id="h-banner"><div class="big" id="h-bbig"></div><div class="sub" id="h-bsub"></div></div>
-  <div class="camtag" id="h-cam">BALL CAM</div>
+  <div class="camtag" id="h-cam"><b>Ball cam</b><span></span></div>
   <div class="net" id="h-net"></div>
-  <div class="replay" id="h-replay">REPLAY<small id="h-skip"></small></div>
+  <div class="replay" id="h-replay"><b>Replay</b><div class="by" id="h-by"></div><span id="h-skip"></span></div>
   <div class="tip" id="h-tip"></div>
   <div class="keys" id="h-keys"></div>
   <div class="lockhint" id="h-lock"><b>Click</b> to lock the mouse in the game</div>
@@ -1347,7 +1358,7 @@ export class UI {
 
   chat(from: string, text: string): void {
     // in a match the line shows in the feed too
-    if (!this.$('#hud').hidden) this.feed(`${from}: ${text}`, -1);
+    if (!this.$('#hud').hidden) (from === 'Lobby' ? this.feed(text) : this.feed(text, -1, from));
     const log = this.$('#l-log');
     log.insertAdjacentHTML('beforeend', `<div><b>${esc(from)}:</b> ${esc(text)}</div>`);
     log.scrollTop = log.scrollHeight;
@@ -1442,21 +1453,23 @@ export class UI {
     setText(c.firstElementChild!, free ? 'Free play' : `${overtime ? '+' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
     c.classList.toggle('ot', overtime);
     c.classList.toggle('free', free);
-    // the last minute, the last ten seconds; what's left of the match along the clock's foot
-    const late = !free && !overtime && t <= 60, hot = late && t <= 10 && t > 0;
-    c.classList.toggle('late', late);
-    c.classList.toggle('hot', hot);
-    setText(c.children[1], overtime ? 'Overtime' : late && t > 0 ? 'Final minute' : '');
-    this.fullClock = free ? 0 : Math.max(this.fullClock, overtime ? 0 : t);
-    if (!overtime && t > this.lastClock + 1.5) this.fullClock = t;
-    this.lastClock = overtime ? 1e9 : t;
-    const left = overtime ? 1 : free || !this.fullClock ? 0 : Math.round((t / this.fullClock) * 200) / 200;
-    if (left !== this.clockLeft) (c.children[2] as HTMLElement).style.transform = `scaleX(${(this.clockLeft = left)})`;
+    setText(c.children[1], overtime ? 'Overtime' : '');
+    // the time called out as it goes: a minute, half a minute, then every one of the last ten seconds
+    if (!free && !overtime && t < this.lastClock && this.lastClock - t < 3) {
+      if (t === 60) this.message('One minute remaining!', 2600);
+      else if (t === 30) this.message('30 seconds remaining!', 2600);
+      else if (t <= 10 && t > 0) this.message(String(t), 1100);
+    }
+    this.lastClock = free || overtime ? 0 : t;
   }
 
-  private fullClock = 0;
   private lastClock = 0;
-  private clockLeft = -1;
+
+  /** your own team's score stands on the left */
+  side(team: number): void {
+    this.$('.sb').classList.toggle('flip', team === 1);
+    this.$('#hud').classList.toggle('org', team === 1);
+  }
 
   clockText(clock: number, overtime: boolean): string {
     const t = Math.max(0, overtime ? Math.floor(clock) : Math.ceil(clock));
@@ -1464,46 +1477,19 @@ export class UI {
   }
 
   private lastBoost = -1;
-  drawBoost(v: number, team = 0, max = 100): void {
-    void team;
+  /** the boost: a dark dial, round its left side forty marks that lengthen as they climb, lit as far as the tank is full */
+  drawBoost(v: number, max = 100): void {
     const b = Math.round(v);
     if (b === this.lastBoost && max === this.lastMax) return;
     this.lastMax = max;
-    // (a pad picked up: the gauge kicks)
-    if (this.lastBoost >= 0 && b - this.lastBoost >= 10) {
-      const el = this.$('.boost');
-      el.classList.remove('gain');
-      nextFrame(() => el.classList.add('gain'));
-    }
     this.lastBoost = b;
     setText(this.$('#h-bn'), String(b));
-    const box = this.$('.boost');
-    box.classList.toggle('full', b >= max);
-    box.classList.toggle('empty', b <= 0);
-    // the gauge: a dark disc in a bevelled rim, and round it 30 segments over 300° (open at the
-    // bottom) that fill clockwise, deep orange at the start burning to yellow at the top end, the
-    // last lit segment part-filled; a glow under the lit ones, white-hot when the tank is full.
-    // Built once; each change only touches the segments that changed
     const g = (this.gauge ??= this.buildGauge());
-    const f = Math.max(0, Math.min(1, b / max));
-    const lit = f * GAUGE_N;
-    for (let k = 0; k < GAUGE_N; k++) {
-      const part = Math.max(0, Math.min(1, lit - k));
-      const u = k / (GAUGE_N - 1);
-      const c = part <= 0 ? '' : b >= max ? `hsl(${48 + u * 10}, 100%, ${70 + u * 14}%)` : `hsl(${16 + u * 34}, 100%, ${52 + u * 10}%)`;
-      const key = part <= 0 ? '' : `${part.toFixed(2)}${c}`;
-      if (g.key[k] === key) continue;
-      g.key[k] = key;
-      const d = part <= 0 ? '' : gaugeSeg(78, 94, g.a0[k], g.a0[k] + (g.a1[k] - g.a0[k]) * part);
-      for (const el of [g.fill[k], g.glow[k]]) {
-        if (!el) continue;
-        el.setAttribute('d', d);
-        el.setAttribute('fill', c || 'none');
-      }
-    }
-    if (g.glowG) g.glowG.setAttribute('opacity', b >= max ? '0.95' : '0.6');
-    const head = GAUGE_A0 + GAUGE_SW * f;
-    g.head.setAttribute('d', b > 0 && b < max ? `M${gaugePt(74, head)} L${gaugePt(98, head)}` : '');
+    const f = Math.max(0, Math.min(1, b / max)), lit = Math.round(f * GAUGE_N);
+    // (only the marks that changed are touched)
+    for (let k = Math.min(lit, g.lit); k < Math.max(lit, g.lit); k++) g.marks[k].classList.toggle('on', k < lit);
+    g.lit = lit;
+    g.arc.style.strokeDashoffset = String(1 - f);
   }
 
   private lastMax = 100;
@@ -1527,67 +1513,43 @@ export class UI {
     }
     if (!done) this.showSetup();
   }
-  private gauge: { fill: SVGPathElement[]; glow: (SVGPathElement | null)[]; glowG: SVGGElement | null; head: SVGPathElement; key: string[]; a0: number[]; a1: number[] } | null = null;
+  private gauge: { marks: Element[]; arc: SVGPathElement; lit: number } | null = null;
   private buildGauge(): NonNullable<UI['gauge']> {
     const svg = this.$('#h-bsvg');
-    const gap = 0.022;
-    const a0: number[] = [];
-    const a1: number[] = [];
-    let track = '';
+    const pt = (r: number, a: number) => `${(Math.sin(a) * r).toFixed(1)} ${(-Math.cos(a) * r).toFixed(1)}`;
+    const at = (u: number) => GAUGE_A0 + GAUGE_SW * u;
+    let marks = '';
     for (let k = 0; k < GAUGE_N; k++) {
-      a0.push(GAUGE_A0 + (GAUGE_SW * k) / GAUGE_N + gap / 2);
-      a1.push(GAUGE_A0 + (GAUGE_SW * (k + 1)) / GAUGE_N - gap / 2);
-      track += `<path d="${gaugeSeg(78, 94, a0[k], a1[k])}" fill="rgba(255,255,255,0.07)"/>`;
+      const a = at((k + 0.12) / GAUGE_N), b = at((k + 0.82) / GAUGE_N), u = k / (GAUGE_N - 1), r = 111 + 17 * u ** 0.8;
+      // (orange at the foot, through gold, to nearly white for the last of it)
+      const c = u < 0.8 ? `hsl(${27 + u * 20} 100% ${52 + u * 6}%)` : `hsl(46 ${100 - (u - 0.8) * 200}% ${58 + (u - 0.8) * 170}%)`;
+      marks += `<path fill="${c}" d="M${pt(102, a)}L${pt(r, a)}L${pt(r, b)}L${pt(102, b)}z"/>`;
     }
-    const empty = '<path d="" fill="none"/>'.repeat(GAUGE_N);
-    // (Chromebook mode: no blurred glow under the segments: re-blurring it as it changes is the
-    // HUD's dearest paint)
-    const glow = !chromebook();
-    svg.innerHTML = `
-      <defs><filter id="bg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
-      <radialGradient id="bd" cx="50%" cy="36%" r="64%"><stop offset="0" stop-color="#1c2233"/><stop offset="0.7" stop-color="#0a0d16"/><stop offset="1" stop-color="#05070c"/></radialGradient>
-      <linearGradient id="brim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,0.35)"/><stop offset="1" stop-color="rgba(255,255,255,0.04)"/></linearGradient></defs>
-      <circle cx="100" cy="100" r="99" fill="rgba(4,6,12,0.55)"/>
-      <circle cx="100" cy="100" r="72" fill="url(#bd)" stroke="url(#brim)" stroke-width="1.6"/>
-      <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
-      <g>${track}</g>
-      ${glow ? `<g class="gglow" filter="url(#bg)" opacity="0.6">${empty}</g>` : ''}
-      <g class="gfill">${empty}</g>
-      <path class="ghead" d="" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity="0.95"/>`;
-    const glowG = svg.querySelector<SVGGElement>('.gglow');
-    const glowP = glowG ? [...glowG.querySelectorAll<SVGPathElement>('path')] : [];
-    return {
-      fill: [...svg.querySelectorAll<SVGPathElement>('.gfill path')],
-      glow: Array.from({ length: GAUGE_N }, (_, k) => glowP[k] ?? null),
-      glowG,
-      head: svg.querySelector<SVGPathElement>('.ghead')!,
-      key: Array(GAUGE_N).fill('x'),
-      a0,
-      a1,
-    };
+    const arc = (r: number) => `M${pt(r, at(0))}A${r} ${r} 0 1 1 ${pt(r, at(1))}`;
+    const ticks = [0, 0.2, 0.4, 0.6, 0.8, 1].map((u) => `M${pt(95, at(u))}L${pt(u % 1 ? 104 : 116, at(u))}`).join('');
+    svg.innerHTML = `<defs><radialGradient id="bd"><stop offset="0" stop-color="var(--dial)"/><stop offset=".55" stop-color="var(--dial)" stop-opacity=".92"/><stop offset=".78" stop-color="#05060a" stop-opacity=".8"/><stop offset="1" stop-color="#05060a" stop-opacity="0"/></radialGradient></defs>
+      <circle r="130" fill="url(#bd)"/><path class="rail" d="${arc(98)}${ticks}"/><g class="marks">${marks}</g><path class="arc" pathLength="1" d="${arc(98)}"/>`;
+    return { marks: [...svg.querySelectorAll('.marks path')], arc: svg.querySelector<SVGPathElement>('.arc')!, lit: 0 };
   }
 
-  count(n: number | 'GO!'): void {
-    const el = this.$('#h-count');
-    el.textContent = String(n);
-    el.style.color = n === 'GO!' ? '#ffd34a' : '#fff';
-    el.classList.remove('pop');
-    nextFrame(() => el.classList.add('pop'));
+  /** a new match: nothing left on screen from the last */
+  fresh(): void {
+    clearTimeout(this.awardT);
+    this.awards.length = this.awardT = this.lastClock = 0;
+    for (const id of ['#h-awards', '#h-log', '.feed']) this.$(id).replaceChildren();
+    this.$('#h-msg').classList.remove('on');
   }
 
-  banner(big: string, sub: string, team: number, ms = 2600, goal = false): void {
-    const b = this.$('#h-banner');
-    // (a goal's is a slim plate under the score, clear of the explosion)
-    b.classList.toggle('goal', goal);
-    const bb = this.$('#h-bbig');
-    bb.textContent = big;
-    bb.className = 'big ' + (team === 0 ? 'b' : team === 1 ? 'o' : '');
-    this.$('#h-bsub').textContent = sub;
-    b.classList.remove('on');
-    nextFrame(() => b.classList.add('on'));
-    clearTimeout((b as unknown as { _t: number })._t);
-    (b as unknown as { _t: number })._t = window.setTimeout(() => b.classList.remove('on'), ms);
+  /** a line of large thin letters in the middle of the screen: the countdown, who scored, the time left */
+  message(text: string, ms: number): void {
+    const el = this.$('#h-msg');
+    el.textContent = text;
+    el.classList.remove('on');
+    nextFrame(() => el.classList.add('on'));
+    clearTimeout(this.msgT);
+    this.msgT = window.setTimeout(() => el.classList.remove('on'), ms);
   }
+  private msgT = 0;
 
   /** the look round the arena before the first kickoff: where this is, under what sky, and who's playing (null: over) */
   intro(o: { place: string; sky: string; teams: [string[], string[]]; me: string } | null): void {
@@ -1604,24 +1566,41 @@ export class UI {
     const el = this.$('#h-win');
     el.classList.toggle('on', !!o);
     if (!o) return;
-    el.innerHTML = `<h2 class="${o.team === 0 ? 'b' : 'o'}">${o.team === 0 ? 'Blue' : 'Orange'} wins <span>${o.score[0]} – ${o.score[1]}</span></h2>
+    el.innerHTML = `<h2 class="${o.team === 0 ? 'b' : 'o'}"><small>Winner</small>${o.team === 0 ? 'Blue' : 'Orange'}</h2>
       <div class="names" style="--w:${o.apart.toFixed(1)}vh">${o.names.map((n, k) => `<div class="${n.mvp ? 'mvp' : ''}${n.me ? ' me' : ''}" style="--k:${k}">${n.mvp ? '<em>MVP</em>' : ''}<b>${esc(n.name)}</b><small>${n.pts} points</small></div>`).join('')}</div>
       ${o.hint ? `<p>${esc(o.hint)}</p>` : ''}`;
   }
 
-  feed(text: string, team: number): void {
-    const d = document.createElement('div');
-    d.textContent = text;
-    d.style.setProperty('--c', team === 0 ? '#3d8bff' : team === 1 ? '#ff8a30' : '#fff');
-    this.feedEl.prepend(d);
-    while (this.feedEl.children.length > 5) this.feedEl.lastElementChild!.remove();
-    setTimeout(() => d.remove(), 5000);
+  /** a line of news at the top left: who came and went, a quick chat (`who` in their team's colour) */
+  feed(text: string, team = -1, who = ''): void {
+    const log = this.$('#h-log'), d = document.createElement('div');
+    if (who) {
+      d.className = team === 1 ? 'o' : 'b';
+      d.innerHTML = `<b>${esc(who)}:</b> ${esc(text)}`;
+    } else d.textContent = text;
+    log.append(d);
+    while (log.children.length > 5) log.firstElementChild!.remove();
+    setTimeout(() => d.classList.add('out'), 6000);
+    setTimeout(() => d.remove(), 6400);
   }
 
-  cam(ball: boolean): void {
+  /** what somebody did, at the top right: their name on their team's colour and the picture for it (and to whom) */
+  stat(what: string, by: { name: string; team: number }, to?: { name: string; team: number }): void {
+    const plate = (q: { name: string; team: number }) => `<b class="${q.team === 1 ? 'o' : 'b'}">${esc(q.name)}</b>`;
+    const d = document.createElement('div');
+    d.innerHTML = plate(by) + statIcon(what) + (to ? plate(to) : '');
+    if (to) d.className = 'two';
+    this.feedEl.append(d);
+    while (this.feedEl.children.length > 5) this.feedEl.firstElementChild!.remove();
+    setTimeout(() => d.classList.add('out'), 4600);
+    setTimeout(() => d.remove(), 4900);
+  }
+
+  cam(ball: boolean, pad = false): void {
     const c = this.$('#h-cam');
-    setText(c, ball ? 'BALL CAM' : 'CAR CAM');
     c.classList.toggle('on', ball);
+    const k = pad ? padName(this.profile.padBinds.ballCam, this.padPS) : keyName(this.profile.binds.ballCam[0] ?? '');
+    c.lastElementChild!.innerHTML = k ? `Press <kbd>${esc(k)}</kbd> to toggle` : '';
   }
 
   net(s: string): void {
@@ -1663,14 +1642,24 @@ export class UI {
     setText(this.$('#h-tip'), s);
   }
 
-  replay(v: boolean): void {
-    this.$('#h-replay').style.display = v ? 'block' : 'none';
+  /** a goal shown again: whose it was, how far into the match, how fast the ball went in */
+  replay(v: boolean, goal: { by: string; team: number; assist: string; secs: number; kph: number } | null = null): void {
+    const el = this.$('#h-replay');
+    if (el.classList.contains('on') === v) return;
+    el.classList.toggle('on', v);
+    this.$('#hud').classList.toggle('replaying', v);
+    if (!v) return;
+    const t = goal ? Math.max(0, Math.round(goal.secs)) : 0;
+    this.$('#h-by').innerHTML = !goal
+      ? ''
+      : `<small>Scored by</small><div class="${goal.team ? 'o' : 'b'}"><span>${statIcon('Goal')}</span><p><b>${esc(goal.by)}</b>${goal.assist ? `<em>Assisted by ${esc(goal.assist)}</em>` : ''}</p></div>
+      <p class="of"><svg viewBox="0 0 24 24"><path d="M9 1h6v2.500h-6zM12 5a9 9 0 1 0 0 18a9 9 0 0 0 0-18zm1 4v5l3.500 2l-1 1.700L11 15V9z"/></svg>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}<svg viewBox="0 0 24 24"><path d="M1 6h7v2H1zM0 11h6v2H0zM1 16h7v2H1zM16 4a8 8 0 1 0 0 16a8 8 0 0 0 0-16zm0 4.500l3.300 2.400l-1.300 3.900h-4l-1.300-3.900z"/></svg>${goal.kph} <small>km/h</small></p>`;
   }
 
   /** the skip tally under REPLAY: n of `of` players (n = -1: you've asked, waiting on the host) */
   skipVotes(n: number, of: number, pad = false, voted = false): void {
     const key = (pad ? padName(this.profile.padBinds.boost, this.padPS) : keyName(this.profile.binds.boost[0])).toUpperCase();
-    let t = `${key} TO SKIP`;
+    let t = `PRESS ${key} TO SKIP`;
     if (n < 0) t = 'WAITING FOR THE OTHERS';
     else if (n > 0 && n >= of) t = 'SKIPPING';
     else if (n > 0) t = `${n}/${of} WANT TO SKIP · ${voted ? 'WAITING FOR THE OTHERS' : `${key} TO SKIP`}`;
@@ -1685,69 +1674,54 @@ export class UI {
     this.toastT = window.setTimeout(() => t.classList.remove('on'), ms);
   }
 
-  /** a points pop-up for you, stacking like the arena game's; a run of them adds up underneath */
+  /** your own points, in the middle near the top: the number lands, then what it was for over its picture.
+   * One after another when several come at once, each a little quicker while more are waiting */
   award(what: string, pts: number): void {
-    const box = this.$('#h-awards');
+    this.awards.push([what, pts]);
+    if (this.awards.length > 5) this.awards.shift();
+    if (!this.awardT) this.nextAward();
+  }
+  private awards: [string, number][] = [];
+  private awardT = 0;
+  private nextAward(): void {
+    const box = this.$('#h-awards'), a = this.awards.shift();
+    this.awardT = 0;
+    box.replaceChildren();
+    if (!a) return;
     const d = document.createElement('div');
     d.className = 'aw';
-    d.innerHTML = `<b>${esc(what)}</b><i>+${pts}</i>`;
-    if (pts >= 50) d.classList.add('big');
-    if (what === 'Goal') d.classList.add('goal');
-    if (what === 'Perfect hit') d.classList.add('perfect');
-    let sum = box.querySelector<HTMLElement>('.sum');
-    const now = performance.now();
-    if (!sum || now > this.awardEnd) {
-      this.awardSum = 0;
-      sum?.remove();
-      sum = document.createElement('div');
-      sum.className = 'sum';
-      box.append(sum);
-    }
-    this.awardSum += pts;
-    box.insertBefore(d, box.firstChild);
-    const rows = box.querySelectorAll('.aw');
-    for (let k = 4; k < rows.length; k++) rows[k].remove();
-    // the total shows once there's more than one in the run, and pops as it grows
-    const many = box.querySelectorAll('.aw:not(.out)').length > 1;
-    sum.innerHTML = `<i>+${this.awardSum}</i>`;
-    sum.classList.toggle('on', many);
-    sum.classList.remove('pop');
-    nextFrame(() => sum.classList.add('pop'));
-    this.awardEnd = now + 2600;
-    setTimeout(() => d.classList.add('out'), 2600);
-    setTimeout(() => d.remove(), 3100);
-    const s2 = sum;
-    setTimeout(() => {
-      if (performance.now() >= this.awardEnd - 5) {
-        s2.classList.add('out');
-        setTimeout(() => s2.remove(), 500);
-      }
-    }, 2700);
+    d.innerHTML = `${statIcon(a[0])}<b>${esc(a[0])}</b><i>+${a[1]}</i>`;
+    box.append(d);
+    const ms = this.awards.length ? 1250 : 2500;
+    setTimeout(() => d.classList.add('out'), ms);
+    this.awardT = window.setTimeout(() => this.nextAward(), ms + 260);
   }
 
-  board(show: boolean, rows?: { name: string; team: number; st: Stats; me: boolean; ping?: number }[], score?: [number, number]): void {
+  board(show: boolean, rows?: BoardRow[], score?: [number, number], title = ''): void {
     const o = this.$('#o-board');
     o.hidden = !show;
     if (!show || !rows || !score) return;
-    this.$('#board').innerHTML = this.table(rows, score);
+    this.$('#board').innerHTML = `<h3>${esc(title)}</h3>${this.table(rows, score)}`;
   }
 
-  private table(rows: { name: string; team: number; st: Stats; me: boolean; ping?: number }[], score: [number, number]): string {
-    const best = (k: 'score' | 'goals' | 'assists' | 'saves' | 'shots' | 'demos') => Math.max(...rows.map((r) => r.st[k]));
-    const cols = [['goals', 'Goals'], ['assists', 'Assists'], ['saves', 'Saves'], ['shots', 'Shots'], ['demos', 'Demos']] as const;
-    const top = { score: best('score'), goals: best('goals'), assists: best('assists'), saves: best('saves'), shots: best('shots'), demos: best('demos') };
+  private table(rows: BoardRow[], score: [number, number], winner = -1): string {
+    const cols = [['score', 'Score'], ['goals', 'Goals'], ['assists', 'Assists'], ['saves', 'Saves'], ['shots', 'Shots']] as const;
     const net = rows.some((r) => r.ping);
-    // (the most of anything in the match stands out; the best score of all wears the star)
-    const cell = (k: keyof typeof top, v: number) => `<td class="${v === 0 ? 'nil' : v === top[k] ? 'top' : ''}">${v}</td>`;
-    const star = '<svg viewBox="0 0 24 24" aria-label="Top score"><path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z"/></svg>';
-    return `<table class="st"><thead><tr><th></th><th>Score</th>${cols.map(([, n]) => `<th>${n}</th>`).join('')}${net ? '<th>Ping</th>' : ''}</tr></thead>${([0, 1] as const)
+    const top = Math.max(...rows.filter((r) => winner < 0 || r.team === winner).map((r) => r.st.score));
+    const face = (bot: boolean) =>
+      bot
+        ? '<svg viewBox="0 0 32 32"><path d="M15 3h2v4h6a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3h6zM10 12v4h4v-4zM18 12v4h4v-4zM8 25h16v4H8z"/></svg>'
+        : '<svg viewBox="0 0 32 32"><path d="M16 4a6.500 7 0 0 1 0 14a6.500 7 0 0 1 0-14zM4 29c0-6 5-9 12-9s12 3 12 9z"/></svg>';
+    const bars = (p: number) => `<td class="ping ${p < 90 ? '' : p < 160 ? 'mid' : 'bad'}"><svg viewBox="0 0 16 12"><path d="M0 9h3v3H0zM4 6h3v6H4zM8 3h3v9H8zM12 0h3v12h-3z"/></svg>${Math.round(p)}</td>`;
+    // (the winners first; else blue, then orange)
+    return ((winner === 1 ? [1, 0] : [0, 1]) as (0 | 1)[])
       .map((t) => {
         const mine = rows.filter((r) => r.team === t).sort((a, b) => b.st.score - a.st.score);
-        return `<tbody class="${t ? 'o' : 'b'}"><tr class="side"><th colspan="${net ? 8 : 7}"><span>${t ? 'Orange' : 'Blue'}</span><b>${score[t]}</b></th></tr>${mine
-          .map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${esc(r.name)}${top.score > 0 && r.st.score === top.score ? star : ''}</td>${cell('score', r.st.score)}${cols.map(([k]) => cell(k, r.st[k])).join('')}${net ? `<td class="ping">${r.ping ? Math.round(r.ping) : '–'}</td>` : ''}</tr>`)
-          .join('')}</tbody>`;
+        return `<table class="st ${t ? 'o' : 'b'}"><thead><tr><th class="${t === winner ? 'won' : ''}"><i>${score[t]}</i>${t ? 'Orange' : 'Blue'}</th>${cols.map(([, n]) => `<th>${n}</th>`).join('')}${net ? '<th>Ping</th>' : ''}</tr></thead><tbody>${mine
+          .map((r) => `<tr class="${r.me ? 'me' : ''}"><td><span>${face(!!r.bot)}</span><b>${esc(r.name)}</b>${top > 0 && r.st.score === top ? `<u title="Most points">${statIcon('MVP')}</u>` : ''}</td>${cols.map(([k]) => `<td>${r.st[k]}</td>`).join('')}${net ? (r.ping ? bars(r.ping) : '<td class="ping"></td>') : ''}</tr>`)
+          .join('')}</tbody></table>`;
       })
-      .join('')}</table>`;
+      .join('');
   }
 
   pause(v: boolean): void {
@@ -1755,13 +1729,13 @@ export class UI {
     if (v) this.keys(false);
   }
 
-  end(winner: number, rows: { name: string; team: number; st: Stats; me: boolean }[], score: [number, number], again: string | null, leave: string, report: MatchReport | null = null): void {
+  end(winner: number, rows: BoardRow[], score: [number, number], again: string | null, leave: string, report: MatchReport | null = null): void {
     const mvp = [...rows].filter((r) => r.team === winner).sort((a, b) => b.st.score - a.st.score)[0];
     const el = this.$('#end');
-    el.innerHTML = `<h2 class="${winner === 0 ? 'b' : 'o'}">${winner === 0 ? 'Blue' : 'Orange'} wins</h2>
+    el.innerHTML = `<h2 class="${winner === 0 ? 'b' : 'o'}"><small>Winner</small>${winner === 0 ? 'Blue' : 'Orange'}</h2>
       ${mvp ? `<div class="mvp">MVP · ${esc(mvp.name)} · ${mvp.st.score} pts</div>` : ''}
       ${report ? analysisHTML(report) : ''}
-      <div class="board">${this.table(rows, score)}</div>
+      <div class="board">${this.table(rows, score, winner)}</div>
       <div class="row">${again ? `<button class="mbtn primary small" id="e-again"><span>${again}</span></button>` : ''}<button class="mbtn small" id="e-leave"><span>${leave}</span></button></div>`;
     this.$('#o-end').hidden = false;
     el.querySelector('#e-again')?.addEventListener('click', () => this.onAgain());
@@ -1818,11 +1792,8 @@ function setText(el: Element, s: string): void {
   if (el.textContent !== s) el.textContent = s;
 }
 
-const GAUGE_N = 30;
-const GAUGE_A0 = Math.PI * (0.5 + 1 / 6);
-const GAUGE_SW = Math.PI * (5 / 3);
-const gaugePt = (r: number, a: number) => `${(100 + Math.cos(a) * r).toFixed(2)} ${(100 + Math.sin(a) * r).toFixed(2)}`;
-const gaugeSeg = (r0: number, r1: number, a0: number, a1: number) => `M${gaugePt(r1, a0)} A${r1} ${r1} 0 0 1 ${gaugePt(r1, a1)} L${gaugePt(r0, a1)} A${r0} ${r0} 0 0 0 ${gaugePt(r0, a0)}Z`;
+/** the boost dial: so many marks, from straight down round the left to past the top */
+const GAUGE_N = 40, GAUGE_A0 = Math.PI, GAUGE_SW = (222 / 180) * Math.PI;
 
 const kmh = (uu: number) => Math.round(uu * 0.036);
 const pct = (v: number) => `${Math.round(v)}%`;

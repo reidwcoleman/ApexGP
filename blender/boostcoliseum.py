@@ -574,15 +574,15 @@ def coliseum():
             v = pth(s * p, -1.7)
             put('potcy', v.x, v.y, PZ, 0, (1, 1, 0.9 + 0.3 * r.random()))
 
-    # ---- two scoreboards on tall columns over the seats behind each goal
+    # ---- a scoreboard on tall columns over the seats behind each goal, square on to the middle of it
     screen('board', 13.5, 7.2, 0.3, False, IRON)
     twist('col_b', 15.5, 0.85)
     for s in (-1, 1):
-        for a in (141.5, 163.5):
+        for a in (SL + 1,):
             v, t = pth(s * a, k1 + 4.2), fce(s * a)
-            put('board', v.x, v.y, z1 + 7.2, t, 1.42)
+            put('board', v.x, v.y, z1 + 7.2, t, 1.9)
             for q in (-1, 1):
-                put('col_b', v.x + math.cos(t) * q * 8.2 - math.sin(t) * 1.7, v.y + math.sin(t) * q * 8.2 + math.cos(t) * 1.7, z1, 0, (1, 1, 1.28))
+                put('col_b', v.x + math.cos(t) * q * 10.5 - math.sin(t) * 2.2, v.y + math.sin(t) * q * 10.5 + math.cos(t) * 2.2, z1, 0, (1, 1, 1.28))
 
     villa(r)
 

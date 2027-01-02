@@ -3,10 +3,11 @@ import { DT } from './build.ts'
 import { Body, Wheel, quad } from './body.ts'
 import { Ground, SURF } from './ground.ts'
 import { EV, type Solid } from './types.ts'
+import type { Link } from './dummy.ts'
 const EVERY = 8      // steps between two searches for who is near whom
 export interface Ev { t: number; body: number; x: number; y: number; z: number; e: number; name: string }
 export class World {
-  g: Ground; bodies: Body[] = []; solids: Solid[] = []; time = 0; steps = 0; gravity = -9.81; events: Ev[] = []; grab: { body: Body; node: number; x: number; y: number; z: number } | null = null; movers: ((t: number, dt: number) => void)[] = []; tyreK = 1; onStep: ((b: Body) => void) | null = null
+  g: Ground; bodies: Body[] = []; solids: Solid[] = []; time = 0; steps = 0; gravity = -9.81; events: Ev[] = []; grab: { body: Body; node: number; x: number; y: number; z: number } | null = null; movers: ((t: number, dt: number) => void)[] = []; links: Link[] = []; every: (() => void)[] = []; /** run every step, before things move */ each: (() => void)[] = []; tyreK = 1; onStep: ((b: Body) => void) | null = null
   private pairs: { a: Body; b: Body; nt: number[]; sg: number[]; wt: number[] }[] = []; private side = new Map<number, number>(); private cell = new Map<number, number[]>()
   constructor(g: Ground) { this.g = g }
   solid(o: Partial<Solid> & { x: number; y: number; z: number }): Solid {
@@ -18,12 +19,27 @@ export class World {
   drop(b: Body) { this.bodies = this.bodies.filter(o => o !== b); this.pairs = this.pairs.filter(p => p.a !== b && p.b !== b) }
   step(n: number) { for (let k = 0; k < n; k++) this.one() }
   private one() {
-    if (this.steps % EVERY === 0) this.search(); this.steps++; this.time += DT; for (const m of this.movers) m(this.time, DT)
+    if (this.steps % EVERY === 0) { this.search(); for (const f of this.every) f() } this.steps++; this.time += DT; for (const m of this.movers) m(this.time, DT)
     for (const b of this.bodies) if (!b.asleep && !b.gone) { this.beams(b); if (b.wheels.length) { this.onStep?.(b); for (const w of b.wheels) this.wheel(b, w) } }
+    for (let k = 0; k < this.links.length; k++) this.link(this.links[k])
+    for (let k = 0; k < this.each.length; k++) this.each[k]()
     const q = this.grab; if (q && !q.body.gone) { const b = q.body, i = q.node * 3, m = b.b.M[q.node], k = b.mass * 48, c = Math.min(b.mass * 5, .4 * m / DT); b.asleep = false; b.still = 0; const fx = (q.x - b.p[i]) * k - b.v[i] * c, fy = (q.y - b.p[i + 1]) * k - b.v[i + 1] * c, fz = (q.z - b.p[i + 2]) * k - b.v[i + 2] * c, l = Math.hypot(fx, fy, fz), s = Math.min(1, b.mass * 46 / l); b.f[i] += fx * s; b.f[i + 1] += fy * s; b.f[i + 2] += fz * s }
     for (const b of this.bodies) if (!b.asleep && !b.gone) this.move(b)
     for (const p of this.pairs) this.contact(p)
   }
+  private link(l: Link) {
+    const a = l.a, b = l.b; if (a.gone || b.gone) return; if (a.asleep || b.asleep) { if (a.asleep && b.asleep) return; if ((a.asleep ? b : a).maxV > .25) { this.wake(a); this.wake(b) } else return }
+    const i = l.i * 3, j = l.j * 3, p = a.p, q = b.p, x = p[i] - q[j], y = p[i + 1] - q[j + 1], z = p[i + 2] - q[j + 2], d = x * x + y * y + z * z; if (l.way === 1 ? d >= l.L * l.L : l.way === 2 ? d <= l.L * l.L : false) return
+    const s = Math.sqrt(d) + 1e-9; if (l.way === 0 && (s > l.L + .16 || s < l.L - .2)) { l.k = l.d = 0; return }      // (a hand slips off the wheel)
+    const F = (l.k * (s - l.L) + l.d * ((a.v[i] - b.v[j]) * x + (a.v[i + 1] - b.v[j + 1]) * y + (a.v[i + 2] - b.v[j + 2]) * z) / s) / s, X = x * F, Y = y * F, Z = z * F; a.f[i] -= X; a.f[i + 1] -= Y; a.f[i + 2] -= Z; b.f[j] += X; b.f[j + 1] += Y; b.f[j + 2] += Z
+  }
+  /** everything near x, y, z is thrown outward (m/s a metre away) */
+  blast(x: number, y: number, z: number, e: number, r: number, except?: Body) { for (const b of this.bodies) { if (b.gone || b === except) continue; if (Math.hypot(b.com[0] - x, b.com[1] - y, b.com[2] - z) > r + 3) continue; this.wake(b); for (let i = 0; i < b.n; i++) { const k = i * 3, dx = b.p[k] - x, dy = b.p[k + 1] - y + .4, dz = b.p[k + 2] - z, d = Math.hypot(dx, dy, dz) + .01; if (d > r) continue; const q = e / (1 + d) * (1 - d / r) / d; b.v[k] += dx * q; b.v[k + 1] += dy * q; b.v[k + 2] += dz * q } } }
+  /** a charge: everything flies, every pane near it goes */
+  boom(x: number, y: number, z: number, e: number, r: number) {
+    this.blast(x, y, z, e, r); for (const b of this.bodies) if (b.kind === 'car' && Math.hypot(b.com[0] - x, b.com[1] - y, b.com[2] - z) < r * .6) for (const k in b.glass) this.shatter(b, k, 2); this.events.push({ t: EV.boom, body: -1, x, y, z, e, name: '' })
+  }
+  shatter(b: Body, k: string, st: number) { if (b.glass[k] >= st) return; b.glass[k] = st; const q = b.b.def.glass[k], i = q[0] * 3, j = q[3] * 3; this.events.push({ t: EV.glass, body: b.id, x: (b.p[i] + b.p[j]) / 2, y: (b.p[i + 1] + b.p[j + 1]) / 2, z: (b.p[i + 2] + b.p[j + 2]) / 2, e: st, name: k }) }
   // ------------------------------------------------------------ beams
   private beams(b: Body) {
     if (b.fast) { b.fast(); return }
@@ -53,7 +69,7 @@ export class World {
   /** a joint lets go: all of it at once */
   tear(b: Body, g: number) {
     if (b.broken[g]) return
-    b.broken[g] = 1; const B = b.b, [s, t] = B.jointRange[g]; for (let e = s; e < t; e++) { b.X[e] = 1; b.Q[e * 4 + 1] = 0 }
+    b.broken[g] = 1; b.torn = true; const B = b.b, [s, t] = B.jointRange[g]; for (let e = s; e < t; e++) { b.X[e] = 1; b.Q[e * 4 + 1] = 0 }
     const i = B.I[s] * 3; this.events.push({ t: EV.break, body: b.id, x: b.p[i], y: b.p[i + 1], z: b.p[i + 2], e: B.Y[s], name: B.jointNames[g] })
   }
   // ------------------------------------------------------------ nodes against the world
@@ -66,7 +82,7 @@ export class World {
       const i = near[q], k = i * 3, y = p[k + 1], h = G.at(p[k], p[k + 2]), d = (h - y) * G.ny; if (d <= 0) continue
       const s = SURF[G.surf]; this.press(b, i, G.nx, G.ny, G.nz, d, 0, 0, 0, s.dust ? .55 : b.muNode, M[i])
     }
-    const so = b.solids; for (let q = 0; q < so.length; q += 2) { const s = this.solids[so[q]], i = so[q + 1]; if (i >= 0) this.node(b, i, s); else this.edges(b, s) }
+    const so = b.solids; if (b.skipT < this.time) for (let q = 0; q < so.length; q += 2) { const s = this.solids[so[q]], i = so[q + 1]; if (i >= 0) this.node(b, i, s); else this.edges(b, s) }
     for (let k = 0; k < n; k++) p[k] += v[k] * DT
   }
   /** a node d deep in something with normal n that moves with u: no faster inward, eased out, and rubbed */
@@ -113,7 +129,7 @@ export class World {
   // ------------------------------------------------------------ who is near whom
   private search() {
     const S = this.solids, dt = EVERY * DT
-    for (const b of this.bodies) { if (b.gone) continue; if (!b.asleep) { b.bounds(); if (b.com[1] < -400 || !(b.maxV < 400)) { b.gone = true; continue } if (b.maxV < .12 && b.peakStill()) b.still += dt; else b.still = 0 } }
+    for (const b of this.bodies) { if (b.gone) continue; if (b.torn) b.pieces(); if (!b.asleep) { b.bounds(); if (b.com[1] < -400 || !(b.maxV < 400)) { b.gone = true; continue } if (b.maxV < .12 && b.peakStill()) b.still += dt; else b.still = 0 } }
     for (const b of this.bodies) {
       if (b.gone) continue
       const lo = b.lo, hi = b.hi, pad = b.maxV * dt + .05
@@ -127,29 +143,34 @@ export class World {
       }
       for (let i = Math.floor((lo[0] - 1) / 16); i <= Math.floor((hi[0] + 1) / 16); i++) for (let j = Math.floor((lo[2] - 1) / 16); j <= Math.floor((hi[2] + 1) / 16); j++) { const l = this.cell.get(i * 4096 + j); if (l) for (const k of l) if (!seen.has(k)) { seen.add(k); test(S[k]) } }
       for (const s of S) if (s.moving) test(s); this.close.set(b, [...seen].filter(k => { const s = S[k]; return Math.abs(s.x - b.com[0]) < s.rad + 4 && Math.abs(s.z - b.com[2]) < s.rad + 4 }).concat(S.filter(s => s.moving && s.on && Math.abs(s.x - b.com[0]) < s.rad + 4 && Math.abs(s.z - b.com[2]) < s.rad + 4).map(s => s.id)))
-      if (b.still > 1.2 && !b.car?.live && this.grab?.body !== b) { b.asleep = true; b.v.fill(0) }
+      if (b.still > 1.2 && !b.car?.live && this.grab?.body !== b && !(b.host && !b.host.asleep)) { b.asleep = true; b.v.fill(0) }
       this.glass(b)
     }
     this.couple()
   }
   close = new Map<Body, number[]>()
   wake(b: Body) { b.asleep = false; b.still = 0 }
-  private glass(b: Body) { for (const k in b.glass) { if (b.glass[k] >= 2) continue; const q = b.b.def.glass[k], a = quad(b.p, q), r = b.glassL[k]; let m = 0; for (let i = 0; i < 6; i++) m = Math.max(m, Math.abs(a[i] - r[i]) / r[i]); const lam = k === 'glassF', st = m > (lam ? .16 : .075) ? 2 : m > .014 && lam ? 1 : 0; if (st > b.glass[k]) { b.glass[k] = st; const i = q[0] * 3, j = q[3] * 3; this.events.push({ t: EV.glass, body: b.id, x: (b.p[i] + b.p[j]) / 2, y: (b.p[i + 1] + b.p[j + 1]) / 2, z: (b.p[i + 2] + b.p[j + 2]) / 2, e: st, name: k }) } } }
+  private glass(b: Body) { for (const k in b.glass) { if (b.glass[k] >= 2) continue; const q = b.b.def.glass[k], a = quad(b.p, q), r = b.glassL[k]; let m = 0; for (let i = 0; i < 6; i++) m = Math.max(m, Math.abs(a[i] - r[i]) / r[i]); const lam = k === 'glassF', st = m > (lam ? .16 : .075) ? 2 : m > .014 && lam ? 1 : 0; this.shatter(b, k, st) } }
   /** nodes of one body close to triangles of another */
   private couple() {
     const bs = this.bodies, old = this.side, side = new Map<number, number>(); this.pairs.length = 0
     for (let x = 0; x < bs.length; x++) for (let y = 0; y < bs.length; y++) {
-      const a = bs[x], b = bs[y]; if (x === y || a.gone || b.gone || a.asleep && b.asleep) continue
-      const r = (a.maxV + b.maxV) * EVERY * DT + .10, al = a.lo, ah = a.hi, bl = b.lo, bh = b.hi; if (al[0] > bh[0] + r || ah[0] < bl[0] - r || al[1] > bh[1] + r || ah[1] < bl[1] - r || al[2] > bh[2] + r || ah[2] < bl[2] - r) continue
+      const a = bs[x], b = bs[y], own = x === y; if (own && !a.loose || a.skip === b && a.skipT > this.time || a.gone || b.gone || a.asleep && b.asleep) continue
+      const r = Math.min(a.maxV + b.maxV, a.maxR + b.maxR + Math.hypot(a.vel[0] - b.vel[0], a.vel[1] - b.vel[1], a.vel[2] - b.vel[2])) * EVERY * DT * 1.15 + .07, al = a.lo, ah = a.hi, bl = b.lo, bh = b.hi; if (al[0] > bh[0] + r || ah[0] < bl[0] - r || al[1] > bh[1] + r || ah[1] < bl[1] - r || al[2] > bh[2] + r || ah[2] < bl[2] - r) continue
       if (a.asleep && b.maxV > .15) this.wake(a); if (b.asleep && a.maxV > .15) this.wake(b); if (a.asleep || b.asleep) continue
       // the nodes of a, the triangles of b
+      // (a body against its own torn-off parts: only what is near those parts counts)
+      let al_ = bl, ah_ = bh; if (own) { const L = [1e9, 1e9, 1e9], M = [-1e9, -1e9, -1e9], g = a.b.group; for (let i = 0; i < a.n; i++) if (a.comp[g[i]]) for (let c = 0; c < 3; c++) { const v = a.p[i * 3 + c]; if (v < L[c]) L[c] = v; if (v > M[c]) M[c] = v } al_ = L; ah_ = M }
       const nn: number[] = [], p = a.p, q = b.p, T = b.b.tris, nt: number[] = [], sg: number[] = [], wt: number[] = []
-      for (let i = 0; i < a.n; i++) { const k = i * 3; if (p[k] > bl[0] - r && p[k] < bh[0] + r && p[k + 1] > bl[1] - r && p[k + 1] < bh[1] + r && p[k + 2] > bl[2] - r && p[k + 2] < bh[2] + r) nn.push(i) }
-      const wh = a.wheels.filter(w => !w.off && w.c[0] > bl[0] - w.r - r && w.c[0] < bh[0] + w.r + r && w.c[1] > bl[1] - w.r - r && w.c[1] < bh[1] + w.r + r && w.c[2] > bl[2] - w.r - r && w.c[2] < bh[2] + w.r + r)
+      for (let i = 0; i < a.n; i++) { const k = i * 3; if (p[k] > al_[0] - r && p[k] < ah_[0] + r && p[k + 1] > al_[1] - r && p[k + 1] < ah_[1] + r && p[k + 2] > al_[2] - r && p[k + 2] < ah_[2] + r) nn.push(i) }
+      const ln = own ? nn.filter(i => a.comp[a.b.group[i]]) : nn, qa = own ? al_ : al, qh = own ? ah_ : ah
+      const grp = b.b.group, comp = b.comp
+      const wh = own ? [] : a.wheels.filter(w => !w.off && w.c[0] > bl[0] - w.r - r && w.c[0] < bh[0] + w.r + r && w.c[1] > bl[1] - w.r - r && w.c[1] < bh[1] + w.r + r && w.c[2] > bl[2] - w.r - r && w.c[2] < bh[2] + w.r + r)
       if (!nn.length && !wh.length) continue
       for (let t = 0; t < T.length; t += 3) {
-        const A = T[t] * 3, B = T[t + 1] * 3, C = T[t + 2] * 3, x0 = Math.min(q[A], q[B], q[C]) - r, x1 = Math.max(q[A], q[B], q[C]) + r; if (x1 < al[0] || x0 > ah[0]) continue; const z0 = Math.min(q[A + 2], q[B + 2], q[C + 2]) - r, z1 = Math.max(q[A + 2], q[B + 2], q[C + 2]) + r; if (z1 < al[2] || z0 > ah[2]) continue; const y0 = Math.min(q[A + 1], q[B + 1], q[C + 1]) - r, y1 = Math.max(q[A + 1], q[B + 1], q[C + 1]) + r; if (y1 < al[1] || y0 > ah[1]) continue
-        for (const i of nn) { const k = i * 3; if (p[k] < x0 || p[k] > x1 || p[k + 1] < y0 || p[k + 1] > y1 || p[k + 2] < z0 || p[k + 2] > z1) continue; const key = ((a.id * 64 + b.id) * 512 + i) * 1024 + t / 3; let s = old.get(key); const d = this.depth(q, A, B, C, p[k], p[k + 1], p[k + 2]); if (s === undefined || Math.abs(d) > .16) s = d >= 0 ? 1 : -1; side.set(key, s); nt.push(i, t); sg.push(s) }
+        const pn = b.paneOf[t / 3]; if (pn >= 0 && b.glass[b.panes[pn]] >= 2) continue; const tc = own ? comp[grp[T[t]]] : 0      // (no glass there any more)
+        const A = T[t] * 3, B = T[t + 1] * 3, C = T[t + 2] * 3, x0 = Math.min(q[A], q[B], q[C]) - r, x1 = Math.max(q[A], q[B], q[C]) + r; if (x1 < qa[0] || x0 > qh[0]) continue; const z0 = Math.min(q[A + 2], q[B + 2], q[C + 2]) - r, z1 = Math.max(q[A + 2], q[B + 2], q[C + 2]) + r; if (z1 < qa[2] || z0 > qh[2]) continue; const y0 = Math.min(q[A + 1], q[B + 1], q[C + 1]) - r, y1 = Math.max(q[A + 1], q[B + 1], q[C + 1]) + r; if (y1 < qa[1] || y0 > qh[1]) continue
+        for (const i of tc ? nn : ln) { if (own && comp[a.b.group[i]] === tc) continue; const k = i * 3; if (p[k] < x0 || p[k] > x1 || p[k + 1] < y0 || p[k + 1] > y1 || p[k + 2] < z0 || p[k + 2] > z1) continue; const key = ((a.id * 1024 + b.id) * 512 + i) * 1024 + t / 3; let s = old.get(key); const d = this.depth(q, A, B, C, p[k], p[k + 1], p[k + 2]); if (s === undefined || Math.abs(d) > .16) s = d >= 0 ? 1 : -1; side.set(key, s); nt.push(i, t); sg.push(s) }
         for (const w of wh) if (w.c[0] > x0 - w.r && w.c[0] < x1 + w.r && w.c[1] > y0 - w.r && w.c[1] < y1 + w.r && w.c[2] > z0 - w.r && w.c[2] < z1 + w.r) wt.push(w.i, t)
       }
       if (nt.length || wt.length) this.pairs.push({ a, b, nt, sg, wt })
@@ -165,17 +186,20 @@ export class World {
       const wx = p[k] - q[A], wy = p[k + 1] - q[A + 1], wz = p[k + 2] - q[A + 2], l = 1 / Math.sqrt(nn); let d = (wx * nx + wy * ny + wz * nz) * l * sg[c]; if (d > TH || d < -.16) continue
       const g = ((uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz) / nn, h = ((wy * vz - wz * vy) * nx + (wz * vx - wx * vz) * ny + (wx * vy - wy * vx) * nz) / nn, f = 1 - g - h; if (g < -.03 || h < -.03 || f < -.03) continue
       // (h belongs to B, g to C)
-      const s = l * sg[c]; nx *= s; ny *= s; nz *= s; this.pair(a, i, 1, -1, 0, -1, 0, b, T[t], f, T[t + 1], h, T[t + 2], g, nx, ny, nz, TH - d, mu)
+      const s = l * sg[c]; nx *= s; ny *= s; nz *= s; const J = this.pair(a, i, 1, -1, 0, -1, 0, b, T[t], f, T[t + 1], h, T[t + 2], g, nx, ny, nz, TH - d, mu)
+      // a head, a shoulder or a barrel against a window: it cracks, then lets them through
+      if (J > 4) { const pn = b.paneOf[t / 3]; if (pn >= 0) { const k_ = b.panes[pn], lam = k_ === 'glassF'; b.knock[pn] += J; this.shatter(b, k_, b.knock[pn] > (lam ? 42 : 14) ? 2 : lam ? 1 : 0) } }
     }
     for (let e = 0; e < wt.length; e += 2) this.wheelTri(a, a.wheels[wt[e]], b, wt[e + 1])
   }
   /** push apart a node of a and a point of a triangle of b */
-  private pair(a: Body, i: number, _w: number, _j: number, _x: number, _k: number, _y: number, b: Body, A: number, f: number, B: number, h: number, C: number, g: number, nx: number, ny: number, nz: number, d: number, mu: number) {
+  private pair(a: Body, i: number, _w: number, _j: number, _x: number, _k: number, _y: number, b: Body, A: number, f: number, B: number, h: number, C: number, g: number, nx: number, ny: number, nz: number, d: number, mu: number): number {
     const v = a.v, u = b.v, k = i * 3, x = A * 3, y = B * 3, z = C * 3, mi = a.im[i], ma = b.im[A], mb = b.im[B], mc = b.im[C], w = mi + f * f * ma + h * h * mb + g * g * mc
-    const rx = v[k] - u[x] * f - u[y] * h - u[z] * g, ry = v[k + 1] - u[x + 1] * f - u[y + 1] * h - u[z + 1] * g, rz = v[k + 2] - u[x + 2] * f - u[y + 2] * h - u[z + 2] * g, vn = rx * nx + ry * ny + rz * nz, want = Math.min(1.2, d * 40); if (vn >= want) return
+    const rx = v[k] - u[x] * f - u[y] * h - u[z] * g, ry = v[k + 1] - u[x + 1] * f - u[y + 1] * h - u[z + 1] * g, rz = v[k + 2] - u[x + 2] * f - u[y + 2] * h - u[z + 2] * g, vn = rx * nx + ry * ny + rz * nz, want = Math.min(1.2, d * 40); if (vn >= want) return 0
     const J = (want - vn) / w, tx = rx - vn * nx, ty = ry - vn * ny, tz = rz - vn * nz, vt = Math.sqrt(tx * tx + ty * ty + tz * tz), c = vt > 1e-9 ? Math.min(vt / w, mu * J) / vt : 0, X = nx * J - tx * c, Y = ny * J - ty * c, Z = nz * J - tz * c
     v[k] += X * mi; v[k + 1] += Y * mi; v[k + 2] += Z * mi; u[x] -= X * f * ma; u[x + 1] -= Y * f * ma; u[x + 2] -= Z * f * ma; u[y] -= X * h * mb; u[y + 1] -= Y * h * mb; u[y + 2] -= Z * h * mb; u[z] -= X * g * mc; u[z + 1] -= Y * g * mc; u[z + 2] -= Z * g * mc
     if (vt > 1.5) { const e = c * vt * vt; a.scrape += e; const q = a.scrapeAt, s = Math.min(1, e / (a.scrape + 1e-9) * 2); q[0] += (a.p[k] - q[0]) * s; q[1] += (a.p[k + 1] - q[1]) * s; q[2] += (a.p[k + 2] - q[2]) * s }
+    return J
   }
   // ------------------------------------------------------------ wheels
   private con = new Float64Array(8 * 10); private nc = 0

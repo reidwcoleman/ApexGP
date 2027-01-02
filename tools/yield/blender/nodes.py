@@ -3,7 +3,7 @@ triangles other things collide with. Strengths live in src/yield/sim/build.ts; h
 import numpy as np, math
 from kit import A, unit
 class Net:
-    def __init__(s): s.P, s.M, s.G, s.Z, s.nm, s.B, s.T, s.att, s.seen = [], [], [], [], {}, [], [], [], set()
+    def __init__(s): s.P, s.M, s.G, s.Z, s.nm, s.B, s.T, s.att, s.seen = [], [], [], [], {}, [], [], [], set(); s.tag = {}
     def add(s, name, p, m, g, z):
         i = len(s.P); s.P.append([float(v) for v in p]); s.M.append(m); s.G.append(g); s.Z.append(z); s.nm[name] = i; return i
     def beam(s, i, j, c):
@@ -22,15 +22,17 @@ class Net:
             d = np.linalg.norm(P[ys] - P[i], axis=1); o = [k for k in np.argsort(d)[:n] if d[k] < r]
             for k in o: bs.append([i, int(ys[k])])
         s.att.append(dict(name=name, cls=cls, k=strength, beams=bs))
-    def quads(s, g, out, flip=None):
+    def quads(s, g, out, tag=None):
         """a grid of node ids -> triangles facing away from `out`"""
         P = A(s.P)
         for r in range(len(g) - 1):
             for c in range(len(g[0]) - 1):
+                t0 = len(s.T); tg = tag[c] if isinstance(tag, (list, tuple)) else tag
                 q = [g[r][c], g[r][c + 1], g[r + 1][c + 1], g[r + 1][c]]
                 for t in ((q[0], q[1], q[2]), (q[0], q[2], q[3])):
                     if len(set(t)) < 3: continue
                     a, b, d = P[list(t)]; n = np.cross(b - a, d - a); s.T.append(list(t) if n @ ((a + b + d) / 3 - A(out)) > 0 else [t[0], t[2], t[1]])
+                if tg: s.tag.update({k: tg for k in range(t0, len(s.T))})
 
 def nodes(S, I, E):
     N = Net(); tub, hs, H, R, W, ZF, ZR, RW, YW, az, ax, hood, cz, ue, vt, TL, HL, top = [E[k] for k in 'tub hs H R W ZF ZR RW YW az ax hood cz ue vt TL HL top'.split()]
@@ -97,9 +99,9 @@ def nodes(S, I, E):
     # the collision skin of the shell
     N.quads(roof, C); N.quads([list(r) for r in gf], (0, 1, 0))
     for s in (0, 1):
-        e = (0, 3)[s]; N.quads([[cow[e], hp[s][1], bp[s][1], cb[s]], [roof[0][e], roof[0][e], roof[1][e], roof[-1][e]]], C); N.quads([[sillO[s][0], sillO[s][1], sillO[s][2]], [gf[0][e], gf[2][e], gf[4][e]]], (0, 1, 0))
+        e = (0, 3)[s]; N.quads([[cow[e], hp[s][1], bp[s][1], cb[s]], [roof[0][e], roof[0][e], roof[1][e], roof[-1][e]]], C, [None, 'glass_doorF' + 'LR'[s], ('glass_doorR' + 'LR'[s]) if len(S['doors']) > 1 else None]); N.quads([[sillO[s][0], sillO[s][1], sillO[s][2]], [gf[0][e], gf[2][e], gf[4][e]]], (0, 1, 0))
         if not truck: N.quads([[cb[s], *skin[s][0][1:]], [skin[s][0][0], *skin[s][1][1:]]], C); N.quads([[skin[s][1][2], skin[s][1][3]], [skin[s][2][0], tp[0][e]]], C)
-    N.quads([cow, roof[0]], C); N.quads([[shelf[0], shelf[1], shelf[2]], [roof[-1][0], roof[-1][1], roof[-1][3]]], C)
+    N.quads([cow, roof[0]], C, 'glassF'); N.quads([[shelf[0], shelf[1], shelf[2]], [roof[-1][0], roof[-1][1], roof[-1][3]]], C, 'glassR')
     if not truck: N.quads([tp[0], tp[1]], C)
     # ------------------------------------------------ bonnet
     _, ed, cz = I['hood']; fi = ed[:, 0].argmax(); zx = lambda x: float(np.interp(x, ed[:fi, 0], ed[:fi, 1])); xe = lambda z: float(np.interp(-z, -ed[:, 1], ed[:, 0])); zB = float(cz(0)) + .03; g = []; zA_ = zx(.5)
@@ -129,7 +131,7 @@ def nodes(S, I, E):
                 G.append(row)
             inn = [N.add(f'{pn}i{k}', (s * (W - .115), y, z0 + (rz(S, y) - z0 if last else z1 - z0) * t), 1, pn, 'door') for k, (y, t) in enumerate(((.80, .2), (.80, .8), (.44, .2), (.44, .8)))]
             fr = [N.add(f'{pn}f{k}', hs(u, vt - .02) * [s, 1, 1] - [s * .012, 0, 0], 1, pn, 'door') for k, u in enumerate((ue[i] + .05, ue[i + 1] - .05 - (S['glass'].get('slantC', 0) if last else 0)))]
-            al = [q for r in G for q in r] + inn + fr; N.net(al, .62, 'door', 6); N.beam(fr[0], fr[1], 'door'); [N.beam(f, q, 'door') for f in fr for q in G[0] + inn[:2]]; N.quads(G, C); N.quads([[fr[0], fr[0], fr[1]], G[0]], C)
+            al = [q for r in G for q in r] + inn + fr; N.net(al, .62, 'door', 6); N.beam(fr[0], fr[1], 'door'); [N.beam(f, q, 'door') for f in fr for q in G[0] + inn[:2]]; N.quads(G, C); N.quads([[fr[0], fr[0], fr[1]], G[0]], C, 'glass_door' + pn[1:])
             sd = 0 if s > 0 else 1; A_ = ([hp[sd][0], hp[sd][1], sillO[sd][0], gf[0][(0, 3)[sd]], cow[(0, 3)[sd]]] if i == 0 else [bp[sd][0], bp[sd][1], sillO[sd][1], gf[2][(0, 3)[sd]]]); B_ = [bp[sd][0], bp[sd][1], sillO[sd][1], gf[2][(0, 3)[sd]]] if not last or nD == 1 and 'bpillar' in c and abs(c['bpillar'] - z1) < .2 else [cb[sd], sb[(0, 2)[sd]], sillO[sd][2], gf[4][(0, 3)[sd]]]
             N.tie(f'{pn}hinge', [G[0][0], G[1][0], inn[0], inn[2]], A_, 'hinge', .8, 3, 1.3); N.tie(f'{pn}latch', [G[1][2], inn[1]], B_, 'latch', .8, 3, 1.3)
             N.tie(f'{pn}stop', al, [hp[sd][0], hp[sd][1], bp[sd][0], bp[sd][1], *sillO[sd], roof[0][(0, 3)[sd]], roof[1][(0, 3)[sd]], roof[-1][(0, 3)[sd]], cb[sd], gf[1][(0, 3)[sd]], gf[2][(0, 3)[sd]], gf[3][(0, 3)[sd]]], 'support', .75, 3)
@@ -194,7 +196,7 @@ def nodes(S, I, E):
     up = S.get('lift', 0)
     for p in N.P: p[1] += up
     for w in INF['wheels']: w['c'][1] += up
-    INF.update(groups=N.G, zones=N.Z, pos=[[round(v, 4) for v in p] for p in N.P], mass=[round(float(m), 3) for m in M], names=list(N.nm), beams=N.B, joints=N.att, tris=N.T, steer=dict(rack=S.get('rack', .075)),
+    INF.update(groups=N.G, zones=N.Z, pos=[[round(v, 4) for v in p] for p in N.P], mass=[round(float(m), 3) for m in M], names=list(N.nm), beams=N.B, joints=N.att, tris=N.T, panes=[[k, v] for k, v in N.tag.items()], steer=dict(rack=S.get('rack', .075)),
         glass=dict(glassF=[cow[0], cow[3], roof[0][0], roof[0][3]], glassR=([shelf[0], shelf[2], roof[-1][0], roof[-1][3]] if kind in ('sedan', 'coupe', 'pickup') else [N.nm['tr20'], N.nm['tr23'], N.nm['tr30'], N.nm['tr33']]), **{'glass_door' + p: [N.nm[f'd{p}00'], N.nm[f'd{p}02'], N.nm[f'd{p}f0'], N.nm[f'd{p}f1']] for p in (('FL', 'FR', 'RL', 'RR')[:2 * nD])}), eye=[c.get('seatX', .37), fy + .22 + .74 + up, c['seat'] - .02], engine=eg, rad=co, tank=[gf[4][1], gf[4][2], rear[0][0], rear[1][0]])
     return INF
 def tri(N, a, b, c, out): p = A([N.P[i] for i in (a, b, c)]); return [a, b, c] if np.cross(p[1] - p[0], p[2] - p[0]) @ (p.mean(0) - A(out)) > 0 else [a, c, b]

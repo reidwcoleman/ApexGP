@@ -3,7 +3,7 @@ export interface WheelDef { c: number[]; r: number; w: number; hub: number[]; st
 export interface BodyDef {
   id: string; name: string; pos: number[][]; mass: number[]; groups: string[]; zones: string[]; names: string[]
   beams: [number, number, string][]; joints: { name: string; cls: string; k: number; beams: number[][] }[]; tris: number[][]
-  wheels: WheelDef[]; glass: Record<string, number[]>; engine: number[]; rad: number[]; tank: number[]; eye: number[]; parts: string[]; drive: string; nose: number; tail: number; W: number
+  wheels: WheelDef[]; glass: Record<string, number[]>; engine: number[]; rad: number[]; tank: number[]; eye: number[]; panes?: [number, string][]; parts: string[]; drive: string; nose: number; tail: number; W: number
 }
 export interface CarSpec {
   power: [number, number][]; idle: number; red: number; gears: number[]; final: number; reverse: number; mass: number; shift: number
@@ -15,4 +15,4 @@ export interface Solid {
   kind: 0 | 1; x: number; y: number; z: number; hx: number; hy: number; hz: number; m: Float64Array; r: number; h: number
   v: number[]; w: number[]; mu: number; mat: number; rad: number; id: number; moving?: boolean; plain?: boolean; load: number; on: boolean
 }
-export const EV = { hit: 0, break: 1, glass: 2, tyre: 3, scrape: 4, lamp: 5 } as const
+export const EV = { hit: 0, break: 1, glass: 2, tyre: 3, scrape: 4, lamp: 5, boom: 6, out: 7, fire: 8, bag: 9 } as const
