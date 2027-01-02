@@ -64,7 +64,9 @@ console.log('host sees:', await A.evaluate(() => window.__boost.lobby.players.ma
 async function round(n) {
   await A.click('#l-start');
   await B.waitForFunction(() => window.__boost.mode === 'guest' && window.__boost.me >= 0, null, { timeout: 15000 });
-  await B.waitForTimeout(4500); // countdown
+  await B.waitForFunction(() => window.__boost.world.phase === 'countdown', null, { timeout: 15000 }); // (the look round the arena, then the countdown)
+  await B.waitForFunction(() => window.__boost.world.phase === 'play', null, { timeout: 20000 });
+  await B.waitForTimeout(300);
   const me = await B.evaluate(() => window.__boost.me);
   const hostMe = await A.evaluate(() => window.__boost.me);
   const at = (p, i) => p.evaluate((i) => { const c = window.__boost.world.cars[i]; return { x: c.pos.x, y: c.pos.y }; }, i);
@@ -85,10 +87,16 @@ async function round(n) {
 await round(1);
 // end the match on the host, back to the lobby, play again
 await A.evaluate(() => { const w = window.__boost.world; w.phase = 'end'; w.events.push({ t: 'end' }); });
-await A.waitForSelector('#e-again', { timeout: 8000 });
+await A.waitForSelector('#e-again', { timeout: 16000 }); // (after the winners' show)
 await A.click('#e-again');
 await A.waitForTimeout(800);
 await round(2);
 await (A.page?.() ?? A).screenshot({ path: 'shots/boost/net_host.png' });
 await (B.page?.() ?? B).screenshot({ path: 'shots/boost/net_guest.png' });
+// the same sky over both of them: the plan the host rolled, and how far through it each is
+{
+  const sky = (p) => p.evaluate(() => { const g = window.__boost; return { plan: JSON.stringify(g.plan), key: g.lookKey, on: g.day.on, p: g.dayP }; });
+  const [a, b] = [await sky(A), await sky(B)];
+  console.log(a.plan === b.plan && a.key === b.key && Math.abs(a.p - b.p) < 0.01 ? 'same sky' : 'DIFFERENT SKIES', a.plan, a.p.toFixed(3), b.p.toFixed(3), a.on, b.on);
+}
 await browser.close();

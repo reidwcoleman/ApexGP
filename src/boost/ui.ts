@@ -16,7 +16,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
 }
 import { botPlan, teamLook, type BotMode, type LobbyState } from './net.ts';
 import type { OpenLobby } from './lobbies.ts';
-import { asMap, asPick, asTime, MAP_IDS, MAPS, PICK_IDS, TIME_IDS, TIMES, weatherIn, WEATHERS, type MapId, type TimeId, type WeatherPick } from './render/looks.ts';
+import { asMap, asPick, asTimePick, MAP_IDS, MAPS, PICK_IDS, TIME_PICKS, TIMES, weatherIn, WEATHERS, type MapId, type TimePick, type WeatherPick } from './render/looks.ts';
 import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type ListId, type MatchReport } from './career.ts';
 import { loadCode, mirror, saveCode } from './save.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
@@ -49,7 +49,10 @@ const ICON = {
   ball: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2l3.3 2.4-1.3 3.9h-4l-1.3-3.9z"/><path d="M12 3.5v3.7M15.3 9.6l3.7-1.2M14 13.5l2.3 3.2M10 13.5l-2.3 3.2M8.7 9.6L5 8.4"/>'),
   heat: svg('<circle cx="14.5" cy="12.5" r="5.5"/><path d="M14.5 9.6c1.6 1 2 2.6 1.2 3.9-.6 1-1.9 1.3-2.8.7"/><path d="M8.5 9.5H2.5M8 12.5H4.5M8.5 15.5H2.5"/>'),
 };
-const TIME_ICON: Record<TimeId, string> = {
+const DICE = '<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.2"/><circle cx="15.5" cy="15.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="15.5" cy="8.5" r="1.2"/><circle cx="8.5" cy="15.5" r="1.2"/>';
+const TIME_ICON: Record<TimePick, string> = {
+  dynamic: svg('<path d="M3 17a9 9 0 0 1 18 0"/><circle cx="7.2" cy="9.4" r="2.4"/><path d="M2 20.5h20M15.5 5.5l3.5 1-1 3.5"/>'),
+  random: svg(DICE),
   morning: svg('<path d="M3 18h18M6 18a6 6 0 0 1 12 0"/><path d="M12 6v2M5.6 9.6l1.4 1.4M18.4 9.6L17 11"/>'),
   day: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'),
   sunset: svg('<path d="M3 17h18M7 17a5 5 0 0 1 10 0"/><path d="M12 9V4M9.5 6.5L12 4l2.5 2.5"/><path d="M5 21h14"/>'),
@@ -65,7 +68,8 @@ const BOOM_BLURB = BOOM_DEFS.map((b) => b.blurb);
 const arenaCards = (sel?: MapId) =>
   MAP_IDS.map((id) => `<button data-v="${id}" class="acard ${sel === id ? 'on' : ''}" title="${MAPS[id].blurb}"><span class="art" style="background:${MAPS[id].theme.css}"></span><b>${MAPS[id].name}</b><small>${MAPS[id].blurb}</small></button>`).join('');
 const WEATHER_ICON: Record<WeatherPick, string> = {
-  random: svg('<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.2"/><circle cx="15.5" cy="15.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="15.5" cy="8.5" r="1.2"/><circle cx="8.5" cy="15.5" r="1.2"/>'),
+  dynamic: svg('<circle cx="8" cy="8" r="2.6"/><path d="M8 2.6v1.2M2.6 8h1.2M4.2 4.2l.9.9"/><path d="M9.5 18.5a3.7 3.7 0 1 1 .9-7.3A4.8 4.8 0 0 1 19.4 13a2.8 2.8 0 0 1-.6 5.5H9.5z"/>'),
+  random: svg(DICE),
   cloudy: svg('<path d="M6.5 18a4.5 4.5 0 1 1 1-8.9A6 6 0 0 1 18.6 11 3.5 3.5 0 0 1 18 18H6.5z"/>'),
   fog: svg('<path d="M4 8h16M6 12h12M4 16h16M8 20h8"/>'),
   blizzard: svg('<path d="M3 7h11a2.5 2.5 0 1 0-2.5-2.5M3 12h16a2.5 2.5 0 1 1-2.5 2.5M3 17h8"/><path d="M17 18.5l1.5 1.5M18.5 18.5L17 20M8 20.5h.01"/>'),
@@ -74,7 +78,8 @@ const WEATHER_ICON: Record<WeatherPick, string> = {
   snow: svg('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 6l2.5-1.5M9.5 19.5L12 18l2.5 1.5"/>'),
   storm: svg('<path d="M7 13.5a4.5 4.5 0 1 1 1.2-8.8A5.5 5.5 0 0 1 18.5 7 3.5 3.5 0 0 1 18 14H7z"/><path d="M12.5 14l-2.5 4h3.5l-2 4"/>'),
 };
-const pickName = (id: WeatherPick) => (id === 'random' ? 'Random' : WEATHERS[id].name);
+const pickName = (id: WeatherPick) => (id === 'random' ? 'Random' : id === 'dynamic' ? 'Dynamic' : WEATHERS[id].name);
+const timeName = (id: TimePick) => (id === 'random' ? 'Random' : id === 'dynamic' ? 'Dynamic' : TIMES[id].name);
 /** the mutators' rows: gravity, the ball, boost, each a row of choices (the picked ones lit) */
 const mutRows = (m?: Mutators) =>
   (['gravity', 'ball', 'boost'] as const)
@@ -85,8 +90,8 @@ const MUT_TIP = {
   ball: { normal: 'The real ball', bouncy: 'Keeps most of its speed off every surface', fast: 'Hits send it half again as hard, and it goes much faster' },
   boost: { normal: 'Pads and a tank', unlimited: 'The tank never empties' },
 } as const;
-const weatherPills = (sel?: WeatherPick) => PICK_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}" title="${id === 'random' ? 'A different weather every match' : WEATHERS[id].blurb}">${WEATHER_ICON[id]}<span>${pickName(id)}</span></button>`).join('');
-const timePills = (sel?: TimeId) => TIME_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}">${TIME_ICON[id]}<span>${TIMES[id].name}</span></button>`).join('');
+const weatherPills = (sel?: WeatherPick) => PICK_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}" title="${id === 'random' ? 'A different weather every match' : id === 'dynamic' ? 'Different every match, and it can change while you play' : WEATHERS[id].blurb}">${WEATHER_ICON[id]}<span>${pickName(id)}</span></button>`).join('');
+const timePills = (sel?: TimePick) => TIME_PICKS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}"${id === 'dynamic' ? ' title="The sun moves on through the match"' : id === 'random' ? ' title="A different time of day every match"' : ''}>${TIME_ICON[id]}<span>${timeName(id)}</span></button>`).join('');
 /** a value for inside a double-quoted attribute */
 const attr = (s: string) => s.replace(/"/g, '&quot;');
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -128,7 +133,7 @@ export interface Profile {
   /** the assist default's version (3: off by default) */
   assistV?: number;
   map: MapId;
-  time: TimeId;
+  time: TimePick;
   weather: WeatherPick;
   /** the mutators for matches against bots */
   mut?: Mutators;
@@ -189,7 +194,7 @@ const camPreset = (p: Profile): 'default' | 'wide' | 'custom' =>
   (['default', 'wide'] as const).find((n) => CAM_KEYS.every((k) => Math.abs(p[k] - CAM_PRESETS[n][k]) < 1e-6)) ?? 'custom';
 
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, ...CAM_PRESETS.default, camV: 1, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0, map: 'park', time: 'day', weather: 'random', wxV: 2, binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, ...CAM_PRESETS.default, camV: 1, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0, map: 'park', time: 'dynamic', weather: 'dynamic', wxV: 3, binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
     // (the camera's old out-of-the-box settings give way to the real game's; ones a player set stay)
@@ -227,11 +232,13 @@ export function loadProfile(): Profile {
     }
     if (p.assist !== 0 && p.assist !== 0.6) p.assist = 0.6;
     p.map = asMap(p.map);
-    p.time = asTime(p.time);
-    // (Random is the new default: everyone starts on it once, a choice made since then stays)
-    if ((raw.wxV ?? 0) < 2) {
-      p.weather = 'random';
-      p.wxV = 2;
+    p.time = asTimePick(p.time);
+    // (the sky moving through the match is the new default: everyone starts on it once, a choice made since then
+    // stays; a weather picked by hand does too)
+    if ((raw.wxV ?? 0) < 3) {
+      p.time = 'dynamic';
+      if ((raw.wxV ?? 0) < 2 || raw.weather === 'random') p.weather = 'dynamic';
+      p.wxV = 3;
     }
     p.weather = asPick(p.weather);
     p.gTeam = p.gTeam === 1 ? 1 : 0;
@@ -484,13 +491,15 @@ export class UI {
 </div>
 
 <div class="hud" id="hud" hidden>
-  <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span></div><div class="s o"><span id="h-so">0</span></div></div>
+  <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span><em></em><i></i></div><div class="s o"><span id="h-so">0</span></div></div>
   <div class="heatbar" id="h-heat"><i class="hb-ar l"><b></b><b></b><b></b></i><span class="hb-c"><span class="hb-t"><svg viewBox="0 0 24 24"><path d="M12 2.5c.6 3.2 3.4 4.8 4.6 7.6 1.6 3.6-.4 8.4-4.6 9.4-4.4 1-8-2.4-7.6-6.6.2-2.4 1.6-3.8 2.6-5 .2 1.8 1 2.8 2 3.2C8.6 8.6 10.4 5.4 12 2.5z"/></svg>Heatseeker</span><span class="hb-sp" id="h-heat-sp">Ready</span><span class="hb-pips">${'<i></i>'.repeat(8)}</span></span><i class="hb-ar r"><b></b><b></b><b></b></i></div>
   <div class="keeper" id="h-keeper"></div>
   <div class="fps" id="h-fps" ${p.fps ? '' : 'hidden'}><b>–</b> fps<span></span></div>
   <div class="feed"></div>
   <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div></div>
   <div class="count" id="h-count"></div>
+  <div class="intro" id="h-intro"></div>
+  <div class="winners" id="h-win"></div>
   <div class="banner" id="h-banner"><div class="big" id="h-bbig"></div><div class="sub" id="h-bsub"></div></div>
   <div class="camtag" id="h-cam">BALL CAM</div>
   <div class="net" id="h-net"></div>
@@ -636,7 +645,7 @@ export class UI {
     });
     muts('#l-mut', (m) => this.onLobbyOpt({ mut: m }));
     seg('#seg-time', (v) => {
-      this.profile.time = asTime(v);
+      this.profile.time = asTimePick(v);
       this.save();
     });
     seg('#seg-weather', (v) => {
@@ -849,7 +858,7 @@ export class UI {
     });
     this.$('#l-garage').addEventListener('click', () => this.onLobbyGarage());
     seg('#l-map', (v) => this.onLobbyOpt({ map: asMap(v) }));
-    seg('#l-time', (v) => this.onLobbyOpt({ time: asTime(v) }));
+    seg('#l-time', (v) => this.onLobbyOpt({ time: asTimePick(v) }));
     seg('#l-weather', (v) => this.onLobbyOpt({ weather: asPick(v) }));
     this.$('#l-pub').addEventListener('click', () => {
       if (!this.lobbyHost) return;
@@ -953,9 +962,10 @@ export class UI {
   private topbar(): void {
     const p = this.profile;
     const m = MAPS[asMap(p.map)];
-    const t = TIMES[asTime(p.time)];
+    const t = asTimePick(p.time);
     const wx = asPick(p.weather);
-    const sky = `${m.always ? '' : t.name}${wx === 'clear' || m.still ? '' : `${m.always ? '' : ', '}${wx === 'random' ? 'random weather' : WEATHERS[weatherIn(m, wx)].name.toLowerCase()}`}`;
+    const timed = m.always ? '' : t === 'dynamic' ? 'Moving sun' : t === 'random' ? 'Random time' : TIMES[t].name;
+    const sky = `${timed}${wx === 'clear' || m.still ? '' : `${timed ? ', ' : ''}${wx === 'random' ? 'random weather' : wx === 'dynamic' ? 'changing weather' : WEATHERS[weatherIn(m, wx)].name.toLowerCase()}`}`;
     const bots = { 0.3: 'Rookie', 0.55: 'Pro', 0.85: 'All-Star' }[this.playSkill] ?? 'Pro';
     const mut = mutText(asMut(p.mut));
     const game = `${this.playSize}v${this.playSize}${this.lastMode === 'heat' ? ' Heatseeker' : ''}`;
@@ -1328,7 +1338,7 @@ export class UI {
     mark('#l-mode', l.mode ?? 'soccar');
     mark('#l-fill', l.bots ?? 'none');
     mark('#l-map', asMap(l.map));
-    mark('#l-time', asTime(l.time));
+    mark('#l-time', asTimePick(l.time));
     this.fixed('#l-time', '#l-weather', asMap(l.map));
     mark('#l-weather', asPick(l.weather));
     const lm = asMut(l.mut);
@@ -1432,7 +1442,21 @@ export class UI {
     setText(c.firstElementChild!, free ? 'Free play' : `${overtime ? '+' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
     c.classList.toggle('ot', overtime);
     c.classList.toggle('free', free);
+    // the last minute, the last ten seconds; what's left of the match along the clock's foot
+    const late = !free && !overtime && t <= 60, hot = late && t <= 10 && t > 0;
+    c.classList.toggle('late', late);
+    c.classList.toggle('hot', hot);
+    setText(c.children[1], overtime ? 'Overtime' : late && t > 0 ? 'Final minute' : '');
+    this.fullClock = free ? 0 : Math.max(this.fullClock, overtime ? 0 : t);
+    if (!overtime && t > this.lastClock + 1.5) this.fullClock = t;
+    this.lastClock = overtime ? 1e9 : t;
+    const left = overtime ? 1 : free || !this.fullClock ? 0 : Math.round((t / this.fullClock) * 200) / 200;
+    if (left !== this.clockLeft) (c.children[2] as HTMLElement).style.transform = `scaleX(${(this.clockLeft = left)})`;
   }
+
+  private fullClock = 0;
+  private lastClock = 0;
+  private clockLeft = -1;
 
   clockText(clock: number, overtime: boolean): string {
     const t = Math.max(0, overtime ? Math.floor(clock) : Math.ceil(clock));
@@ -1565,6 +1589,26 @@ export class UI {
     (b as unknown as { _t: number })._t = window.setTimeout(() => b.classList.remove('on'), ms);
   }
 
+  /** the look round the arena before the first kickoff: where this is, under what sky, and who's playing (null: over) */
+  intro(o: { place: string; sky: string; teams: [string[], string[]]; me: string } | null): void {
+    this.$('#hud').classList.toggle('opening', !!o);
+    const el = this.$('#h-intro');
+    el.classList.toggle('on', !!o);
+    if (!o) return;
+    const side = (t: 0 | 1) => `<ul class="${t ? 'o' : 'b'}">${o.teams[t].map((n) => `<li${n === o.me ? ' class="me"' : ''}>${esc(n)}</li>`).join('')}</ul>`;
+    el.innerHTML = `<div class="where"><h2>${esc(o.place)}</h2><p>${esc(o.sky)}</p></div><div class="sides">${side(0)}<i>vs</i>${side(1)}</div>`;
+  }
+  /** the winners' show: their names under their cars, left to right (null: over) */
+  winners(o: { team: number; score: [number, number]; names: { name: string; mvp: boolean; pts: number; me: boolean }[]; apart: number; hint: string } | null): void {
+    this.$('#hud').classList.toggle('closing', !!o);
+    const el = this.$('#h-win');
+    el.classList.toggle('on', !!o);
+    if (!o) return;
+    el.innerHTML = `<h2 class="${o.team === 0 ? 'b' : 'o'}">${o.team === 0 ? 'Blue' : 'Orange'} wins <span>${o.score[0]} – ${o.score[1]}</span></h2>
+      <div class="names" style="--w:${o.apart.toFixed(1)}vh">${o.names.map((n, k) => `<div class="${n.mvp ? 'mvp' : ''}${n.me ? ' me' : ''}" style="--k:${k}">${n.mvp ? '<em>MVP</em>' : ''}<b>${esc(n.name)}</b><small>${n.pts} points</small></div>`).join('')}</div>
+      ${o.hint ? `<p>${esc(o.hint)}</p>` : ''}`;
+  }
+
   feed(text: string, team: number): void {
     const d = document.createElement('div');
     d.textContent = text;
@@ -1689,11 +1733,21 @@ export class UI {
   }
 
   private table(rows: { name: string; team: number; st: Stats; me: boolean; ping?: number }[], score: [number, number]): string {
-    const sorted = [...rows].sort((a, b) => a.team - b.team || b.st.score - a.st.score);
-    return `<div class="hd"><span class="b">Blue ${score[0]}</span><span class="o">${score[1]} Orange</span></div>
-      <table><tr><th>PLAYER</th><th>SCORE</th><th>GOALS</th><th>ASSISTS</th><th>SAVES</th><th>SHOTS</th><th>DEMOS</th><th>PING</th></tr>
-      ${sorted.map((r) => `<tr class="${r.team === 0 ? 'b' : 'o'} ${r.me ? 'me' : ''}"><td>${esc(r.name)}</td><td>${r.st.score}</td><td>${r.st.goals}</td><td>${r.st.assists}</td><td>${r.st.saves}</td><td>${r.st.shots}</td><td>${r.st.demos}</td><td>${r.ping ? Math.round(r.ping) : '–'}</td></tr>`).join('')}
-      </table>`;
+    const best = (k: 'score' | 'goals' | 'assists' | 'saves' | 'shots' | 'demos') => Math.max(...rows.map((r) => r.st[k]));
+    const cols = [['goals', 'Goals'], ['assists', 'Assists'], ['saves', 'Saves'], ['shots', 'Shots'], ['demos', 'Demos']] as const;
+    const top = { score: best('score'), goals: best('goals'), assists: best('assists'), saves: best('saves'), shots: best('shots'), demos: best('demos') };
+    const net = rows.some((r) => r.ping);
+    // (the most of anything in the match stands out; the best score of all wears the star)
+    const cell = (k: keyof typeof top, v: number) => `<td class="${v === 0 ? 'nil' : v === top[k] ? 'top' : ''}">${v}</td>`;
+    const star = '<svg viewBox="0 0 24 24" aria-label="Top score"><path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z"/></svg>';
+    return `<table class="st"><thead><tr><th></th><th>Score</th>${cols.map(([, n]) => `<th>${n}</th>`).join('')}${net ? '<th>Ping</th>' : ''}</tr></thead>${([0, 1] as const)
+      .map((t) => {
+        const mine = rows.filter((r) => r.team === t).sort((a, b) => b.st.score - a.st.score);
+        return `<tbody class="${t ? 'o' : 'b'}"><tr class="side"><th colspan="${net ? 8 : 7}"><span>${t ? 'Orange' : 'Blue'}</span><b>${score[t]}</b></th></tr>${mine
+          .map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${esc(r.name)}${top.score > 0 && r.st.score === top.score ? star : ''}</td>${cell('score', r.st.score)}${cols.map(([k]) => cell(k, r.st[k])).join('')}${net ? `<td class="ping">${r.ping ? Math.round(r.ping) : '–'}</td>` : ''}</tr>`)
+          .join('')}</tbody>`;
+      })
+      .join('')}</table>`;
   }
 
   pause(v: boolean): void {

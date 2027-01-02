@@ -13,7 +13,9 @@ export type TimeId = 'morning' | 'day' | 'sunset' | 'night';
 export type MapId = 'park' | 'tokyo' | 'miami' | 'temple' | 'coliseum' | 'jungle' | 'reef';
 export type WeatherId = 'clear' | 'cloudy' | 'fog' | 'rain' | 'storm' | 'snow' | 'blizzard';
 /** what a player picks: a weather, or a fresh roll of the dice every match */
-export type WeatherPick = WeatherId | 'random';
+export type WeatherPick = WeatherId | 'random' | 'dynamic';
+/** a time of day as it's picked: one of them, a different one each match, or the light moving on through the match */
+export type TimePick = TimeId | 'random' | 'dynamic';
 
 export interface TimeLook {
   id: TimeId;
@@ -617,9 +619,9 @@ export const WEATHERS: Record<WeatherId, { id: WeatherId; name: string; blurb: s
   blizzard: { id: 'blizzard', name: 'Blizzard', blurb: 'Snow on a gale, driven sideways: a white-out' },
 };
 export const WEATHER_IDS = Object.keys(WEATHERS) as WeatherId[];
-export const PICK_IDS: WeatherPick[] = ['random', ...WEATHER_IDS];
+export const PICK_IDS: WeatherPick[] = ['dynamic', 'random', ...WEATHER_IDS];
 export const asWeather = (v: unknown): WeatherId => (WEATHER_IDS.includes(v as WeatherId) ? (v as WeatherId) : 'clear');
-export const asPick = (v: unknown): WeatherPick => (v === 'random' ? 'random' : asWeather(v));
+export const asPick = (v: unknown): WeatherPick => (v === 'random' || v === 'dynamic' ? v : asWeather(v));
 
 /** how often each weather comes up on a random roll: fair weather most, the wild ones now and then;
  * the park sees more sun, the city more rain */
@@ -773,3 +775,41 @@ export const TIME_IDS = Object.keys(TIMES) as TimeId[];
 // (the castle under its cherry trees stood where the temple does: whoever had picked it gets this)
 export const asMap = (v: unknown): MapId => (v === 'sakura' ? 'temple' : MAP_IDS.includes(v as MapId) ? (v as MapId) : 'park');
 export const asTime = (v: unknown): TimeId => (TIME_IDS.includes(v as TimeId) ? (v as TimeId) : 'day');
+export const TIME_PICKS: TimePick[] = ['dynamic', 'random', ...TIME_IDS];
+export const asTimePick = (v: unknown): TimePick => (v === 'random' || v === 'dynamic' ? v : asTime(v));
+
+/**
+ * A match's sky from its first kickoff to its last second: the time it starts at and the one it ends at, the
+ * weather it starts in and the one that comes over (from `at`, a share of the match, on). Rolled once a match, by
+ * the host when it's online, and followed by the match clock, so everyone in it is under the same sky.
+ */
+export interface SkyPlan { t0: TimeId; t1: TimeId; w0: WeatherId; w1: WeatherId; at: number }
+/** how long a change of weather takes, as a share of the match */
+export const FRONT = 0.14;
+const STARTS: [TimeId, number][] = [['morning', 28], ['day', 30], ['sunset', 28], ['night', 14]];
+export const nextTime = (t: TimeId): TimeId => TIME_IDS[(TIME_IDS.indexOf(t) + 1) % TIME_IDS.length];
+export function rollPlan(map: MapId, time: TimePick, weather: WeatherPick, rnd = Math.random, from?: TimeId, under?: WeatherId): SkyPlan {
+  const m = MAPS[map];
+  let t0: TimeId = time === 'random' || time === 'dynamic' ? (from ?? 'day') : time;
+  if (!from && (time === 'random' || time === 'dynamic')) {
+    let r = rnd() * 100;
+    for (const [id, w] of STARTS) if ((r -= w) < 0) { t0 = id; break; }
+  }
+  if (m.always) t0 = m.always;
+  const t1 = time === 'dynamic' && !m.always ? nextTime(t0) : t0;
+  const w0 = weatherIn(m, weather === 'random' || weather === 'dynamic' ? (under ?? rollWeather(map, rnd)) : weather);
+  let w1 = w0;
+  if (weather === 'dynamic' && !m.still) {
+    // (snow on the ground stays on the ground: it can only blow up into a blizzard, or a blizzard blow itself out)
+    if (snowing(w0)) w1 = rnd() < 0.5 ? (w0 === 'snow' ? 'blizzard' : 'snow') : w0;
+    else if (rnd() < 0.72) for (let k = 0; k < 12 && (w1 === w0 || snowing(w1)); k++) w1 = weatherIn(m, rollWeather(map, rnd));
+    if (snowing(w1) !== snowing(w0)) w1 = w0;
+  }
+  // (kept clear of the middle of the match, where one time's sky gives way to the next's)
+  return { t0, t1, w0, w1, at: rnd() < 0.55 ? 0.1 : 0.74 };
+}
+export const planMoves = (p: SkyPlan) => p.t0 !== p.t1 || p.w0 !== p.w1;
+export function asPlan(v: unknown): SkyPlan | null {
+  const p = v as SkyPlan | null | undefined;
+  return p && TIME_IDS.includes(p.t0) && TIME_IDS.includes(p.t1) && WEATHER_IDS.includes(p.w0) && WEATHER_IDS.includes(p.w1) ? { t0: p.t0, t1: p.t1, w0: p.w0, w1: p.w1, at: Math.max(0, Math.min(0.86, Number(p.at) || 0)) } : null;
+}

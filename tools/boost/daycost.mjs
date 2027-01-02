@@ -1,0 +1,23 @@
+import { chromium } from 'playwright-core';
+import { CHROME, ANGLE } from '../chrome.mjs';
+const [cb, map, plan, nocap] = process.argv.slice(2);
+const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+p.on('console', (m) => /GL_|Shader|THREE/.test(m.text()) && console.log(m.type(), m.text().slice(0, 300)));
+p.on('pageerror', (e) => console.log('pageerror', e.message, e.stack?.slice(0, 400)));
+await p.goto(`http://localhost:5195/boost.html?settle=0&seed=1&chromebook=${cb}&gfx=high&map=${map}&time=dynamic&weather=dynamic&pilot=1&intro=0&plan=${plan}`);
+await p.waitForFunction(() => window.__ready, null, { timeout: 60000 }); await p.waitForTimeout(600);
+await p.evaluate(() => {
+  const g = window.__boost, T = (window.T = { begin: [], set: [], bake: [], cap: [], frame: [] });
+  const wrap = (o, k, to) => { const f = o[k].bind(o); o[k] = (...a) => { const t = performance.now(), r = f(...a); T[to].push(performance.now() - t); return r; }; };
+  wrap(g.day, 'begin', 'begin'); wrap(g.day, 'set', 'set'); wrap(g.arena, 'bake', 'bake'); wrap(g.stage, 'recapture', 'cap');
+  let was = 0; const f = (t) => { if (was && g.world.phase === 'play') T.frame.push(t - was); was = t; requestAnimationFrame(f); }; requestAnimationFrame(f);
+  g.playOffline(3, 0.7, 5);
+});
+await p.waitForFunction(() => window.__boost.world.phase === 'play', null, { timeout: 20000 });
+if (nocap) await p.evaluate(() => { window.__boost.stage.recapture = () => false; });
+await p.waitForTimeout(1500);
+await p.evaluate(() => { window.T.frame.length = 0; const g = window.__boost; let n = 0; window.iv = setInterval(() => { g.dayAt = Math.min(1, ++n / 180); }, 100); });
+await p.waitForTimeout(19000);
+console.log(cb, map, await p.evaluate(() => { const o = {}; for (const [k, a] of Object.entries(window.T)) { const s = [...a].sort((x, y) => x - y); o[k] = s.length ? `n${s.length} half ${s[s.length >> 1].toFixed(2)} 99% ${s[Math.floor(s.length * 0.99)].toFixed(2)} max ${s.at(-1).toFixed(1)}` : '-'; } o.p = window.__boost.dayP; o.wx = window.__boost.weather; return JSON.stringify(o); }));
+await b.close();

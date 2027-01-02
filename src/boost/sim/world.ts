@@ -387,7 +387,9 @@ export class World {
     this.seenBall.set([b.pos.x, b.pos.y, b.pos.z, b.vel.x, b.vel.y, b.vel.z, b.w.x, b.w.y, b.w.z]);
   }
 
-  start(opts: Partial<MatchOpts> = {}): void {
+  /** intro: seconds the first countdown waits for the look round the arena (the 3-2-1 comes after) */
+  start(opts: Partial<MatchOpts> = {}, intro = 0): void {
+    this.otWait = intro;
     Object.assign(this.opts, opts);
     this.opts.mode = opts.mode ?? 'soccar';
     // (RocketSim runs the mode itself: Heatseeker's ball and its boost rules)

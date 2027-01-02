@@ -37,7 +37,8 @@ const SKY_PARS = LEAN_CAR
     if (uCityOn > 0.5) c = textureCube(uCity, d).rgb;
     else {
       vec3 up = vec3(d.x, max(d.y, 0.03), d.z);
-      c = uPhoto > 0.5 ? photoAt(normalize(up)) : mix(uSkyLow, uSkyUp, smoothstep(0.0, 0.7, d.y));
+      c = mix(uSkyLow, uSkyUp, smoothstep(0.0, 0.7, d.y));
+      if (uPhoto > 0.001) c = mix(c, photoAt(normalize(up)), uPhoto);
       c = mix(uSkyLow * 0.22, c, smoothstep(0.03, 0.14, d.y));
     }
     return mix(uTurf, min(c, vec3(4.0)), smoothstep(-0.05, 0.015, d.y));
@@ -105,13 +106,13 @@ function letters(): THREE.CanvasTexture {
   x.fillRect(0, 0, 2048, 64);
   x.fillStyle = '#fff';
   x.textBaseline = 'middle';
-  x.font = 'italic 900 50px "Titillium Web", Arial, sans-serif';
+  x.font = '800 50px "Barlow Condensed", Arial, sans-serif';
   x.fillText('BOOSTBALL', 60, 34);
-  x.font = 'italic 700 30px "Titillium Web", Arial, sans-serif';
+  x.font = '800 30px "Barlow Condensed", Arial, sans-serif';
   x.fillText('GRIP  R18   245/40', 420, 36);
-  x.font = 'italic 900 50px "Titillium Web", Arial, sans-serif';
+  x.font = '800 50px "Barlow Condensed", Arial, sans-serif';
   x.fillText('BOOSTBALL', 1084, 34);
-  x.font = 'italic 700 30px "Titillium Web", Arial, sans-serif';
+  x.font = '800 30px "Barlow Condensed", Arial, sans-serif';
   x.fillText('GRIP  R18   245/40', 1444, 36);
   letterTex = new THREE.CanvasTexture(c);
   letterTex.wrapS = THREE.RepeatWrapping;
@@ -287,7 +288,7 @@ const RIDE_N = [0, 0, 0, 0], RIDE_V = new THREE.Vector3(), RIDE_Q = new THREE.Qu
 export class CarView {
   readonly group = new THREE.Group();
   private readonly paint: THREE.MeshPhysicalMaterial;
-  private wheels: { pivot: THREE.Group; spin: THREE.Group; r: number; front: boolean; z0: number; z: number }[] = [];
+  private wheels: { pivot: THREE.Group; spin: THREE.Group; r: number; front: boolean; z0: number; z: number; v: number }[] = [];
   private flames: THREE.Object3D[] = [];
   /** the jets' colour */
   private readonly jetC: THREE.Color;
@@ -295,6 +296,16 @@ export class CarView {
   private boostPool: THREE.Mesh;
   private nozzleGlow: THREE.MeshBasicMaterial;
   private spin = 0;
+  private steerV = 0;
+  /** the antenna: a whip on a spring, thrown back by the car's pulls and knocks (normal mode) */
+  private whip: THREE.Group | null = null;
+  private readonly whipA = { x: 0, y: 0, vx: 0, vy: 0 };
+  private readonly velWas = new THREE.Vector3();
+  /** seconds off the ground, and how fast it was coming down: for the landing */
+  airT = 0;
+  private down = 0;
+  /** how hard it has just landed (cm/s, 0: it hasn't), read and cleared by the game */
+  landed = 0;
   private tag: THREE.Sprite | null = null;
   readonly team: number;
   boostVis = 0;
@@ -732,8 +743,11 @@ export class CarView {
       const base = new THREE.Vector3(...R.antenna);
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.3, 30, 6), dark);
       rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
-      rod.position.copy(base).addScaledVector(d, 15);
-      this.group.add(rod);
+      rod.position.copy(d).multiplyScalar(15);
+      const whip = (this.whip = new THREE.Group());
+      whip.position.copy(base);
+      whip.add(rod);
+      this.group.add(whip);
       // the topper on the antenna: a ball, a cone, a cube, a ring, a star or a little flag
       const tg = [
         new THREE.SphereGeometry(1.7, 18, 12),
@@ -746,10 +760,10 @@ export class CarView {
       ][pt.topper];
       if (tg) {
         const top = new THREE.Mesh(tg, pt.topper === 6 ? new THREE.MeshStandardMaterial({ color: accC, side: THREE.DoubleSide, roughness: 0.6 }) : accentM);
-        top.position.copy(base).addScaledVector(d, pt.topper === 6 ? 27 : 30);
+        top.position.copy(d).multiplyScalar(pt.topper === 6 ? 27 : 30);
         if (pt.topper !== 6) top.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
         top.castShadow = true;
-        this.group.add(top);
+        whip.add(top);
       }
     }
     // wheels: the right-hand ones mirrored so every rim's face looks out
@@ -770,7 +784,7 @@ export class CarView {
         leanWheelGeos.push(wg);
         pivot.add(spin);
         this.group.add(pivot);
-        this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0, z: z0 });
+        this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0, z: z0, v: 0 });
         continue;
       }
       const t = new THREE.Mesh(g.tyre, rubber);
@@ -785,7 +799,7 @@ export class CarView {
       cp.scale.set(wr, w * side, wr);
       pivot.add(spin, cp);
       this.group.add(pivot);
-      this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0, z: z0 });
+      this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0, z: z0, v: 0 });
     }
     if (leanWheelGeos.length) {
       const wheels = weld(mergeGeometries(leanWheelGeos)!);
@@ -993,7 +1007,7 @@ export class CarView {
     c.width = 512;
     c.height = 96;
     const x = c.getContext('2d')!;
-    x.font = 'italic 900 56px "Titillium Web", Arial, sans-serif';
+    x.font = '800 56px "Barlow Condensed", Arial, sans-serif';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     x.lineWidth = 10;
@@ -1039,16 +1053,29 @@ export class CarView {
     this.group.quaternion.copy(quat);
     const vf = car.vel.dot(car.rot.f);
     this.spin += (vf / 14) * dt;
-    const steer = car.input.steer * (0.42 - Math.min(0.3, Math.abs(vf) / 6000));
+    this.steerV += (car.input.steer - this.steerV) * (1 - Math.exp(-dt * 16));
+    const steer = this.steerV * (0.42 - Math.min(0.3, Math.abs(vf) / 6000));
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
       w.spin.rotation.y = this.spin * (14 / w.r);
       if (w.front) w.pivot.rotation.z = -steer * (car.onGround ? 1 : 0.6);
       const comp = car.wheelComp[i];
-      const target = w.z0 + (car.wheelContact[i] ? Math.min(6, comp) - 1.5 : -3.5);
-      w.z += (target - w.z) * Math.min(1, dt * 25);
+      if (car.wheelContact[i]) {
+        w.z += (w.z0 + Math.min(6, comp) - 1.5 - w.z) * Math.min(1, dt * 25);
+        w.v = 0;
+      } else this.droop(w, dt);
       w.pivot.position.z = w.z;
     }
+    // off the ground and back on it
+    const on = car.wheelContact.filter(Boolean).length;
+    if (on === 0) {
+      this.airT += dt;
+      this.down = -car.vel.dot(car.rot.u);
+    } else {
+      if (on >= 3 && this.airT > 0.22) this.landed = Math.max(0, this.down);
+      if (on >= 3) this.airT = 0;
+    }
+    this.whipStep(car.vel, car.rot.f, car.rot.l, dt);
     this.overPads(dt);
     if (!LEAN_CAR) {
       const on = car.input.throttle < -0.1 && vf > 80 ? 1 : car.input.handbrake && Math.abs(vf) > 80 ? 1 : 0;
@@ -1088,9 +1115,65 @@ export class CarView {
     this.jet(car.boosting, t, dt);
   }
 
+  /** a wheel hanging in the air: dropped on its spring, with a bounce or two in it */
+  private droop(w: { z: number; z0: number; v: number }, dt: number): void {
+    const h = Math.min(dt, 1 / 30);
+    w.v += ((w.z0 - 4.2 - w.z) * 620 - w.v * 17) * h;
+    w.z = THREE.MathUtils.clamp(w.z + w.v * h, w.z0 - 7, w.z0 + 5);
+  }
+  private whipStep(vel: { x: number; y: number; z: number }, f: { x: number; y: number; z: number }, l: { x: number; y: number; z: number }, dt: number): void {
+    const g = this.whip;
+    if (!g || dt <= 0) return;
+    const q = this.whipA, W = this.velWas;
+    const ax = (vel.x - W.x) / dt, ay = (vel.y - W.y) / dt, az = (vel.z - W.z) / dt;
+    W.set(vel.x, vel.y, vel.z);
+    const cap = (v: number) => THREE.MathUtils.clamp(v, -9000, 9000);
+    // (and the wind: leant back further the faster it goes)
+    const wind = (vel.x * f.x + vel.y * f.y + vel.z * f.z) * 0.00011;
+    const fx = -cap(ax * f.x + ay * f.y + az * f.z) * 0.00013 - wind, fy = -cap(ax * l.x + ay * l.y + az * l.z) * 0.00013;
+    for (let n = Math.ceil(dt / 0.012), h = Math.min(dt, 0.1) / n; n > 0; n--) {
+      q.vx += ((fx - q.x) * 900 - q.vx * 7) * h;
+      q.vy += ((fy - q.y) * 900 - q.vy * 7) * h;
+      q.x = THREE.MathUtils.clamp(q.x + q.vx * h, -0.9, 0.9);
+      q.y = THREE.MathUtils.clamp(q.y + q.vy * h, -0.9, 0.9);
+    }
+    const a = Math.hypot(q.x, q.y);
+    if (a > 1e-4) g.quaternion.setFromAxisAngle(RIDE_V.set(-q.y / a, q.x / a, 0), a);
+    else g.quaternion.identity();
+  }
+
+  /** on show (the winners' stand): where the caller has put it, off the ground or on it, its jets lit or not */
+  show(t: number, dt: number, air: boolean, boost: boolean, vel: { x: number; y: number; z: number }): void {
+    for (const w of this.wheels) {
+      if (air) this.droop(w, dt);
+      else {
+        w.z += (w.z0 - w.z) * Math.min(1, dt * 18);
+        w.v = 0;
+      }
+      w.pivot.position.z = w.z;
+      if (w.front) w.pivot.rotation.z = 0;
+    }
+    this.syncWheels();
+    const m = this.group.matrixWorld.elements, l = 0.01;
+    // (the group's own axes, in the sim's frame: undo the root's turn)
+    this.whipStep(vel, { x: m[0] / l, y: -m[2] / l, z: m[1] / l }, { x: m[4] / l, y: -m[6] / l, z: m[5] / l }, dt);
+    const sm = this.contact.material as THREE.ShaderMaterial;
+    sm.uniforms.uA.value += ((air ? 0 : 0.72) - sm.uniforms.uA.value) * Math.min(1, dt * (air ? 60 : 14));
+    this.contact.visible = sm.uniforms.uA.value > 0.01;
+    this.lamps();
+    if (LEAN_CAR) {
+      this.group.updateMatrix();
+      if (this.contact.visible) shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.contact.matrix), sm.uniforms.uA.value);
+    }
+    this.mach.visible = this.under.visible = this.boostPool.visible = false;
+    this.jet(boost, t, dt);
+  }
+
   /** a replay's car, placed by the caller: its wheels put back where they were, then over any boost pad */
   replayed(dt: number): void {
     for (const w of this.wheels) w.pivot.position.z = w.z;
+    // (the whip off how it's moving on screen: a cut or a jump back in the clip isn't a knock)
+    this.airT = 0;
     this.overPads(dt);
     this.syncWheels();
     if (LEAN_CAR) this.group.updateMatrix();

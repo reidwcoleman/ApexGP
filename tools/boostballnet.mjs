@@ -78,7 +78,7 @@ await B.click('#b-name-ok');
 await B.waitForFunction(() => window.__boost?.lobby?.players?.length >= 2, null, { timeout: 40000 });
 await A.click('#l-start');
 await B.waitForFunction(() => window.__boost.mode === 'guest' && window.__boost.me >= 0, null, { timeout: 20000 });
-await B.waitForTimeout(4500);
+await B.waitForTimeout(8300);
 const look = () => {
   const g = window.__boost, w = g.world, m = g.ball.mesh;
   const v = m.position.clone();

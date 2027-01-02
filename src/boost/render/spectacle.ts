@@ -53,7 +53,7 @@ function signTexture(words: string[], h = 128): THREE.CanvasTexture {
   const x = c.getContext('2d')!;
   x.fillStyle = '#04060c';
   x.fillRect(0, 0, c.width, h);
-  x.font = `italic 900 ${Math.round(h * 0.62)}px "Titillium Web", Arial, sans-serif`;
+  x.font = `800 ${Math.round(h * 0.62)}px "Barlow Condensed", Arial, sans-serif`;
   x.textBaseline = 'middle';
   let px = 30;
   let k = 0;

@@ -1,8 +1,4 @@
 import '../core/perf';
-import '@fontsource/titillium-web/600.css';
-import '@fontsource/titillium-web/700.css';
-import '@fontsource/titillium-web/700-italic.css';
-import '@fontsource/titillium-web/900.css';
 import './ui.css';
 import { Game } from './game.ts';
 import { restoreSave } from './save.ts';

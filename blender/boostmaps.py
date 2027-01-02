@@ -365,15 +365,51 @@ def stand(name, x, y, rot, L=17.0, rows=6, side=0):
 
 
 def screen(name, W, H, z, posts=True, frame=DARK):
-    """the live scoreboard, facing -y"""
+    """the live scoreboard, facing -y: the screen let into a deep bevelled housing, a light down each side in the
+    colour of the team whose score is there, a hood over it with two lamps, the works of it in a box behind"""
+    lit = lambda c, a: (c[0], c[1], c[2], a)
     g = G()
-    g.box(0, 0.35, z - 0.3, W + 0.6, 0.6, H + 0.6, col=frame, bottom=True)
-    g.poly([(-W / 2, 0.02, z), (W / 2, 0.02, z), (W / 2, 0.02, z + H), (-W / 2, 0.02, z + H)], 'screen', (1, 1, 1, 1), [(0, 0), (1, 0), (1, 1), (0, 1)])
+    IN, GR, ST = lin(0x0c0e13, 0.4), lin(0x1b2029, 0.5), lin(0x4a545c, 0.5)
+    a, b, y0 = W / 2, 0.55, -0.42
+    X, Z0, Z1 = a + b, z - b, z + H + b
+    g.poly([(-a, 0.02, z), (a, 0.02, z), (a, 0.02, z + H), (-a, 0.02, z + H)], 'screen', (1, 1, 1, 1), [(0, 0), (1, 0), (1, 1), (0, 1)])
+    # the bevel, from the front of the housing in to the glass
+    f = 0.24
+    O = [(-X + f, y0, Z0 + f), (X - f, y0, Z0 + f), (X - f, y0, Z1 - f), (-X + f, y0, Z1 - f)]
+    I = [(-a, 0.03, z), (a, 0.03, z), (a, 0.03, z + H), (-a, 0.03, z + H)]
+    P = [(-X, y0 + 0.14, Z0), (X, y0 + 0.14, Z0), (X, y0 + 0.14, Z1), (-X, y0 + 0.14, Z1)]
+    B = [(-X, 1.0, Z0), (X, 1.0, Z0), (X, 1.0, Z1), (-X, 1.0, Z1)]
+    for k in range(4):
+        m = (k + 1) % 4
+        g.poly([O[k], O[m], I[m], I[k]], 'solid', IN)
+        g.poly([P[k], P[m], O[m], O[k]], 'solid', GR)
+        g.poly([B[k], B[m], P[m], P[k]], 'solid', frame)
+    g.poly([(X, 1.0, Z0), (-X, 1.0, Z0), (-X, 1.0, Z1), (X, 1.0, Z1)], 'solid', frame)
+    g.box(0, 1.35, z + H * 0.14, W * 0.72, 0.8, H * 0.72, col=IN, bottom=True)
+    # the lights down its sides (blue's score is on the left, as it's seen)
+    for s, c in ((-1, (0.05, 0.3, 1.0)), (1, (1.0, 0.3, 0.03))):
+        g.box(s * (X + 0.13), 0.15, Z0 + 0.25, 0.16, 0.5, Z1 - Z0 - 0.5, 'glow', lit(c, 0.62), bottom=True)
+        g.box(s * (X + 0.3), 0.35, Z0 + 0.1, 0.18, 0.8, Z1 - Z0 - 0.2, col=GR, bottom=True)
+    # the hood, its lamps
+    g.poly([(-X - 0.4, -1.25, Z1 + 0.34), (X + 0.4, -1.25, Z1 + 0.34), (X + 0.4, 1.1, Z1 + 0.62), (-X - 0.4, 1.1, Z1 + 0.62)], 'solid', frame)
+    g.poly([(-X - 0.4, 1.1, Z1), (X + 0.4, 1.1, Z1), (X + 0.4, -1.25, Z1 + 0.2), (-X - 0.4, -1.25, Z1 + 0.2)], 'solid', GR)
+    g.poly([(-X - 0.4, -1.25, Z1 + 0.2), (X + 0.4, -1.25, Z1 + 0.2), (X + 0.4, -1.25, Z1 + 0.34), (-X - 0.4, -1.25, Z1 + 0.34)], 'solid', GR)
+    for s in (-1, 1):
+        x = s * (X + 0.4)
+        g.poly([(x, -1.25, Z1 + 0.2), (x, 1.1, Z1), (x, 1.1, Z1 + 0.62), (x, -1.25, Z1 + 0.34)][::s], 'solid', frame)
+        g.box(s * W * 0.27, -1.0, Z1 + 0.05, 2.0, 0.22, 0.12, 'glow', lit((1.0, 0.92, 0.78), 0.55), bottom=True)
     if posts:
-        for x in (-W * 0.32, W * 0.32):
-            g.box(x, 0.5, 0, 0.6, 0.6, z, col=lin(0x4a5a55, 0.4))
-            g.tube([(x, 0.5, z * 0.35), (x * 0.4, 0.5, z - 0.3)], 0.12, 5, col=lin(0x4a5a55, 0.4))
-        g.box(0, 0.5, z * 0.32, W * 0.64, 0.3, 0.3, col=lin(0x4a5a55, 0.4))
+        # two braced columns, a walkway behind for whoever mends it
+        for s in (-1, 1):
+            x = s * W * 0.3
+            g.cyl(x, 0.75, 0, 0.62, 0.62, 0.5, 10, col=lin(0xa7aaa4, 0.1))
+            g.cyl(x, 0.75, 0.5, 0.36, 0.3, z - 0.7, 12, col=ST)
+            g.tube([(x, 0.75, z * 0.55), (x * 1.5, 0.75, Z0)], 0.13, 6, col=ST)
+            g.tube([(x, 0.75, z * 0.55), (x * 0.35, 0.75, Z0)], 0.13, 6, col=ST)
+        for h in (0.3, 0.62):
+            g.tube([(-W * 0.3, 0.75, z * h), (W * 0.3, 0.75, z * h)], 0.13, 6, col=ST)
+        for s in (-1, 1):
+            g.tube([(-s * W * 0.3, 0.75, z * 0.3), (s * W * 0.3, 0.75, z * 0.62)], 0.07, 5, col=ST)
     mesh(name, g)
 
 
@@ -487,7 +523,7 @@ def park():
     for sy in (-1, 1):
         for x in (-20, 20):
             stand('stand_s', x, sy * 56.6, 0 if sy > 0 else math.pi, 11.0, 4)
-    screen('board', 15.0, 5.6, 13.5)
+    screen('board', 17.0, 6.4, 13.2)
     put('board', 0, 71, 0, 0)
     put('board', 0, -71, 0, math.pi)
 
