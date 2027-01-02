@@ -1543,6 +1543,99 @@
     "Male_Adult_17_m.png",
     "Male_Adult_17.glb"
    ]
+  },
+  "Military_Male_01": {
+   "name": "Military_Male_01",
+   "female": false,
+   "bones": 57,
+   "verts": 6569,
+   "tris": 8990,
+   "height": 1.808,
+   "skin": [
+    0.1441,
+    0.0497,
+    0.0262
+   ],
+   "shirt": [
+    0.0097,
+    0.0104,
+    0.012
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 1024891,
+   "files": [
+    "Military_Male_01_c.webp",
+    "Military_Male_01_n.webp",
+    "Military_Male_01_m.png",
+    "Military_Male_01.glb"
+   ]
+  },
+  "Military_Male_03": {
+   "name": "Military_Male_03",
+   "female": false,
+   "bones": 57,
+   "verts": 6961,
+   "tris": 10144,
+   "height": 1.801,
+   "skin": [
+    0.6105,
+    0.2502,
+    0.1356
+   ],
+   "shirt": [
+    0.2407,
+    0.0977,
+    0.0518
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 941803,
+   "files": [
+    "Military_Male_03_c.webp",
+    "Military_Male_03_n.webp",
+    "Military_Male_03_m.png",
+    "Military_Male_03.glb"
+   ]
+  },
+  "Military_Male_04": {
+   "name": "Military_Male_04",
+   "female": false,
+   "bones": 57,
+   "verts": 5805,
+   "tris": 8585,
+   "height": 1.795,
+   "skin": [
+    0.4287,
+    0.1559,
+    0.0704
+   ],
+   "shirt": [
+    0.0126,
+    0.0141,
+    0.0126
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 887068,
+   "files": [
+    "Military_Male_04_c.webp",
+    "Military_Male_04_n.webp",
+    "Military_Male_04_m.png",
+    "Military_Male_04.glb"
+   ]
   }
  },
  "anims": {

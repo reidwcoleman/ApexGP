@@ -1,0 +1,5 @@
+// Every place a part begins at stands free, on a floor, and has a way on: node tools/lastbird/starts.test.mjs
+import { Sim, idle } from '../../src/lastbird/sim.ts'; import { STAGES } from '../../src/lastbird/mission.ts';
+let bad = 0; for (let n = 0; n < STAGES.length; n++) { const s = new Sim(); s.reset(1); if (n) s.mission.skip(n); else s.mission.begin(0); const a = STAGES[n].at, p = s.p, hit = s.s.solids.find((b) => b.on && b.x0 < a.x + 0.3 && b.x1 > a.x - 0.3 && b.z0 < a.z + 0.3 && b.z1 > a.z - 0.3 && b.y0 < a.y + 1.7 && b.y1 > a.y + 0.45), f = s.s.floorUnder(a.x, a.y + 0.3, a.z);
+  for (let i = 0; i < 30; i++) s.step(1 / 60, { ...idle(), yaw: a.yaw }); const moved = Math.hypot(p.x - a.x, p.z - a.z), m = STAGES[n].mark(s), way = m ? s.ways.path(p, { x: m.x, y: m.y - 1.2, z: m.z }, 9000) : [1], ok = !hit && Math.abs(f - a.y) < 0.35 && moved < 0.3 && way; if (!ok) bad++; console.log(ok ? 'ok  ' : 'BAD ', STAGES[n].id, hit ? 'inside ' + hit.m : '', 'floor', f.toFixed(2), 'of', a.y, way ? '' : 'no way on'); }
+process.exit(bad ? 1 : 0);
