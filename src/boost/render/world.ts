@@ -5,6 +5,7 @@ import { GRADE_U } from './grade.ts';
 import type { MapId, MapLook, TimeLook } from './looks.ts';
 import { crossing, dolphins, GROUND_MIAMI, MIAMI_GLSL, rounds } from './miami.ts';
 import { bubbles, CAUSTIC_GLSL, GROUND_COLISEUM, GROUND_JUNGLE, GROUND_REEF, GROUND_TEMPLE, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
+import { crowd, eggStyle } from './eggs.ts';
 import { spirits, type Spirit } from './spirits.ts';
 import { loadRange } from './surround.ts';
 
@@ -444,14 +445,6 @@ void main(){
     p += n * sin(ph) * k;
     #endif
     n.x -= cos(ph) * k * 1.6;
-  }
-  #endif
-  #ifdef W_PEOPLE
-  {
-    // on their feet when it kicks off, everyone to their own beat
-    float r = hv(vId + 3.0);
-    p.z += uEx * abs(sin(uT * (5.0 + r * 4.0) + r * 40.0)) * 0.34 + sin(uT * 1.4 + r * 30.0) * 0.008;
-    p.x += sin(uT * 0.8 + r * 20.0) * 0.02 * p.z;
   }
   #endif
   vN = normalize(mat3(modelMatrix) * mat3(im) * n);
@@ -899,22 +892,6 @@ const FRAG: Record<string, string> = {
     float near = 1.0 - smoothstep(0.3, 0.9, fwidth(q.x) * 196.0);
     c *= mix(1.0, 1.35 * smoothstep(0.52, 0.3, max(abs(f.x), abs(f.y))), near);
     OUT(air(c * 1.35, 0.5))`,
-  people: /* glsl */ `
-    vec3 n = normalize(vN);
-    float r = h1(vId * 1.7 + 2.0), r2 = h1(vId * 2.9 + 11.0);
-    vec3 team = mix(vec3(0.03, 0.16, 0.85), vec3(0.95, 0.24, 0.02), step(vW.z, 0.0));
-    vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
-    // (the temple's are eggs, in the team's colour, white, and something between)
-    bool egg = vCol.a > 0.6 && vCol.a < 0.8;
-    if (egg) sh = r < (uMist > 0.0 ? 0.47 : 0.4) ? team : r < (uMist > 0.0 ? 0.76 : 0.7) ? (uMist > 0.0 ? vec3(0.82, 0.6, 0.74) : vec3(0.78, 0.76, 0.78)) : uMist > 0.0 ? (team.b > team.r ? vec3(0.26, 0.5, 0.74) : vec3(0.85, 0.36, 0.13)) : r < 0.9 ? (team.b > team.r ? vec3(0.24, 0.52, 0.9) : vec3(0.95, 0.5, 0.14)) : mix(team, vec3(0.5, 0.75, 0.72), 0.75);
-    vec3 alb = mix(vCol.rgb * mix(0.4, 1.15, r2), sh, step(0.5, vCol.a));
-    vec3 c = lit(alb, n, egg ? 0.3 : 0.03, 0.9) + (egg ? sh * 0.16 : vec3(0.0));
-    if (vCol.a > 0.2 && vCol.a < 0.4) {
-      // light sticks, in every other hand or so
-      if (r2 > 0.55) discard;
-      c = team * (2.2 + 2.0 * uEx) + 0.25;
-    }
-    OUT(air(c, 1.0))`,
 };
 
 /** Chromebook mode's: a picture looked up and lit by what the corners worked out */
@@ -1099,7 +1076,7 @@ function shader(name: string, defs: Record<string, string> = {}, extra: THREE.Sh
 }
 
 const MATS = new Map<string, THREE.ShaderMaterial>();
-const DEFS: Record<string, string> = { leaf: 'W_LEAF', cloth: 'W_CLOTH', people: 'W_PEOPLE', flat: 'W_FLAT', weed: 'W_WEED' };
+const DEFS: Record<string, string> = { leaf: 'W_LEAF', cloth: 'W_CLOTH', flat: 'W_FLAT', weed: 'W_WEED' };
 /** what a surface is drawn with; `clear`: what stands between an outside camera and the pitch left out */
 function material(name: string, clear = false): THREE.ShaderMaterial {
   const key = name + (clear ? '|clear' : '');
@@ -1223,99 +1200,6 @@ function bakeAll(list: { geo: THREE.BufferGeometry; at: THREE.Matrix4; id: numbe
   return g;
 }
 
-/**
- * Chromebook mode's crowd: each fan a picture on a card turned to the camera, two triangles where the
- * model has a hundred and more, so the stands can be full. The two pictures (one sitting, one up) are taken
- * of the real models the first time (see `take`): shirts are marked in the alpha, to be coloured by fan.
- */
-function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matrix4[][], eggs = false, big = 1): (r: THREE.WebGLRenderer) => void {
-  const rt = new THREE.WebGLRenderTarget(256, 256, { stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-  const n = at[0].length + at[1].length;
-  const g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
-  const a = new Float32Array(n * 4);
-  let k = 0;
-  at.forEach((l, up) => l.forEach((m) => a.set([m.elements[12], m.elements[13], m.elements[14], up], k++ * 4)));
-  g.setAttribute('at', new THREE.InstancedBufferAttribute(a, 4));
-  g.instanceCount = n;
-  const mat = new THREE.ShaderMaterial({
-    name: 'world-fans',
-    side: THREE.DoubleSide,
-    defines: { W_LEAN: '', W_AIR: '1.0', BB_GRADE: '', ...(eggs ? { EGGS: '' } : {}) },
-    uniforms: { ...U, uFans: { value: rt.texture } },
-    vertexShader: VERT.slice(VERT.indexOf('#ifdef W_LEAN'), VERT.indexOf('void main(){'))
-      .replace('#ifdef W_LEAN', 'attribute vec4 at; uniform float uT, uEx; varying vec2 vU; varying vec3 vS;\n#ifdef W_LEAN') + /* glsl */ `
-      void main(){
-        float id = float(gl_InstanceID);
-        float r = h1(id * 1.7 + 2.0), r2 = h1(id * 2.9 + 11.0);
-        vec3 p = at.xyz;
-        p.z += uEx * abs(sin(uT * (5.0 + r * 4.0) + r * 40.0)) * 0.34;
-        vec4 w = modelMatrix * vec4(p, 1.0);
-        vec3 to = normalize(vec3(cameraPosition.x - w.x, 0.0, cameraPosition.z - w.z));
-        float size = (0.94 + 0.14 * r2) * ${big.toFixed(2)};
-        w.xyz += (vec3(to.z, 0.0, -to.x) * (position.x - 0.5) + vec3(0.0, 2.0 * position.y, 0.0)) * size;
-        vU = vec2(((r2 > 0.5 ? position.x : 1.0 - position.x) * 0.96 + 0.02 + 1.0 - at.w) * 0.5, position.y);
-        vec3 team = mix(vec3(0.03, 0.16, 0.85), vec3(0.95, 0.24, 0.02), step(w.z, 0.0));
-        vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
-        vL = lightAt(w.xyz, normalize(to + vec3(0.0, 0.6, 0.0)), 0.95);
-        #ifdef EGGS
-        sh = r < (uMist > 0.0 ? 0.47 : 0.4) ? team : r < (uMist > 0.0 ? 0.76 : 0.7) ? (uMist > 0.0 ? vec3(0.82, 0.6, 0.74) : vec3(0.78, 0.76, 0.78)) : uMist > 0.0 ? (team.b > team.r ? vec3(0.26, 0.5, 0.74) : vec3(0.85, 0.36, 0.13)) : r < 0.9 ? (team.b > team.r ? vec3(0.24, 0.52, 0.9) : vec3(0.95, 0.5, 0.14)) : mix(team, vec3(0.5, 0.75, 0.72), 0.75);
-        vL += 0.16;
-        #endif
-        vS = sh * vL;
-        vL *= 0.7 + 0.5 * r2;
-        vF = hazeAt(w.xyz, 1.0);
-        gl_Position = projectionMatrix * viewMatrix * w;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D uFans; varying vec2 vU; varying vec3 vL, vS; varying vec4 vF;
-      void main(){
-        vec4 t = texture2D(uFans, vU, -0.5);
-        if (t.a < 0.3) discard;
-        gl_FragColor = vec4(t.rgb * t.rgb * mix(vL, vS, smoothstep(0.66, 0.8, t.a)) * vF.a + vF.rgb, 1.0);
-        ${TAIL}
-      }`,
-  });
-  const m = new THREE.Mesh(g, mat);
-  m.frustumCulled = false;
-  m.renderOrder = 1;
-  m.name = 'fans';
-  if (n) group.add(m);
-  let took = false;
-  return (r) => {
-    if (took || !n) return;
-    took = true;
-    const sc = new THREE.Scene();
-    const pm = new THREE.ShaderMaterial({
-      vertexShader: 'attribute vec4 aCol; varying vec4 vC; varying vec3 vN; void main(){ vC = aCol; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      // (lit softly from above and one side; the shirt white, its share of the light all that's kept)
-      fragmentShader: 'varying vec4 vC; varying vec3 vN; void main(){ vec3 n = normalize(vN); float k = 0.62 + 0.3 * n.z + 0.16 * n.x + 0.1 * n.y; bool shirt = vC.a > 0.1; gl_FragColor = vec4((shirt ? vec3(1.0) : vC.rgb) * sqrt(clamp(k, 0.1, 1.0)), shirt ? 1.0 : 0.6); }',
-    });
-    people.forEach((parts, up) => {
-      for (const part of parts ?? []) {
-        const x = new THREE.Mesh(part.geo, pm);
-        x.position.x = up;
-        x.rotation.z = 0.22;
-        sc.add(x);
-      }
-    });
-    // (looking at their faces: along −y, z up; x runs the other way round from there, so the seated one is on the right)
-    const cam = new THREE.OrthographicCamera(-1.5, 0.5, 2, 0, 0.1, 10);
-    cam.up.set(0, 0, 1);
-    cam.position.set(0, 5, 0);
-    cam.lookAt(0, 0, 0);
-    const was = r.getRenderTarget(), cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
-    r.setClearColor(0x4a4a4a, 0);
-    r.setRenderTarget(rt);
-    r.clear();
-    r.render(sc, cam);
-    r.setRenderTarget(was);
-    r.setClearColor(cc, ca);
-    pm.dispose();
-  };
-}
-
 function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -1339,8 +1223,6 @@ export function buildWorld(id: MapId): WorldView {
   const lean = chromebook();
   /** under the open sky: what stands here throws a shade */
   const open = id === 'park' || id === 'jungle' || id === 'temple' || id === 'miami' || id === 'coliseum';
-  /** the fans are eggs */
-  const eggs = id === 'temple' || id === 'coliseum';
   const group = new THREE.Group();
   group.name = 'world-' + id;
   // (the root is in centimetres)
@@ -1458,34 +1340,21 @@ export function buildWorld(id: MapId): WorldView {
     }
   }
 
-  let takeFans: ((r: THREE.WebGLRenderer) => void) | null = null;
-  // the crowds, a seat every 62 cm along each row (the temple's eggs are broader)
-  const people = [kit.get('person_a'), kit.get('person_b')];
-  if (people[0]?.length) {
-    const r = rng(5);
-    const at: THREE.Matrix4[][] = [[], []];
-    const v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), turn = new THREE.Quaternion();
+  // the crowds: eggs along every row (eggs.ts)
+  if (rows.length) {
+    const st = eggStyle(id), r = rng(5), seats: number[] = [];
+    const v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
     for (const m of rows) {
       m.decompose(v, q, s);
-      const gap = id === 'coliseum' ? 1.0 : eggs ? 1.75 : 0.62, n = Math.floor(s.x / gap);
+      const n = Math.max(1, Math.floor(s.x / st.gap)), turn = e.setFromQuaternion(q, 'ZYX').z;
       for (let k = 0; k < n; k++) {
-        if (r() > (id === 'coliseum' ? 0.95 : id === 'temple' ? 0.72 : 0.84)) continue;
-        const p = new THREE.Vector3((k + 0.5) * gap - s.x / 2 + (r() - 0.5) * (id === 'temple' ? 0.9 : 0.1), 0, 0).applyQuaternion(q).add(v);
-        const up = r() < 0.2 ? 1 : 0;
-        const z = (id === 'temple' ? 1.3 : id === 'coliseum' ? 1.22 : 1) * (0.92 + r() * 0.16);
-        at[up].push(new THREE.Matrix4().compose(p, turn.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (r() - 0.5) * 0.5).multiply(q), new THREE.Vector3(z, z, z)));
+        if (r() > st.full) continue;
+        p.set((k + 0.5) * st.gap - (n * st.gap) / 2 + (r() - 0.5) * (id === 'temple' ? 0.9 : 0.1), 0, 0).applyQuaternion(q).add(v);
+        // (whichever way the row was laid out, they look at the pitch)
+        seats.push(p.x, p.y, p.z, -Math.sin(turn) * p.x + Math.cos(turn) * p.y > 0 ? turn + Math.PI : turn);
       }
     }
-    if (lean) takeFans = fans(group, people, at, eggs, id === 'temple' ? 1.3 : id === 'coliseum' ? 1.22 : 1);
-    else at.forEach((list, k) => {
-      for (const part of people[k] ?? []) {
-        if (!list.length) continue;
-        const im = new THREE.InstancedMesh(part.geo, material('people'), list.length);
-        list.forEach((x, i) => im.setMatrixAt(i, x));
-        im.computeBoundingSphere();
-        group.add(im);
-      }
-    });
+    crowd(group, new Float32Array(seats), st, lean, U, { vert: VERT.slice(VERT.indexOf('#ifdef W_LEAN'), VERT.indexOf('/** leaves in the sun')).replace('#ifdef W_LEAN', 'uniform float uT, uEx;\n#ifdef W_LEAN'), common: COMMON, tail: TAIL });
   }
 
   // the ground, out to where the hills (or the haze) take over
@@ -1543,7 +1412,7 @@ export function buildWorld(id: MapId): WorldView {
     for (const m of movers) m(0);
   }
 
-  if (id === 'jungle' || id === 'reef' || eggs) {
+  if (id === 'jungle' || id === 'reef' || id === 'temple' || id === 'coliseum') {
     const run = new THREE.Group();
     run.name = 'movers';
     group.add(run);
@@ -1716,7 +1585,6 @@ export function buildWorld(id: MapId): WorldView {
       want = `${kx},${ky},${kz},${k}`;
     },
     bake(r) {
-      takeFans?.(r);
       if (have === want) return;
       have = want;
       const was = r.getRenderTarget();
