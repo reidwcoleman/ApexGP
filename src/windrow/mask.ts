@@ -14,12 +14,13 @@ class Brush { geo = quadGeo(); n = 0; scene = new THREE.Scene(); constructor(pub
   flush(r: THREE.WebGLRenderer, t: THREE.WebGLRenderTarget, c: THREE.Camera) { if (!this.n) return; this.geo.setDrawRange(0, this.n * 6); this.geo.attributes.position.needsUpdate = this.geo.attributes.aD.needsUpdate = true; r.setRenderTarget(t); r.render(this.scene, c); this.n = 0; } }
 /** x, z, heading, cutting height in cm (0 = blades off) */
 export type Stroke = [number, number, number, number];
+/** the count of what grows, if somebody has done it already */ export interface Counted { grid: Uint8Array<ArrayBuffer>; total: number[] }
 export const DECK = { half: .685, front: .14, back: -.62, chute: .80 };
 export class Mask {
-  short = this.rt(MASK, THREE.RedFormat); lean = this.rt(MASK, THREE.RGBAFormat); clips = this.rt(2048, THREE.RedFormat); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private cutB: Brush; private leanB: Brush; private clipB: Brush; private mulch: Brush;
+  short!: THREE.WebGLRenderTarget; lean!: THREE.WebGLRenderTarget; clips!: THREE.WebGLRenderTarget; private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private cutB: Brush; private leanB: Brush; private clipB: Brush; private mulch: Brush;
   grid = new Uint8Array(GRID * GRID); /* 0 nothing grows, otherwise the lawn + 1, and 128 once it is cut */ total = [0, 0, 0, 0, 0]; done = [0, 0, 0, 0, 0]; strokes: Stroke[] = []; /** square metres ever cut */ area = 0; private prev: { x: number; z: number; h: number } | null = null; private wheel: { x: number; z: number; h: number } | null = null;
   hooks: { cell?: (x: number, z: number) => void } = {};
-  constructor(private r: THREE.WebGLRenderer, private land: Land) {
+  constructor(private r: THREE.WebGLRenderer, private land: Land, size = MASK, private ready?: Counted) { this.short = this.rt(size, THREE.RedFormat); this.lean = this.rt(size, THREE.RGBAFormat); this.clips = this.rt(size / 2, THREE.RedFormat);
     const M = (frag: string, o: Partial<THREE.ShaderMaterialParameters>) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: 'varying vec4 vD; varying vec2 vP;' + HASH + `void main(){ ${frag} }`, depthTest: false, depthWrite: false, side: THREE.DoubleSide, ...o });
     // aD for the cut: how far across (-1..1), height, lean
     this.cutB = new Brush(M('float e=1.-abs(vD.x); if(e*.685<h1(vP*55.)*.022)discard; gl_FragColor=vec4(vD.y+(h1(vP*31.)-.5)*.006);', { blending: THREE.CustomBlending, blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }));
@@ -29,7 +30,7 @@ export class Mask {
     U.uCutH.value = this.short.texture; U.uCutD.value = this.lean.texture; U.uClip.value = this.clips.texture; this.fill();
   }
   private rt(n: number, format: THREE.PixelFormat) { const t = new THREE.WebGLRenderTarget(n, n, { format, type: THREE.UnsignedByteType, depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: false }); t.texture.minFilter = THREE.LinearFilter; return t; }
-  private fill() { const L = this.land; for (let j = 0, i = 0; j < GRID; j++) for (let k = 0; k < GRID; k++, i++) { const x = -HALF + (k + .5) * CELL, z = -HALF + (j + .5) * CELL, g = L.grass(x, z); if (g < .02) continue; const q = lawnAt(x, z); this.grid[i] = q + 1; /* the last hand's breadth along a wall or a trunk is nobody's fault */ if (q && g > .16) this.total[q]++; else if (q) this.grid[i] = 1; } this.clear(); }
+  private fill() { if (this.ready) { this.grid = this.ready.grid; this.total = this.ready.total; this.clear(); return; } const L = this.land; for (let j = 0, i = 0; j < GRID; j++) for (let k = 0; k < GRID; k++, i++) { const x = -HALF + (k + .5) * CELL, z = -HALF + (j + .5) * CELL, g = L.grass(x, z); if (g < .02) continue; const q = lawnAt(x, z); this.grid[i] = q + 1; /* the last hand's breadth along a wall or a trunk is nobody's fault */ if (q && g > .16) this.total[q]++; else if (q) this.grid[i] = 1; } this.clear(); }
   /** unmown again, to look at; the count stays */
   blank() { const k = this.grid.slice(), d = [...this.done], s = this.strokes, a = this.area; this.strokes = []; this.clear(); this.grid.set(k); this.done = d; this.strokes = s; this.area = a; }
   clear() { const r = this.r, old = r.getRenderTarget(), c = new THREE.Color(), a = r.getClearAlpha(); r.getClearColor(c); for (const [t, col, al] of [[this.short, 0xffffff, 1], [this.lean, 0x808000, 1], [this.clips, 0, 0]] as const) { r.setRenderTarget(t); r.setClearColor(new THREE.Color().setHex(col, THREE.LinearSRGBColorSpace), al); r.clear(true, false, false); } r.setClearColor(c, a); r.setRenderTarget(old); for (let i = 0; i < this.grid.length; i++) this.grid[i] &= 127; this.done.fill(0); this.strokes = []; this.area = 0; this.lift(); }
