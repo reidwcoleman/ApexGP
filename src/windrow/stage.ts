@@ -11,7 +11,7 @@ export const HOURS: Hour[] = [
   { id: 'morning', name: 'Early morning', note: 'Mist on the water', sky: 'morning', el: 12, az: -62, sun: [7.0, 4.9, 2.9], fogA: [.85, 1.0, 1.2], fogB: [3.3, 2.5, 1.6], fog: [.00055, .0035, .0042, 5], exp: .58, wind: .18, cloud: .1, sky_: .9, bed: 'amb_breeze' },
   { id: 'soft', name: 'Overcast', note: 'Soft light, no glare', sky: 'soft', el: 50, az: 30, sun: [1.15, 1.12, 1.05], fogA: [1.0, 1.08, 1.2], fogB: [1.25, 1.25, 1.25], fog: [.0005, .004, .0006, 5], exp: .74, wind: .55, cloud: .2, sky_: 1.1, bed: 'amb_breeze' },
 ];
-interface SkyInfo { az: number; el: number; sh: number[][] }
+export interface SkyInfo { az: number; el: number; sh: number[][] }
 /** sky, sun and air for one hour; and the picture everything shiny mirrors */
 export class Light {
   sun = new THREE.DirectionalLight(0xffffff, 1); private infos!: Record<string, SkyInfo>; private pm: THREE.PMREMGenerator; private env: THREE.WebGLRenderTarget | null = null; now = HOURS[0]; private pics: Record<string, THREE.Texture> = {};
