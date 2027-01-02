@@ -83,20 +83,25 @@ export const PHOTO_U = {
 export const MIST_GLSL = /* glsl */ `
 vec3 mistIn(vec3 v, vec3 s){
   float k = clamp(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-4), normalize(vec3(s.x, 0.0, s.z))) * 0.5 + 0.5, 0.0, 1.0);
-  return mix(vec3(0.15, 0.09, 0.31), vec3(0.64, 0.2, 0.34), k * k * k) + vec3(0.2, 0.08, 0.06) * pow(k, 20.0);
+  return mix(vec3(0.13, 0.095, 0.34), vec3(0.52, 0.17, 0.35), k * k * k) + vec3(0.12, 0.035, 0.03) * pow(k, 24.0);
 }`;
 /** a sky's clouds kept and its colours changed for the temple's: plum, rose and coral by how bright they are, duller
  * away from the sun, going down into the mist */
 export const DYE_GLSL = /* glsl */ `
 uniform float uPhotoDye;
-vec3 dyed(vec3 c, vec3 d, float turn){
+vec3 dyed(vec3 c, vec3 d, vec4 sun){
+  float turn = sun.z;
   float l = dot(c, vec3(0.35, 0.45, 0.2));
   vec3 s = vec3(cos(turn * 6.2831853), 0.0, sin(turn * 6.2831853));
   float k = clamp(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), s) * 0.5 + 0.5, 0.0, 1.0);
-  vec3 q = mix(vec3(0.15, 0.07, 0.19), vec3(0.56, 0.185, 0.25), smoothstep(0.07, 0.36, l));
-  q = mix(q, vec3(0.78, 0.27, 0.32), smoothstep(0.3, 1.0, l));
+  vec3 q = mix(vec3(0.15, 0.07, 0.19), vec3(0.43, 0.13, 0.235), smoothstep(0.07, 0.36, l));
+  q = mix(q, vec3(0.62, 0.19, 0.285), smoothstep(0.3, 1.0, l));
   q *= mix(vec3(0.62, 0.72, 1.05), vec3(1.0), smoothstep(0.05, 0.75, k)) * mix(vec3(1.0), vec3(0.66, 0.62, 0.9), smoothstep(0.2, 0.95, d.y));
-  return mix(mistIn(d, s) * 1.06, q, smoothstep(-0.01, 0.2, d.y));
+  q = mix(mistIn(d, s) * 1.06, q, smoothstep(-0.01, 0.2, d.y));
+  // (the sun itself: a clean pale disc a little above the cloud)
+  float sd = dot(d, normalize(vec3(s.x, tan(sun.w), s.z)));
+  q += vec3(0.4, 0.13, 0.12) * pow(max(sd, 0.0), 420.0);
+  return mix(q, vec3(1.25, 1.0, 0.98), smoothstep(0.99896, 0.99912, sd) * smoothstep(-0.012, 0.006, d.y));
 }`;
 
 export const PHOTO_GLSL = MIST_GLSL + DYE_GLSL + /* glsl */ `
@@ -107,7 +112,7 @@ vec3 photoAt(vec3 d){
   e = e < uPhotoSun.w ? e * uPhotoSun.y / uPhotoSun.w : uPhotoSun.y + (e - uPhotoSun.w) * (1.5708 - uPhotoSun.y) / (1.5708 - uPhotoSun.w);
   vec3 c = texture2D(tPhoto, vec2(atan(d.z, d.x) / 6.2831853 - uPhotoSun.z + uPhotoSun.x, 1.0 - (1.5708 - e) / 1.6406)).rgb;
   c *= c * uPhotoGain;
-  return uPhotoDye > 0.5 ? dyed(c, d, uPhotoSun.z) : c;
+  return uPhotoDye > 0.5 ? dyed(c, d, uPhotoSun) : c;
 }
 vec3 photoSky(vec3 d, float t){
   #ifndef BB_CUBE
@@ -158,7 +163,7 @@ export function hangSky(t: TimeLook): boolean {
   PHOTO_U.tPhoto.value = tex;
   PHOTO_U.uPhotoDye.value = p.dye ? 1 : 0;
   PHOTO_U.uPhotoGain.value.set(p.gain[0] * k, p.gain[1] * k, p.gain[2] * k);
-  const [x, y, z] = t.keyDir;
+  const [x, y, z] = (t.sunAt ?? t.keyDir);
   // (an overcast sky's sun is nowhere in particular: the picture isn't stretched for it)
   const flat = p.id === 'cloudy' || p.id === 'rain' || p.id === 'snow';
   const el = (s.el * Math.PI) / 180;

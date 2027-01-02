@@ -317,7 +317,7 @@ export class Stage {
     this.day = t.day > 0.5;
     const sc = this.scene;
     const u = this.skyU;
-    u.uSun.value.set(...t.keyDir);
+    u.uSun.value.set(...(t.sunAt ?? t.keyDir));
     u.uZen.value.setRGB(...t.zenith);
     u.uHor.value.setRGB(...t.horizon);
     u.uGlow.value.setRGB(...t.glow);
@@ -1065,7 +1065,7 @@ export class Stage {
                 // (a photograph: read straight off, no cube between)
                 vec3 c = texture2D(tPhoto, vPh).rgb;
                 c *= c * uPhotoGain;
-                if (uPhotoDye > 0.5) c = dyed(c, d, uPhotoSun.z);
+                if (uPhotoDye > 0.5) c = dyed(c, d, uPhotoSun);
                 float sd = max(dot(d, uSun), 0.0), cl = 0.6;
                 c = mix(c, uHor, uMist * (1.0 - 0.3 * smoothstep(0.05, 0.9, h)));
                 c += uSunCol * (pow(sd, 1600.0) * uDisc + pow(sd, 90.0) * min(uDisc, 1.0) * 0.45);
@@ -1090,6 +1090,8 @@ export class Stage {
     // stadium already covers; drawn first, it shaded the whole screen only to be painted over)
     s.renderOrder = 100;
     s.frustumCulled = false;
+    // (always round whoever's looking: from up in the stands the sun would otherwise hang degrees off its light)
+    s.onBeforeRender = (_r, _s, cam) => void s.matrixWorld.copyPosition(cam.matrixWorld);
     return s;
   }
 

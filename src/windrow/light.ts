@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { HALF } from './world';
+import { LEAN } from './root';
+import { GLSL_LEAN } from './lean/glsl';
 
 /** One set of numbers shared by everything that is drawn: the time, the sun, the sky's light, the shadows, the mown state of the lawn. */
 const v4 = (x = 0, y = 0, z = 0, w = 0) => new THREE.Vector4(x, y, z, w), tex = null as THREE.Texture | null;
@@ -8,12 +10,12 @@ export const U = {
   uSky: { value: tex }, uFogA: { value: new THREE.Vector3() }, uFogB: { value: new THREE.Vector3() }, uFog: { value: v4() /* density, falloff, mist over the lake, its height */ },
   uShA: { value: tex }, uShAM: { value: new THREE.Matrix4() }, uShB: { value: tex }, uShBM: { value: new THREE.Matrix4() }, uShR: { value: new THREE.Vector2(1, 1) },
   uZone: { value: tex }, uKinds: { value: tex }, uLand: { value: tex }, uCutH: { value: tex }, uCutD: { value: tex }, uClip: { value: tex }, uNoise: { value: tex },
-  uWind: { value: new THREE.Vector3(.8, .6, .5) /* direction, strength */ }, uMower: { value: v4(0, 0, 0, 1) /* x z sin cos */ }, uBlades: { value: 0 }, uCloud: { value: .6 }, uMowY: { value: 0 }, uClear: { value: .3 }, uPix: { value: .001 /* width of a pixel at one metre */ }, uEye: { value: new THREE.Vector3() },
+  uWind: { value: new THREE.Vector3(.8, .6, .5) /* direction, strength */ }, uMower: { value: v4(0, 0, 0, 1) /* x z sin cos */ }, uBlades: { value: 0 }, uCloud: { value: .6 }, uMowY: { value: 0 }, uClear: { value: .3 }, uPix: { value: .001 /* width of a pixel at one metre */ }, uEye: { value: new THREE.Vector3() }, uExp: { value: 1 /* light renderer only */ },
 };
 export type Uniforms = Record<string, { value: unknown }>;
 
 /** the sun's share of light at a place: trees and house (one big map, drawn when the light changes), mower (a small map, every frame), clouds */
-export const GLSL_LIGHT = /* glsl */`
+export const GLSL_LIGHT = LEAN ? GLSL_LEAN : /* glsl */`
 uniform float uTime,uYaw,uCloud,uPix,uBlades,uMowY; uniform vec3 uSun,uSunCol,uBounce,uFogA,uFogB,uWind,uEye; uniform vec3 uSH[9]; uniform vec4 uFog,uMower; uniform vec2 uShR;
 uniform highp sampler2DShadow uShA,uShB; uniform mat4 uShAM,uShBM; uniform sampler2D uNoise,uSky;
 float cloudAt(vec2 p){ vec2 q=p*.0035+uTime*uWind.xy*.0016; float n=texture(uNoise,q).r*.65+texture(uNoise,q*2.7+.3).g*.35; return mix(1.,smoothstep(.36,.58,n)*.72+.28,uCloud); }

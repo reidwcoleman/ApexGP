@@ -644,7 +644,7 @@ function pitch(): THREE.Mesh {
     dl = min(dl, r - 60.0);
     if (gb.y >= 0.0) dl = min(dl, abs(box) - lw);
     if (abs(P.y) <= ${ARENA.Y.toFixed(1)} - 1150.0) dl = min(dl, arc - lw);
-    if (uPattern < 0.5) dl = 1e4;
+    if (uPattern < 0.5 || (uPattern > 2.5 && uPattern < 3.5)) dl = 1e4;
     #ifndef BB_LEAN
     // (full mode, close in: a painted edge on grass is ragged, blade by blade, not ruled)
     if (abs(dl) < 8.0 && synth < 0.5) dl += (bbNoise(P * vec2(0.55, 0.4) + 7.0) - 0.5) * 3.2 * (1.0 - smoothstep(0.6, 2.5, fw));
@@ -1341,8 +1341,8 @@ float bbLineD(vec2 P) {
   dl = min(dl, r - 60.0);
   if (gb.y >= 0.0) dl = min(dl, abs(box) - 22.0);
   if (abs(P.y) <= ${ARENA.Y.toFixed(1)} - 1150.0) dl = min(dl, arc - 22.0);
-  // (the coliseum has no painted lines: its paths are what you steer by)
-  return uPattern < 0.5 ? 1e4 : dl;
+  // (the coliseum and the temple have no painted lines: their paths are what you steer by)
+  return uPattern < 0.5 || (uPattern > 2.5 && uPattern < 3.5) ? 1e4 : dl;
 }`;
 
 /** the grass blades' turf colour over the whole pitch, baked once per look (rgb: the colour, its

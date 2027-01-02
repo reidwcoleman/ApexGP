@@ -167,52 +167,65 @@ export const templePaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatte
     #define BB_T(d) (1.0 - smoothstep(-paa, paa, d))
     vec2 a_ = abs(P);
     float gy = ${Y.toFixed(1)} - a_.y, r_ = length(P), an = atan(P.y, P.x);
-    vec3 tm = P.y < 0.0 ? vec3(0.02, 0.085, 0.66) : vec3(0.72, 0.13, 0.03);
-    vec3 pale = vec3(0.66, 0.5, 0.64), rose = vec3(0.56, 0.06, 0.14), lane = col * vec3(1.5, 1.95, 1.6), deep = col * vec3(0.6, 0.86, 1.02);
-    // the field inside the lanes, a deeper blue-green, in broad facets
+    vec3 tm = P.y < 0.0 ? vec3(0.015, 0.07, 0.72) : vec3(0.7, 0.115, 0.03);
+    vec3 pale = vec3(0.56, 0.42, 0.6), rose = vec3(0.5, 0.05, 0.16), lane = col * vec3(1.15, 1.35, 1.3), deep = col * vec3(0.42, 0.5, 0.75);
+    // the field: dark slate-green, in broad facets, warmer on the orange half
     float fac = fract(sin(dot(floor(vec2(P.x + P.y * 0.6, P.x - P.y * 0.6) / 1150.0), vec2(12.99, 78.23))) * 437.5);
-    col = mix(col, deep, 0.25 + 0.6 * fac);
-    // the winding lanes, the same way round from either end
-    float q = P.x * sign(P.y);
-    float sw = smoothstep(500.0, 1100.0, a_.y);
-    float cx = 2350.0 + 820.0 * sin((a_.y - 800.0) * 0.00152) * sign(q) * sw;
-    float dl = abs(a_.x - cx) * (0.84 + 0.16 * cos((a_.y - 800.0) * 0.00304));
-    // (the lane across the middle, out to the walls)
-    float dm = a_.y;
-    float inS = dl - 300.0, inM = dm - 250.0, all_ = min(inS, inM);
-    col = mix(col, lane, BB_T(all_));
-    float kerb = BB_T(abs(inS) - 24.0) * step(0.0, inM) + BB_T(abs(inM) - 17.0) * smoothstep(-paa, paa, inS);
-    float hedge = BB_T(abs(inS - 62.0) - 34.0) * step(0.0, inM - 60.0);
-    col = mix(col, vec3(0.03, 0.085, 0.035) * (0.5 + 1.1 * ${nz}(P * 0.06)), hedge * 0.85);
-    col = mix(col, pale, kerb * 0.92 * (0.86 + 0.14 * step(0.12, fract((a_.y + a_.x * 0.4) / 260.0))));
-    col = mix(col, pale * 0.9, BB_T(abs(inM - 150.0) - 9.0) * step(0.5, fract(P.x / 330.0)) * smoothstep(1540.0, 1600.0, r_) * 0.8);
-    // team lines: an arc round each goal, a pair swept over from the wings
-    vec2 g_ = vec2(P.x, gy);
-    float rg = length(g_);
-    float tl = BB_T(abs(rg - 2480.0) - 11.0) + BB_T(abs(rg - 2555.0) - 11.0) + BB_T(abs(length(vec2(a_.x - 4700.0, a_.y - 600.0)) - 2900.0) - 11.0) * step(r_, 4200.0);
-    col = mix(col, tm, min(tl, 1.0) * 0.85 * (1.0 - BB_T(all_) * 0.6));
-    // the seal before each goal: rings, a lattice within
-    vec2 s_ = vec2(P.x, gy - 1010.0);
-    float rs = length(s_);
-    float lat = max(BB_T(abs(abs(fract((s_.x + s_.y) / 190.0) - 0.5) * 190.0 - 60.0) - 15.0), BB_T(abs(abs(fract((s_.x - s_.y) / 190.0) - 0.5) * 190.0 - 60.0) - 15.0));
-    float seal = BB_T(rs - 640.0);
-    col = mix(col, mix(deep, tm, 0.45), seal * 0.9);
-    col = mix(col, tm * 1.25, max(lat * BB_T(rs - 330.0), max(BB_T(abs(rs - 390.0) - 24.0), max(BB_T(abs(rs - 610.0) - 30.0), BB_T(abs(rs - 500.0) - 38.0) * step(0.3, fract(atan(s_.y, s_.x) * 3.8197))))));
-    // the middle: navy, the key pattern round it, then pale stone with a lattice of rose
-    col = mix(col, deep * vec3(0.7, 0.75, 1.3), BB_T(r_ - 1510.0));
-    col = mix(col, pale, BB_T(abs(r_ - 1492.0) - 24.0) * 0.95);
-    vec2 k_ = vec2(fract(an * 36.0 / 6.2831853), (r_ - 1165.0) / 225.0);
+    col = mix(col * vec3(0.66, 0.66, 0.8), deep, 0.3 + 0.5 * fac);
+    // (traced off a picture of the real thing flattened to a plan) a lane in a C in front of each goal, its back
+    // bowed round the centre circle; a band all round the edge; one across the middle
+    vec2 b_ = vec2(a_.x - 1290.0, 1900.0 - a_.y);
+    float box_ = length(max(b_, 0.0)) + min(max(b_.x, b_.y), 0.0) - 600.0, disc = 1620.0 - r_;
+    float h_ = clamp(0.5 + 0.5 * (box_ - disc) / 260.0, 0.0, 1.0);
+    float dc = mix(disc, box_, h_) + 260.0 * h_ * (1.0 - h_);
+    float pe = min(min(3400.0 - a_.x, 4450.0 - a_.y), (6950.0 - a_.x - a_.y) * 0.7071);
+    float eg = min(min(3790.0 - a_.x, 4850.0 - a_.y), (7600.0 - a_.x - a_.y) * 0.7071);
+    vec2 s_ = vec2(P.x, gy - 250.0);
+    float rs = length(s_), in_ = smoothstep(-paa, paa, pe), away = smoothstep(-paa, paa, rs - 1265.0);
+    float lan = max(BB_T(abs(dc + 150.0) - 150.0) * in_, 1.0 - in_);
+    lan = max(lan, BB_T(abs(rs - 1100.0) - 165.0));
+    float mid = BB_T(a_.y - 130.0) * smoothstep(-paa, paa, r_ - 590.0);
+    // team lines: an arc out in front of each goal and a spoke up its middle, sweeps out of the centre to the corners
+    float tl = BB_T(abs(length(vec2(P.x, a_.y - 1800.0)) - 1680.0) - 13.0) * step(2450.0, a_.y);
+    tl = max(tl, BB_T(a_.x - 12.0) * step(1930.0, a_.y) * step(a_.y, 3480.0));
+    tl = max(tl, BB_T(abs(length(vec2(a_.y - 3452.0, a_.x - 424.0)) - 2999.0) - 13.0) * step(1300.0, a_.x) * step(a_.y, 2600.0) * step(a_.x, 3390.0));
+    tl = max(tl, BB_T(abs(a_.x - 2290.0 + (a_.y - 300.0) * 0.235) - 12.0) * step(235.0, a_.y) * step(a_.y, 1780.0) * step(1895.0, a_.x));
+    tl = max(tl, BB_T(abs(a_.x - 3020.0) - 12.0) * step(2000.0, a_.y) * step(a_.y, 3900.0));
+    col = mix(col, tm, tl * 0.8 * (1.0 - lan));
+    col = mix(col, lane, max(lan, mid));
+    // kerbs: pale on the outer side of a lane, faint on the inner, dashed round the edge
+    float dash = 0.72 + 0.28 * step(0.3, fract((a_.x + a_.y) / 150.0));
+    float kb = BB_T(abs(dc) - 17.0) * in_ * away;
+    kb = max(kb, BB_T(abs(dc + 300.0) - 9.0) * in_ * away * 0.45);
+    kb = max(kb, BB_T(abs(pe) - 14.0) * away * dash);
+    kb = max(kb, BB_T(abs(eg) - 22.0) * step(0.34, fract((a_.x > 3700.0 ? a_.y : a_.x) / 118.0)) * step(960.0, rs));
+    kb = max(kb, (BB_T(abs(a_.y - 130.0) - 10.0) + BB_T(abs(a_.y - 232.0) - 8.0) * 0.5 * dash) * smoothstep(-paa, paa, r_ - 590.0) * step(a_.x, 3400.0));
+    kb = max(kb, BB_T(abs(rs - 1270.0) - 9.0) * 0.5 * dash);
+    col = mix(col, pale, min(kb, 1.0) * 0.9);
+    col = mix(col, vec3(0.012, 0.01, 0.022), BB_T(eg + 46.0) * 0.55);
+    // the seal before each goal: half a disc of squared-off coils in the team's colour, a pale ring round it
+    if (rs < 960.0) {
+      float q = rs / 118.0, ring = floor(q), f = abs(fract(q) - 0.5) * 2.0;
+      float gap = step(abs(fract(atan(s_.y, s_.x) / 6.2831853 * (3.0 + mod(ring, 3.0)) + ring * 0.37) - 0.5), 0.07);
+      float on = max(smoothstep(-0.14, 0.14, 0.52 - f) * (1.0 - gap), gap * step(1.0, ring) * 0.9);
+      col = mix(col, mix(deep * 0.6 + tm * 0.16, tm * 1.25, on), BB_T(rs - 900.0));
+      col = mix(col, pale, BB_T(abs(rs - 925.0) - 19.0));
+    }
+    // the middle: dark, a ring of key pattern (each half its team's), pale rings round it, a rose window in pale stone
+    col = mix(col, deep * vec3(0.7, 0.75, 1.3), BB_T(r_ - 1400.0) * (1.0 - mid) * (1.0 - tl));
+    col = mix(col, pale, (BB_T(abs(r_ - 1415.0) - 9.0) + BB_T(abs(r_ - 1492.0) - 9.0) * 0.6) * (1.0 - mid) * 0.8);
+    vec2 k_ = vec2(fract(an * 36.0 / 6.2831853), (r_ - 1140.0) / 200.0);
     if (k_.y > 0.0 && k_.y < 1.0) {
       vec2 c_ = floor(k_ * vec2(6.0, 5.0));
       float on = c_.y < 0.5 ? 1.0 : c_.y < 1.5 ? step(c_.x, 0.5) : c_.y < 2.5 ? step(c_.x, 4.5) * (1.0 - step(0.5, c_.x) * step(c_.x, 1.5)) : c_.y < 3.5 ? step(c_.x, 0.5) + step(3.5, c_.x) * step(c_.x, 4.5) : step(c_.x, 4.5);
-      col = mix(col, tm * 1.3, mix(on, 0.6, smoothstep(20.0, 60.0, paa)) * 0.95);
+      col = mix(col, tm * 1.3, mix(on, 0.62, smoothstep(20.0, 60.0, paa)) * 0.95 * (1.0 - mid));
     }
-    col = mix(col, tm, BB_T(abs(r_ - 940.0) - 11.0));
-    col = mix(col, pale, BB_T(r_ - 640.0));
+    col = mix(col, pale * 1.12, BB_T(r_ - 600.0));
+    float tooth = step(0.5, fract(an * 24.0 / 6.2831853)) * BB_T(abs(r_ - 505.0) - 42.0);
+    col = mix(col, rose * 0.55, tooth * 0.75);
     float la = max(BB_T(abs(abs(fract(P.x / 170.0) - 0.5) * 170.0 - 42.0) - 13.0), BB_T(abs(abs(fract(P.y / 170.0) - 0.5) * 170.0 - 42.0) - 13.0));
-    float spoke = BB_T(abs(abs(fract(an * 8.0 / 6.2831853) - 0.5) * r_ * 0.785) - 16.0);
-    col = mix(col, mix(pale * 0.9, rose, la), BB_T(r_ - 300.0));
-    col = mix(col, rose, max(max(BB_T(abs(r_ - 320.0) - 20.0), BB_T(abs(r_ - 600.0) - 15.0)), spoke * BB_T(r_ - 590.0) * smoothstep(-paa, paa, r_ - 400.0)));
+    col = mix(col, mix(pale * 0.75, rose, 0.35 + 0.65 * la), BB_T(r_ - 300.0));
+    col = mix(col, rose, max(BB_T(abs(r_ - 318.0) - 20.0), BB_T(abs(r_ - 590.0) - 12.0)));
     col *= 0.93 + 0.14 * ${nz}(P * 0.07);
   }`;
 
@@ -348,7 +361,11 @@ export const GROUND_JUNGLE = /* glsl */ `
  * cloud, from above */
 export const GROUND_TEMPLE = /* glsl */ `
   vec2 P = vec2(vW.x, -vW.z);
-  float e = length(P / vec2(80.0, 90.0)), r = length(P);
+  // (how far in from the lake's wall, as blender/boosttemple.py E2() runs it; e: 1 at the wall)
+  vec2 l_ = vec2(-8.7 - P.x, abs(P.y - 10.0) - 40.0);
+  float ld = l_.x > 0.0 ? length(max(l_, 0.0)) - 57.0 + min(max(l_.x, l_.y), 0.0) : l_.y - 57.0;
+  ld = max(ld, P.x - 76.0);
+  float e = 1.0 + ld / 85.0, r = length(P);
   vec3 q_ = vW - cameraPosition;
   float d_ = length(q_);
   vec3 v = q_ / d_;
@@ -360,27 +377,27 @@ export const GROUND_TEMPLE = /* glsl */ `
   float n1 = texture2D(uNoise, w_ / 900.0).r, n2 = texture2D(uNoise, w_ / 330.0 + 0.3).g, n3 = texture2D(uNoise, (w_ + uSunDir.xz * vec2(16.0, -16.0)) / 330.0 + 0.3).g;
   // (smoothing out with distance, or the banks line up in rows)
   float soft = exp(-d_ / 420.0);
-  vec3 cloud = hazeC * (0.99 + (0.34 * (n1 * 0.5 + n2 * 0.5) - 0.17 + (n2 - n3) * 0.9) * soft);
+  vec3 cloud = hazeC * (0.99 + (0.16 * (n1 * 0.5 + n2 * 0.5) - 0.08 + (n2 - n3) * 0.22) * soft);
   vec3 c = cloud;
   float wat = 1.0 - smoothstep(1.28, 1.62, e);
   if (wat > 0.0) {
     vec3 a = texture2D(uNoise, P / 23.0 + uT * vec2(0.008, 0.005)).rgb, b = texture2D(uNoise, P / 7.3 - uT * vec2(0.013, 0.006)).rgb;
-    vec3 n = normalize(vec3((a.r - 0.5) * 0.16 + (b.g - 0.5) * 0.1, 1.0, (a.g - 0.5) * 0.16 + (b.b - 0.5) * 0.1));
+    vec3 n = normalize(vec3((a.r - 0.5) * 0.06 + (b.g - 0.5) * 0.035, 1.0, (a.g - 0.5) * 0.06 + (b.b - 0.5) * 0.035));
     vec3 rr = reflect(v, n);
     float fr = 0.05 + 0.95 * pow(1.0 - max(dot(-v, n), 0.0), 4.0);
     vec3 L = uSunCol * 0.35 + uSky;
-    vec3 wc = vec3(0.075, 0.07, 0.05) * L * (0.75 + 0.5 * a.b);
+    vec3 wc = vec3(0.034, 0.07, 0.056) * L * (0.75 + 0.5 * a.b);
     // (what stands round it, dark at its foot; the sky over that)
-    vec3 sky = mix(vec3(0.07, 0.045, 0.09), mix(hazeC, uZen * 1.3, smoothstep(0.3, 0.9, rr.y)), smoothstep(0.12, 0.42, rr.y + 0.12 * (a.r - 0.5)));
+    vec3 sky = mix(vec3(0.07, 0.045, 0.09), mix(hazeC * 0.5, uZen * 1.3, smoothstep(0.3, 0.9, rr.y)), smoothstep(0.12, 0.42, rr.y + 0.12 * (a.r - 0.5)));
     if (P.x > 30.0) sky = mix(sky, hazeC * 1.1, smoothstep(0.25, 0.0, abs(atan(rr.z, rr.x))) * 0.6);
-    c = wc + sky * fr;
-    c += uSunCol * pow(max(dot(rr, uSunDir), 0.0), 90.0) * 1.6;
+    c = wc + sky * vec3(0.72, 0.95, 1.05) * fr;
+    c += uSunCol * pow(max(dot(rr, uSunDir), 0.0), 60.0) * 0.5;
     // the team's lights in the water under its walls and its bridge
     vec3 team = P.y < 0.0 ? vec3(0.03, 0.16, 1.0) : vec3(1.0, 0.2, 0.03);
     float o = octD(P);
     c += team * (exp(-abs(o - 7.5) * 0.35) * 0.16 * smoothstep(20.0, 52.0, abs(P.y)) + exp(-max(1.0 - e, 0.0) * 26.0) * 0.1 * smoothstep(-20.0, 30.0, -P.x + abs(P.y)) * step(e, 1.02)) * (0.6 + 0.8 * b.r);
     // white water where the gorge comes in
-    float gf = length((P - vec2(-84.0, 0.0)) * vec2(0.75, 1.0));
+    float gf = length((P - vec2(-62.0, 20.0)) * vec2(0.75, 0.9));
     c = mix(c, vec3(0.9, 0.86, 0.95) * L * 1.1, smoothstep(0.62, 0.95, (a.r * 0.5 + b.g * 0.5) * 0.7 + 0.6 * exp(-max(gf - 5.0, 0.0) * 0.14)) * step(gf, 32.0));
     // lily pads in the slack water by the shores, petals come down among them
     float sh_ = smoothstep(0.84, 0.99, e) + 0.8 * exp(-max(o - 7.4, 0.0) * 0.5);
@@ -395,7 +412,7 @@ export const GROUND_TEMPLE = /* glsl */ `
     float pad = (1.0 - smoothstep(0.3 * h.z + 0.1, 0.3 * h.z + 0.13 + fg, length(f2))) * step(0.12, abs(atan(f2.y, f2.x) - 1.0 - h.x));
     c = mix(c, mix(vec3(0.09, 0.17, 0.05), vec3(0.62, 0.2, 0.36), step(0.86, h.x)) * L * (0.8 + 0.5 * h.y), pad * step(h.y, raft) * (1.0 - smoothstep(0.35, 1.1, fg)) + raft * 0.3 * smoothstep(0.35, 1.1, fg));
     }
-    c = mix(c, hazeC, min(1.0 - exp(-d_ * uHaze), 0.9));
+    c = mix(c, hazeC, min(1.0 - exp(-d_ * uHaze - mistDepth(vW)), 0.9));
     c = mix(cloud, c, wat);
   }
   OUT(c)`;

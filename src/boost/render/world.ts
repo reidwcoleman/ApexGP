@@ -335,7 +335,7 @@ export const setScreenTexture = (t: THREE.Texture) => (U.uScreen.value = t);
 /** the coliseum's: each end stands in its team's light, blue and gold */
 const SPLIT_GLSL = /* glsl */ `
 uniform float uSplit;
-vec3 splitAt(vec3 w){ return mix(vec3(1.0), w.z > 0.0 ? vec3(0.62, 0.9, 1.6) : vec3(1.2, 0.96, 0.72), uSplit * smoothstep(2.0, 80.0, abs(w.z))); }`;
+vec3 splitAt(vec3 w){ return mix(vec3(1.0), w.z > 0.0 ? vec3(0.5, 0.88, 1.8) : vec3(1.24, 0.97, 0.7), uSplit * smoothstep(2.0, 80.0, abs(w.z))); }`;
 
 const VERT = /* glsl */ `
 attribute vec4 aCol;
@@ -363,6 +363,8 @@ vec3 lightAt(vec3 w, vec3 n, float ao){
 }
 ${MIST_GLSL}
 vec3 mistAt(vec3 v){ return mistIn(v, uSunDir); }
+// (it lies out past the bowl, deep at the peaks' feet, thinning as they rise; a breath of it on the lake)
+float mistDepth(vec3 w){ return uMist * (1.5 * max(length(w.xz) - 232.0, 0.0) * exp(-max(w.y + 8.0, 0.0) / 62.0) + 4.0 * exp(-max(w.y, 0.0) / 7.0)); }
 vec4 hazeAt(vec3 w, float k){
   vec3 q = w - cameraPosition;
   float d = length(q);
@@ -371,7 +373,7 @@ vec4 hazeAt(vec3 w, float k){
   vec3 fc = uFogCol + uSunCol * s * s * s * 0.12 + mix(MAGE, CYAN, 0.5 + 0.5 * sin(atan(q.z, q.x) * 2.0 + 0.6)) * uNeon * 0.17 * exp(-max(w.y, 0.0) / 75.0);
   if (uMist > 0.0) {
     fc = mistAt(q / d);
-    f = 1.0 - (1.0 - f) * exp(-uMist * max(d - 105.0, 0.0) * exp(-max(w.y + 4.0, 0.0) / 30.0));
+    f = 1.0 - (1.0 - f) * exp(-mistDepth(w));
   }
   return vec4(fc * f, 1.0 - f);
 }
@@ -546,6 +548,8 @@ vec3 lit(vec3 alb, vec3 n, float gloss, float ao){
 }
 ${MIST_GLSL}
 vec3 mistAt(vec3 v){ return mistIn(v, uSunDir); }
+// (it lies out past the bowl, deep at the peaks' feet, thinning as they rise; a breath of it on the lake)
+float mistDepth(vec3 w){ return uMist * (1.5 * max(length(w.xz) - 232.0, 0.0) * exp(-max(w.y + 8.0, 0.0) / 62.0) + 4.0 * exp(-max(w.y, 0.0) / 7.0)); }
 #ifdef W_LEAN
 varying vec3 vL; varying vec4 vF; varying float vKind;
 #define air(c, k) ((c) * vF.a + vF.rgb)
@@ -559,7 +563,7 @@ vec3 air(vec3 c, float k){
   fc += mix(MAGE, CYAN, 0.5 + 0.5 * sin(atan(q.z, q.x) * 2.0 + 0.6)) * uNeon * 0.17 * exp(-max(vW.y, 0.0) / 75.0);
   if (uMist > 0.0) {
     fc = mistAt(q / d);
-    f = 1.0 - (1.0 - f) * exp(-uMist * max(d - 105.0, 0.0) * exp(-max(vW.y + 4.0, 0.0) / 30.0));
+    f = 1.0 - (1.0 - f) * exp(-mistDepth(vW));
   }
   return mix(c, fc, clamp(f, 0.0, 0.985));
 }
@@ -586,13 +590,20 @@ float stoneAt(float gl, vec3 w, vec3 n){
     if (gl < 0.13) return mix(0.93, (0.88 + 0.18 * h1(floor(t))) * mix(0.55, 1.0, smoothstep(0.0, 0.16 + wd, f)), k);
     return mix(0.95, 0.86 + 0.24 * smoothstep(0.5, 0.2, abs(f - 0.5)) - 0.2 * smoothstep(0.42, 0.5, abs(f - 0.5)), k) * (0.88 + 0.2 * vn(w.xz * 0.9 + w.y));
   }
-  if (abs(gl - 0.07) > 0.003 || abs(n.y) > 0.8) return 1.0;
-  vec2 p = vec2(abs(n.x) > abs(n.z) ? w.z : w.x, w.y) / vec2(2.6, 1.25);
+  if (abs(gl - 0.098) < 0.002) {
+    // (little tiles, chequered)
+    vec2 t = (abs(n.y) > 0.7 ? w.xz : vec2(abs(n.x) > abs(n.z) ? w.z : w.x, w.y)) / 0.78;
+    float wd = max(fwidth(t.x), fwidth(t.y));
+    return mix(0.68 + 0.5 * mod(floor(t.x) + floor(t.y), 2.0) + 0.1 * h1(floor(t.x) * 7.0 + floor(t.y)), 0.95, smoothstep(0.35, 1.0, wd));
+  }
+  bool flag_ = abs(gl - 0.0902) < 0.002;
+  if ((abs(gl - 0.07) > 0.003 || abs(n.y) > 0.8) && !flag_) return 1.0;
+  vec2 p = flag_ ? vec2(w.x + w.z * 0.5, w.z - w.x * 0.5) * 0.9 / vec2(3.9, 2.2) : vec2(abs(n.x) > abs(n.z) ? w.z : w.x, w.y) / vec2(2.6, 1.25);
   float r = floor(p.y);
   p.x += 0.5 * mod(r, 2.0) + 0.2 * h1(r);
   vec2 f = 0.5 - abs(fract(p) - 0.5), fw = fwidth(p);
   float e = min(f.x * 2.08, f.y), w_ = max(fw.x, fw.y);
-  return mix(mix(0.42, 0.78 + 0.45 * h2(vec2(floor(p.x), r)), smoothstep(0.02, 0.07 + w_, e)), 0.93, smoothstep(0.3, 0.9, w_));
+  return mix(mix(flag_ ? 0.66 : 0.5, (flag_ ? 0.74 : 0.78) + 0.42 * h2(vec2(floor(p.x), r)), smoothstep(0.02, 0.07 + w_, e)), 0.93, smoothstep(0.3, 0.9, w_));
 }
 /** wild things, by their gloss: 0.043 dry rock, 0.04 bare rock (beds of it, cracks down it, moss where it's damp or level), 0.03 a far
  * roof of leaves (crowns on crowns, lit on the sun's side). What to multiply the colour by */
@@ -890,7 +901,7 @@ const FRAG: Record<string, string> = {
     vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
     // (the temple's are eggs, in the team's colour, white, and something between)
     bool egg = vCol.a > 0.6 && vCol.a < 0.8;
-    if (egg) sh = r < 0.56 ? team : r < 0.84 ? (uMist > 0.0 ? vec3(0.7, 0.55, 0.62) : vec3(0.78, 0.76, 0.78)) : uMist > 0.0 ? mix(team, vec3(0.6), 0.5) : mix(team, vec3(0.5, 0.7, 0.75), 0.6);
+    if (egg) sh = r < (uMist > 0.0 ? 0.47 : 0.4) ? team : r < (uMist > 0.0 ? 0.76 : 0.7) ? (uMist > 0.0 ? vec3(0.82, 0.6, 0.74) : vec3(0.78, 0.76, 0.78)) : uMist > 0.0 ? (team.b > team.r ? vec3(0.26, 0.5, 0.74) : vec3(0.85, 0.36, 0.13)) : r < 0.9 ? (team.b > team.r ? vec3(0.24, 0.52, 0.9) : vec3(0.95, 0.5, 0.14)) : mix(team, vec3(0.5, 0.75, 0.72), 0.75);
     vec3 alb = mix(vCol.rgb * mix(0.4, 1.15, r2), sh, step(0.5, vCol.a));
     vec3 c = lit(alb, n, egg ? 0.3 : 0.03, 0.9) + (egg ? sh * 0.16 : vec3(0.0));
     if (vCol.a > 0.2 && vCol.a < 0.4) {
@@ -1212,7 +1223,7 @@ function bakeAll(list: { geo: THREE.BufferGeometry; at: THREE.Matrix4; id: numbe
  * model has a hundred and more, so the stands can be full. The two pictures (one sitting, one up) are taken
  * of the real models the first time (see `take`): shirts are marked in the alpha, to be coloured by fan.
  */
-function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matrix4[][], eggs = false): (r: THREE.WebGLRenderer) => void {
+function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matrix4[][], eggs = false, big = 1): (r: THREE.WebGLRenderer) => void {
   const rt = new THREE.WebGLRenderTarget(256, 256, { stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   const n = at[0].length + at[1].length;
   const g = new THREE.InstancedBufferGeometry();
@@ -1237,14 +1248,14 @@ function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matr
         p.z += uEx * abs(sin(uT * (5.0 + r * 4.0) + r * 40.0)) * 0.34;
         vec4 w = modelMatrix * vec4(p, 1.0);
         vec3 to = normalize(vec3(cameraPosition.x - w.x, 0.0, cameraPosition.z - w.z));
-        float size = 0.94 + 0.14 * r2;
+        float size = (0.94 + 0.14 * r2) * ${big.toFixed(2)};
         w.xyz += (vec3(to.z, 0.0, -to.x) * (position.x - 0.5) + vec3(0.0, 2.0 * position.y, 0.0)) * size;
         vU = vec2(((r2 > 0.5 ? position.x : 1.0 - position.x) * 0.96 + 0.02 + 1.0 - at.w) * 0.5, position.y);
         vec3 team = mix(vec3(0.03, 0.16, 0.85), vec3(0.95, 0.24, 0.02), step(w.z, 0.0));
         vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
         vL = lightAt(w.xyz, normalize(to + vec3(0.0, 0.6, 0.0)), 0.95);
         #ifdef EGGS
-        sh = r < 0.56 ? team : r < 0.84 ? (uMist > 0.0 ? vec3(0.7, 0.55, 0.62) : vec3(0.78, 0.76, 0.78)) : uMist > 0.0 ? mix(team, vec3(0.6), 0.5) : mix(team, vec3(0.5, 0.7, 0.75), 0.6);
+        sh = r < (uMist > 0.0 ? 0.47 : 0.4) ? team : r < (uMist > 0.0 ? 0.76 : 0.7) ? (uMist > 0.0 ? vec3(0.82, 0.6, 0.74) : vec3(0.78, 0.76, 0.78)) : uMist > 0.0 ? (team.b > team.r ? vec3(0.26, 0.5, 0.74) : vec3(0.85, 0.36, 0.13)) : r < 0.9 ? (team.b > team.r ? vec3(0.24, 0.52, 0.9) : vec3(0.95, 0.5, 0.14)) : mix(team, vec3(0.5, 0.75, 0.72), 0.75);
         vL += 0.16;
         #endif
         vS = sh * vL;
@@ -1451,16 +1462,16 @@ export function buildWorld(id: MapId): WorldView {
     const v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), turn = new THREE.Quaternion();
     for (const m of rows) {
       m.decompose(v, q, s);
-      const gap = id === 'coliseum' ? 1.0 : eggs ? 1.12 : 0.62, n = Math.floor(s.x / gap);
+      const gap = id === 'coliseum' ? 1.0 : eggs ? 1.75 : 0.62, n = Math.floor(s.x / gap);
       for (let k = 0; k < n; k++) {
-        if (r() > (id === 'coliseum' ? 0.95 : 0.84)) continue;
-        const p = new THREE.Vector3((k + 0.5) * gap - s.x / 2 + (r() - 0.5) * 0.1, 0, 0).applyQuaternion(q).add(v);
+        if (r() > (id === 'coliseum' ? 0.95 : id === 'temple' ? 0.72 : 0.84)) continue;
+        const p = new THREE.Vector3((k + 0.5) * gap - s.x / 2 + (r() - 0.5) * (id === 'temple' ? 0.9 : 0.1), 0, 0).applyQuaternion(q).add(v);
         const up = r() < 0.2 ? 1 : 0;
-        const z = 0.92 + r() * 0.16;
+        const z = (id === 'temple' ? 1.3 : id === 'coliseum' ? 1.22 : 1) * (0.92 + r() * 0.16);
         at[up].push(new THREE.Matrix4().compose(p, turn.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (r() - 0.5) * 0.5).multiply(q), new THREE.Vector3(z, z, z)));
       }
     }
-    if (lean) takeFans = fans(group, people, at, eggs);
+    if (lean) takeFans = fans(group, people, at, eggs, id === 'temple' ? 1.3 : id === 'coliseum' ? 1.22 : 1);
     else at.forEach((list, k) => {
       for (const part of people[k] ?? []) {
         if (!list.length) continue;
@@ -1551,12 +1562,16 @@ export function buildWorld(id: MapId): WorldView {
       // cranes, in two skeins
       if (kit.has('crane')) {
         const ways = [];
-        for (const [rx, z, w, ph] of [[86, 40, 0.075, 0.4], [112, 52, -0.06, 3.3]]) for (let i = 0; i < (lean ? 5 : 9); i++) ways.push({ rx, ry: rx + 14, z, ph: ph - Math.sign(w) * Math.ceil(i / 2) * 0.05, w, size: 2.6, dr: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 3.4, dz: 0, col: [1, 1, 1] as [number, number, number], flex: -0.8 });
+        for (const [rx, z, w, ph] of [[86, 40, 0.075, 0.4], [112, 52, -0.06, 3.3]]) for (let i = 0; i < (lean ? 5 : 9); i++) ways.push({ rx, ry: rx + 14, z, ph: ph - Math.sign(w) * Math.ceil(i / 2) * 0.05, w, size: 1.9, dr: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 3.4, dz: 0, col: [1, 1, 1] as [number, number, number], flex: -0.8 });
         swimmers(run, whole('crane'), U, ways);
       }
       // the falls' own mist, at each foot of them
       const at: number[][] = [];
-      for (const [x, z, n] of [[-156, 18, 3], [-134, 9, 3], [-108, 2, 4], [-85, -2, 5]]) for (let i = 0; i < (lean ? n / 2 : n); i++) at.push([x + r() * 4, (r() - 0.5) * 12, z + 0.5 + r() * 1.5, 4 + r() * 3.5]);
+      for (const [x, z, n] of [[-117, 30, 3], [-89, 15, 4], [-57, 4, 5], [-32, 0, 5]]) for (let i = 0; i < (lean ? n / 2 : n); i++) {
+        // (down the gorge as boosttemple.py lays it: from the lake's edge, swung a little toward orange)
+        const u = x + r() * 5, v = (r() - 0.5) * 17;
+        at.push([-61 + u * 0.961 + v * 0.276, 20 - u * 0.276 + v * 0.961, z + 0.5 + r() * 1.5, 5 + r() * 4]);
+      }
       spray(run, U, at);
     }
     if (id === 'jungle' && kit.has('serpent')) spirits(run, kit.get('serpent')![0].geo, 'serpent', 92, U, [0, 1].map((team) => ({ team: team as 0 | 1, ph: team * Math.PI, size: 1, rx: 36, ry: 47, z: 37 })));
@@ -1654,18 +1669,18 @@ export function buildWorld(id: MapId): WorldView {
       if (!lit) U.uSky.value.multiplyScalar(id === 'jungle' ? 2.3 : id === 'temple' || id === 'miami' ? 1.5 : 0.42);
       // (pale stone in full sun: held under where it bleaches)
       if (id === 'coliseum' && lit) {
-        U.uSunCol.value.multiplyScalar(0.8);
-        U.uSky.value.multiplyScalar(0.72);
-        U.uGnd.value.multiplyScalar(0.72);
+        U.uSunCol.value.multiplyScalar(0.84);
+        U.uSky.value.multiplyScalar(0.56);
+        U.uGnd.value.multiplyScalar(0.56);
       }
       U.uFogCol.value.setRGB(...t.fog);
       U.uZen.value.setRGB(...t.zenith);
       const thick = ({ fog: 22, blizzard: 20, storm: 8, rain: 5, snow: 3, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1;
       U.uHaze.value = id === 'reef' ? 0.0046 : id === 'jungle' ? (lit ? 0.0011 : 0.0014) * (1 + (thick - 1) * 0.4) : id === 'miami' ? (lit ? 0.00038 + (1 - t.day) * 0.0003 : 0.0006) * thick : (map.city ? 0.0021 : lit ? 0.00022 + (1 - t.day) * 0.0003 : 0.0005) * (map.city ? Math.min(thick, 6) * 0.5 + 0.5 : thick);
       U.uSplit.value = id === 'coliseum' ? 0.45 + 0.5 * t.day : 0;
-      U.uMist.value = id === 'temple' ? 0.018 : 0;
-      if (id === 'temple') U.uHaze.value = 0.00062;
-      if (id === 'coliseum') U.uHaze.value = (lit ? 0.001 : 0.0009) * (1 + (thick - 1) * 0.35);
+      U.uMist.value = id === 'temple' ? 0.02 : 0;
+      if (id === 'temple') U.uHaze.value = 0.00055;
+      if (id === 'coliseum') U.uHaze.value = (lit ? 0.0007 : 0.0008) * (1 + (thick - 1) * 0.35);
       U.uNight.value = 1 - Math.min(1, Math.max(0, t.day * 1.5 - 0.25));
       U.uFlood.value = t.floods ? (map.city ? 0.34 : open ? (id === 'park' ? 0.62 : 1.0) * (1 - t.day * 0.85) : 0.3) : 0;
       U.uNeon.value = map.city ? 0.55 : 0;

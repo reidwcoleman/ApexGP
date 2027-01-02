@@ -24,6 +24,8 @@ export interface TimeLook {
   floods: boolean;
   /** the key light (the sun, or the light rings at night): direction it comes from */
   keyDir: [number, number, number];
+  /** where the sun is seen in the sky, if the light isn't to come from quite so low */
+  sunAt?: [number, number, number];
   keyCol: [number, number, number];
   keyI: number;
   hemiSky: [number, number, number];
@@ -473,12 +475,13 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
       ...t,
       name: 'Sundown',
       day: 0.5,
-      keyDir: n3(0.97, 0.2, -0.19),
+      keyDir: n3(0.98, 0.2, 0.03),
+      sunAt: n3(0.998, 0.045, 0.035),
       keyCol: [1.0, 0.38, 0.38],
-      keyI: 2.6,
-      hemiSky: [0.58, 0.38, 1.0],
+      keyI: 2.1,
+      hemiSky: [0.56, 0.42, 1.0],
       hemiGround: [0.42, 0.17, 0.42],
-      hemiI: 0.92,
+      hemiI: 0.84,
       fillCol: [0.55, 0.35, 1.0],
       fillI: 0.6,
       fog: [0.42, 0.19, 0.4],
@@ -490,7 +493,7 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
       horizon: [0.95, 0.36, 0.45],
       glow: [1.0, 0.3, 0.36],
       sunCol: [1.0, 0.56, 0.5],
-      disc: 20,
+      disc: 3,
       cloudLit: [1.2, 0.4, 0.45],
       cloudShade: [0.3, 0.14, 0.36],
       stars: 0,
