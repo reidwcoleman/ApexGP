@@ -164,6 +164,7 @@ def window(g, x, y, z, w, h, rot=0.0, col=GLASSY, bars=True):
 
 
 def coliseum():
+    CHK, CHK2 = lin(0xc9a48c, 0.098), lin(0xb7a79a, 0.098)          # (chequered tile: the shader lays it)
     r = random.Random(23)
     for nm in ('person_a', 'person_b'):
         g = G()
@@ -316,9 +317,9 @@ def coliseum():
     gs, gl = G(), G()
 
     def tier(a, b, k, z, n, D, H, crowd=True):
-        p = [(k, z - 0.5, CRM3), (k, z, TRIM2)]
+        p = [(k, z - 0.5, CRM3), (k, z, CHK)]
         for i in range(n):
-            p += [(k + (i + 1) * D, z + i * H, tone(CRM3, 0.72)), (k + (i + 1) * D, z + (i + 1) * H, TRIM2)]
+            p += [(k + (i + 1) * D, z + i * H, tone(CRM3, 0.72)), (k + (i + 1) * D, z + (i + 1) * H, CHK)]
         p[-1] = (k + n * D, z + n * H, None)
         strip(gs, a, b, 3.0, p)
         cuts = spans(a, b, k + n * D / 2, 12.0)
@@ -355,7 +356,7 @@ def coliseum():
         strip(gs, a, b, 3.0, [(-0.35, z0 - 0.6, TRIM), (-0.35, z0 - 0.1, TRIM), (0.6, z0 - 0.1, None)])
         railing(a, b, -0.25, z0 - 0.1)
         tier(a, b, k0, z0, R0, D0, H0)
-        strip(gs, a, b, 3.0, [(k1, z1, CRM), (k2 - 0.4, z1, None)])
+        strip(gs, a, b, 3.0, [(k1, z1, CHK2), (k2 - 0.4, z1, None)])
     # (the second tier runs over the two side gates, and stops for the great one)
     for a, b in ((-MID, -MG), (MG, MID)):
         row('bay2', a, b, k2 - 0.4, z1, 4.6)
@@ -378,7 +379,7 @@ def coliseum():
     # the top of the single tier behind the goals, and the walls that close each end
     for s in (-1, 1):
         a, b = sorted((s * MID, s * END))
-        strip(gs, a, b, 4.0, [(k1, z1, CRM), (k1 + 6, z1, None)])
+        strip(gs, a, b, 4.0, [(k1, z1, CHK2), (k1 + 6, z1, None)])
         row('bay2', a, b, k1 + 6, z1, 4.6)
         strip(gs, a, b, 4.0, [(k1 + 5.7, z1 + 4.7, TRIM), (k1 + 5.7, z1 + 5.2, TRIM), (k1 + 7.6, z1 + 5.2, None)])
         for e, kk, zz, kb, zb in ((END, 0, z0, k1, z1), (MID, k2 - 0.5, z2, k3, z3), (TOPS, k4 - 0.5, z4, k5, z5)):
@@ -524,7 +525,7 @@ def coliseum():
         g.poly([(*O[i], -0.3), (*O[j], -0.3), (*O[j], 1.1), (*O[i], 1.1)], 'solid', CRM2[:3] + (0.1,))
         g.poly([(*O[i], 1.1), (*O[j], 1.1), (*S[j], 1.1), (*S[i], 1.1)], 'solid', TRIM)
         g.poly([(*S[j], 0.5), (*S[i], 0.5), (*S[i], 1.1), (*S[j], 1.1)], 'solid', TRIM2)
-        g.poly([(0, 0, 0.7), (*S[i], 0.7), (*S[j], 0.7)], 'solid', lin(0x3f7cba, 0.9))
+        g.poly([(0, 0, 0.7), (*S[i], 0.7), (*S[j], 0.7)], 'solid', lin(0x6f9fd0, 0.098))
     for z, rr, h in ((0.6, 2.9, 1.6), (2.2, 2.4, 1.5), (3.7, 2.7, 0.5)):
         g.cyl(0, 0, z, rr, rr * 0.96, h, 14, col=lin(0xc8d4de, 0.4))
     g.ball(0, 0, 5.9, 1.75, 18, 12, col=lin(0xfff6dc, 0.7))
@@ -547,7 +548,7 @@ def coliseum():
     # (a knot of hedge: a low clipped ring round a ball)
     g = G()
     n = 9 if LOW else 20
-    HG, HG2 = (0.1, 0.27, 0.035, 0.03), (0.045, 0.13, 0.02, 0.03)
+    HG, HG2 = (0.055, 0.16, 0.025, 0.03), (0.025, 0.075, 0.015, 0.03)
     for r0, r1, z, h in ((2.1, 2.9, 0, 0.95),):
         for i in range(n):
             a, b = i / n * TAU, (i + 1) / n * TAU
@@ -555,7 +556,7 @@ def coliseum():
             g.poly([C(a, r1, z), C(b, r1, z), C(b, r1, h), C(a, r1, h)], 'solid', HG2)
             g.poly([C(a, r1, h), C(b, r1, h), C(b, r0, h), C(a, r0, h)], 'solid', HG)
             g.poly([C(b, r0, z), C(a, r0, z), C(a, r0, h), C(b, r0, h)], 'solid', HG2)
-    leafball(g, 0, 0, 0.85, 1.55, HG2, GRN, 12, 8, 1.0)
+    leafball(g, 0, 0, 0.85, 1.75, HG2, (0.09, 0.26, 0.04, 0.03), 12, 8, 1.0)
     mesh('knot', g)
     for s in range(-80, 81, 7):
         if abs(s) > 11:
@@ -577,11 +578,11 @@ def coliseum():
     screen('board', 13.5, 7.2, 0.3, False, IRON)
     twist('col_b', 15.5, 0.85)
     for s in (-1, 1):
-        for a in (142.5, 161.5):
+        for a in (141.5, 163.5):
             v, t = pth(s * a, k1 + 4.2), fce(s * a)
-            put('board', v.x, v.y, z1 + 7.4, t)
+            put('board', v.x, v.y, z1 + 7.2, t, 1.42)
             for q in (-1, 1):
-                put('col_b', v.x + math.cos(t) * q * 6.0 - math.sin(t) * 1.3, v.y + math.sin(t) * q * 6.0 + math.cos(t) * 1.3, z1)
+                put('col_b', v.x + math.cos(t) * q * 8.2 - math.sin(t) * 1.7, v.y + math.sin(t) * q * 8.2 + math.cos(t) * 1.7, z1, 0, (1, 1, 1.28))
 
     villa(r)
 
@@ -778,6 +779,15 @@ def villa(r):
             at('ballb', s * x, 15.4, T1 + 0.9, x)
         for x, y, z, e in ((10.6, 19.6, T2, 1.0), (14.2, 19.6, T2, 0.86), (30, 20, T2, 0.72), (33.4, 20, T2, 0.8), (36.8, 20, T2, 0.72), (55, 20, T2, 0.66), (58.2, 20, T2, 0.7), (61.4, 20, T2, 0.62), (72, 15.3, T1, 0.6), (75, 15.3, T1, 0.55)):
             at('cypb', s * x + 0.6 * s, y, z, x, (0.95, 0.95, e))
+
+    for k in range(26):
+        x = (-74 + 148 * (k + r.random() * 0.8) / 26)
+        if abs(x) > 12:
+            at('ivy', x, 16.5, T2 + 0.2 - r.random() * 0.6, 0, r.uniform(0.9, 1.35))
+        if abs(x) > 8 and k % 2:
+            at('ivy', x + 2, -0.45, T1 - 0.1, 0, r.uniform(0.6, 0.85), 'd_')
+        if k % 3 == 0:
+            at('ivy', x, 34.6, T3 + 0.2, 0, r.uniform(1.0, 1.5))
 
     # the red half-domes let into the terraces
     g = G()
