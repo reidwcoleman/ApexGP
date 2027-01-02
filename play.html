@@ -259,9 +259,9 @@
       </dialog>
       <dialog id="gh-new" aria-labelledby="gh-new-h" aria-describedby="gh-new-p" tabindex="-1">
         <button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg></button>
-        <div class="pic"><span class="tag">New game</span><h2 id="gh-new-h"><span class="wm wm-kf">Kite<u>fall</u></span></h2></div>
+        <div class="pic"><span class="tag">Big update</span><h2 id="gh-new-h"><span class="wm wm-kf">Kite<u>fall</u></span></h2></div>
         <div class="txt">
-          <p id="gh-new-p"><b>Our own battle royale.</b> Forty drop onto one island with eighteen places to land, from a snow village to a castle. Be the last one standing.</p>
+          <p id="gh-new-p"><b>Kitefall has been rebuilt.</b> A cleaner map with new towns, 24 new characters and new guns, and it runs smoothly on a Chromebook.</p>
           <ul><li>Build, or turn building off. The standard PC keys either way</li><li>Play against bots, or with friends, up to eight of you</li></ul>
           <div class="acts"><button class="play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>Play now</button><button class="later" type="button">Not now</button></div>
         </div>
@@ -595,7 +595,7 @@
           ['backiron', 'Back Iron', '<span class="wm wm-bi">Back<br><u>Iron</u></span>', 'backiron_hero', '50% 45%', '50% 40%', 'Basketball', false, 'Realistic five-on-five basketball. Dribble, drive, shoot, block and rebound, and the ball, the ring and the glass decide what drops.', 'basketball nba hoops realistic physics simulation dunk three pointer court sports 3d'],
           ['hardcount', 'Hard Count', '<span class="wm wm-hc">Hard Count</span>', 'hardcount_hero', '50% 45%', '50% 45%', 'Football', false, 'Realistic football, eleven on eleven. You call the plays, throw, run and tackle, and real physics decides every hit, catch and fumble.', 'american football nfl madden gridiron realistic physics simulation tackle touchdown quarterback 3d'],
           ['muddysunday', 'Muddy Sunday', '<span class="wm wm-ms">Muddy<br>Sunday</span>', 'muddysunday_hero', '50% 45%', '50% 40%', 'Football', false, 'Pixel football in a small-town league. Throw, run, play defense and return kicks on Sundays, then draft, sign, trade and build up your club.', 'retro bowl american football nfl gridiron pixel season coach touchdown quarterback'],
-          ['kitefall', 'Kitefall', '<span class="wm wm-kf">Kite<u>fall</u></span>', 'kitefall_hero', '38% 55%', '50% 45%', 'Battle royale', true, 'Leap from a sky-ferry with friends on your crew. Scavenge, build, race skiffs and be the last ones standing.', 'battle royale shooter build survival island last one standing guns kites'],
+          ['kitefall', 'Kitefall', '<span class="wm wm-kf">Kite<u>fall</u></span>', 'kitefall_hero', '38% 55%', '50% 45%', 'Battle royale', true, 'Jump from the airship, loot, build and be the last one standing. A brand-new map, new characters and new guns, solo or with friends.', 'battle royale shooter build survival island last one standing guns kites'],
           ['kickplate', 'Kickplate', '<span class="wm wm-kp">Kick<u>plate</u></span>', 'kickplate_hero', '46% 50%', '50% 50%', 'Tactical shooter', true, 'Three games in a building you can take apart: Siege, with safes and a drill. Scrap, where you come straight back and power-ups lie about. Hold out, you and your friends against ten waves. With friends or bots.', 'fps shooter tactical guns breach siege rainbow destruction realistic zombies waves respawn deathmatch'],
           ['saltwater', 'Saltwater', '<span class="wm wm-miami">Saltwater</span>', 'saltwater_hero', '50% 55%', '50% 50%', 'Open world', false, 'An open-world crime story in Coral Bay. Take any car, outrun the police, work five jobs for the Seaglass night manager.', 'gta crime open world cars city miami'],
           ['marbles', 'Wobble Mania', '<span class="wm wm-wobble">Wobble<br>Mania</span>', 'wobble_grid', '46% 62%', '50% 58%', 'Party', true, 'A jelly-bean knockout party show, online with friends.', 'fall guys party beans knockout'],
@@ -725,7 +725,7 @@
         // the new game, announced once in each browser (and never where the browser can't remember that it was)
         var announcing = false;
         (function () {
-          var box = $('#gh-new'), K = 'hub.new.kitefall', G = byId.kitefall;
+          var box = $('#gh-new'), K = 'hub.new.kitefall2', G = byId.kitefall;
           if (!box.showModal || !G || store(K) || last === 'kitefall') return;
           announcing = true;
           box.querySelector('.pic').style.setProperty('--art', art(G));

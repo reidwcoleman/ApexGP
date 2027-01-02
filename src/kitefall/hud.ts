@@ -27,12 +27,12 @@ export const ICON = {
   heart: '<svg class="ic" viewBox="0 0 24 24"><path fill="#8fce4a" d="M12 21C5 15.500 2.500 12 2.500 8.300 2.500 5.400 4.700 3.500 7.200 3.500c2 0 3.700 1.100 4.800 3 1.100-1.900 2.800-3 4.800-3 2.500 0 4.700 1.900 4.700 4.800 0 3.700-2.500 7.200-9.500 12.700z"/></svg>',
   flask: '<svg class="ic" viewBox="0 0 24 24"><path fill="#35d0c3" d="M9 2h6v2.200l-1 .8v4l5.300 9c1 1.800-.2 4-2.300 4H7c-2.100 0-3.300-2.200-2.300-4L10 9V5l-1-.8z"/></svg>',
   wood: '<svg viewBox="0 0 24 24"><g fill="#d29a5c"><rect x="2" y="4" width="20" height="4.600" rx="1"/><rect x="2" y="10" width="20" height="4.600" rx="1" fill="#b97f45"/><rect x="2" y="16" width="20" height="4.600" rx="1"/></g></svg>',
-  stone: '<svg viewBox="0 0 24 24"><g fill="#efe7d6"><rect x="2" y="4" width="12" height="7" rx="1.500"/><rect x="15.500" y="4" width="6.500" height="7" rx="1.500" fill="#cfc5b0"/><rect x="2" y="12.500" width="6.500" height="7" rx="1.500" fill="#cfc5b0"/><rect x="10" y="12.500" width="12" height="7" rx="1.500"/></g></svg>',
-  metal: '<svg viewBox="0 0 24 24"><rect x="2.500" y="4" width="19" height="16" rx="2" fill="#c9794a"/><path d="M2.500 12h19M12 4v16" stroke="#5fae98" stroke-width="2.600"/><g fill="#f1c39a"><circle cx="6" cy="7.500" r="1.200"/><circle cx="18" cy="7.500" r="1.200"/><circle cx="6" cy="16.500" r="1.200"/><circle cx="18" cy="16.500" r="1.200"/></g></svg>',
+  stone: '<svg viewBox="0 0 24 24"><g fill="#c2c9d3"><rect x="2" y="4" width="12" height="7" rx="1.500"/><rect x="15.500" y="4" width="6.500" height="7" rx="1.500" fill="#98a3b2"/><rect x="2" y="12.500" width="6.500" height="7" rx="1.500" fill="#98a3b2"/><rect x="10" y="12.500" width="12" height="7" rx="1.500"/></g></svg>',
+  metal: '<svg viewBox="0 0 24 24"><g fill="#9fb0c2"><path d="M4 4h16v5H4z"/><path d="M9.500 9h5v6h-5z" fill="#7d8ea2"/><path d="M4 15h16v5H4z"/></g><path d="M4 4h16v1.800H4zM4 15h16v1.800H4z" fill="#dbe5f0"/></svg>',
   people: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4.500 4.500 0 100-9 4.500 4.500 0 000 9zm0 2c-5 0-8.500 2.600-8.500 5.500V21h17v-1.500C20.500 16.600 17 14 12 14z"/></svg>',
-  gold: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.500" fill="#c98a1e"/><circle cx="12" cy="11.300" r="8.600" fill="#f2b63a"/><path d="M12 6v10.500M8.200 13.500c1 2 2.300 3 3.800 3s2.800-1 3.800-3M9.500 8.200h5" stroke="#8a5a10" stroke-width="1.800" fill="none" stroke-linecap="round"/></svg>',
-  axe: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13.500 3.500c3.500-1.500 6.500 0 8 2-.5 3-2 5.200-4.500 6.500l-2.400-2.400L5.500 20.700 3.300 18.500 12.500 8.300z"/></svg>',
-  clock: '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="M3 9.500c3-3 6-3 9 0s6 3 9 0M3 16c3-3 6-3 9 0s6 3 9 0"/></svg>',
+  gold: '<svg viewBox="0 0 24 24"><path fill="#c98a1e" d="M5 8h14l3 10H2z"/><path fill="#ffc63a" d="M6.200 8h11.600l1.700 6H4.500z"/><path fill="#fff0b0" d="M8 9.400h4l-.5 2H7.300z"/></svg>',
+  axe: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.500a8 8 0 0 0-8 8c0 2.900 1.500 5 3.500 6.300V20a1.500 1.500 0 0 0 1.500 1.500h6a1.500 1.500 0 0 0 1.500-1.500v-3.200c2-1.300 3.500-3.400 3.500-6.300a8 8 0 0 0-8-8zM8.800 13.400a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6.400 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2.400"/><path d="M12 8.500V13l3 2M9.500 2.500h5" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg>',
 };
 const SHAPE = {
   wall: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1" fill="#fff3dc"/></svg>',
@@ -129,7 +129,7 @@ export class Hud {
       h.show(true);
       const p = (): [number, number, number] => [200, 200, 0.5];
       h.guide('fight');
-      h.say('Whirligig Fair', 'New place');
+      h.say('Candy Carnival', 'New place');
       h.hint('E', 'Open');
       h.prog('Opening', 0.5);
       h.buildBar(true, 'wall');
@@ -138,7 +138,7 @@ export class Hud {
       h.hit(true);
       h.number(1, 0, 0, 0, 30, true, false), h.number(2, 0, 0, 0, 30, false, true);
       h.struck(1, 5, 5, 'hp', 30), h.struck(2, -5, 5, 'sh', 30), h.struck(3, 5, -5, 'near', 0);
-      h.feed('a', 'b', 'sent home', true);
+      h.feed('a', 'b', 'eliminated', true);
       h.took('a', 1), h.tip('a'), h.errand('a', 1), h.spectating('a');
       h.tags([{ id: 'm1', html: 'a<small>9 m</small>', x: 300, y: 300, cls: 'mate', o: 1 }, { id: 'p1', html: '<i></i>a', x: 400, y: 300, cls: 'ping go', o: 1 }]);
       for (const k of ['stop', 'grab'] as const) (k === 'grab' ? h.grab : e[k]).hidden = false;
@@ -167,10 +167,10 @@ export class Hud {
     hide(this.e.guide, !k);
     const M = (s: string) => `<span class="key">${s}</span>`, move = `${cap('fore')}${cap('left')}${cap('back')}${cap('right')}`;
     const L: Record<string, [string, string][]> = {
-      fight: [['Move', move], ['Jump', cap('jump')], ['Sprint', cap('sprint')], ['Crouch, slide', cap('crouch')], ['Use', cap('use')], ['Reload', cap('reload')], ['Axe', cap('axe')], ['Build', cap('build')], ['Inventory', cap('bag')], ['Map', cap('map')]],
+      fight: [['Move', move], ['Jump', cap('jump')], ['Sprint', cap('sprint')], ['Crouch, slide', cap('crouch')], ['Use', cap('use')], ['Reload', cap('reload')], ['Pickaxe', cap('axe')], ['Build', cap('build')], ['Inventory', cap('bag')], ['Map', cap('map')]],
       build: [['Place', M('Left click')], ['Material', M('Right click')], ['Rotate', cap('turn')], ['Edit', cap('edit')], ['Repair', cap('mend')], ['Weapons', cap('build')]],
       edit: [['Pick tiles', M('Left click')], ['Reset', M('Right click')], ['Confirm', cap('edit')]],
-      air: [['Steer', move], ['Leap, open kite', cap('jump')], ['Map', cap('map')]],
+      air: [['Steer', move], ['Jump, open glider', cap('jump')], ['Map', cap('map')]],
     };
     if (k) this.e.guide.innerHTML = L[k].map(([n, c]) => `<div><span>${n}</span><span>${c}</span></div>`).join('');
   }
@@ -208,7 +208,7 @@ export class Hud {
       if (s) { const d = el<HTMLButtonElement>('button', 'drop', 'Drop', c); d.type = 'button'; d.dataset.f = 'd' + n; d.onclick = () => ((this.held = -1), f.drop(n), this.bagDraw()); }
     });
     el('p', 'say2', this.held < 0 ? 'Click an item, then another slot, to swap them.' : 'Now click the slot to swap it with.', b);
-    el('div', 'have', [...(Object.keys(AMMO) as (keyof typeof AMMO)[]).map((k) => [AMMO[k].name, a.ammo[k]]), ['Timber', a.mats.wood], ['Chalk', a.mats.stone], ['Copper', a.mats.metal], ['Gold', a.gold]].map(([n, v]) => `<div><span>${n}</span><b>${v}</b></div>`).join(''), b);
+    el('div', 'have', [...(Object.keys(AMMO) as (keyof typeof AMMO)[]).map((k) => [AMMO[k].name, a.ammo[k]]), ['Wood', a.mats.wood], ['Stone', a.mats.stone], ['Metal', a.mats.metal], ['Gold', a.gold]].map(([n, v]) => `<div><span>${n}</span><b>${v}</b></div>`).join(''), b);
     const d = el<HTMLButtonElement>('button', 'cta', 'Done', b);
     d.type = 'button';
     d.onclick = () => f.done();
@@ -253,21 +253,17 @@ export class Hud {
           q[0] = av + (r / 9 - av) * 1.18; q[1] = av + (gr / 9 - av) * 1.18; q[2] = av + (b / 9 - av) * 1.18;
           const wood = P[i * 4 + 2] / 255, sand = P[i * 4 + 1] / 255, path = P[i * 4] / 255, town = P[i * 4 + 3] / 255;
           if (wood > 0.02) {
-            to(62, 110, 70, wood * 0.55);
-            // every wood is drawn as its trees
-            if (wood > 0.4) { const cx = Math.floor(x / 6), cz = Math.floor(z / 6), u = cx * 6 + 1.5 + hash(cx, cz) * 3, v = cz * 6 + 1.5 + hash(cz + 91, cx) * 3, dd = Math.hypot(x - u, z - v); if (dd < 2.3) to(dd < 1.2 && x < u ? 84 : 40, dd < 1.2 && x < u ? 138 : 84, dd < 1.2 && x < u ? 84 : 58, 0.8); }
+            to(58, 118, 66, clamp((wood - 0.25) * 2.4) * 0.6);
           }
           to(240, 222, 172, sand);
           to(202, 192, 176, town);
           if (Math.hypot(gx, gz) > 0.7) av < 95 ? to(44, 36, 42, 0.8) : to(238, 231, 212, 0.9);
           // higher ground is paler, as it is on any chart
           to(246, 240, 224, clamp((h - 20) / 70) * 0.38);
-          s = clamp(1 - (gx * 0.8 + gz * 0.6) * 1.05, 0.58, 1.32);
-          // a line every eight metres up
-          if (h > 3 && (Math.floor(h / 8) !== Math.floor(Hh[n + 1] / 8) || Math.floor(h / 8) !== Math.floor(Hh[n + N] / 8))) s *= 0.86;
+          s = clamp(1 - (gx * 0.8 + gz * 0.6) * 0.6, 0.76, 1.18);
           // roads: pale, with a darker edge
-          if (path > 0.52) (q[0] = 238), (q[1] = 214), (q[2] = 162), (s = 0.6 + s * 0.4);
-          else if (path > 0.3) to(116, 92, 62, 0.55);
+          if (path > 0.52) (q[0] = 226), (q[1] = 228), (q[2] = 232), (s = 0.8 + s * 0.2);
+          else if (path > 0.42) to(70, 84, 92, 0.55);
           // and the shore inked in
           if (h < 1.2 && (Hh[z * N + x1] < 0 || Hh[z * N + x0] < 0 || Hh[z1 * N + x] < 0 || Hh[z0 * N + x] < 0)) (q[0] = 52), (q[1] = 70), (q[2] = 72), (s = 1);
         }
@@ -288,13 +284,15 @@ export class Hud {
     g.lineWidth = 5;
     for (const L of isl.flows) { g.beginPath(); L.forEach((p, n) => (n ? g.lineTo(p.x + HALF, p.z + HALF) : g.moveTo(p.x + HALF, p.z + HALF))); g.stroke(); }
     for (const q of isl.lava) { const c = g.createRadialGradient(q.x + HALF, q.z + HALF, 4, q.x + HALF, q.z + HALF, q.r + 2); c.addColorStop(0, '#ffe08a'); c.addColorStop(0.55, '#ff8a2a'); c.addColorStop(1, '#c23a1c'); g.fillStyle = c; g.beginPath(); g.arc(q.x + HALF, q.z + HALF, q.r + 2, 0, 7); g.fill(); }
+    // the streets of a place laid out on a grid
+    for (const [t, c] of [['walk', '#cfd5dd'], ['paving', '#c3c9d1'], ['runway', '#566070'], ['street', '#e2e4e8'], ['crossing', '#e2e4e8']] as const) { g.fillStyle = c; const h = t === 'walk' ? 2 : 4; for (const p of isl.props) if (p.t === t) g.fillRect(p.x + HALF - h, p.z + HALF - h, h * 2, h * 2); }
     // the great things, each with a shadow as long as it is tall
-    const big = isl.props.filter((p) => REALM[p.t] && REALM[p.t].r[0] > 3 && !/coaster|spin|arch/.test(p.t)).map((p) => ({ p, R: Math.min(REALM[p.t].r[0], p.t === 'elder' ? 26 : p.t === 'levi' ? 11 : 40) * p.s, h: REALM[p.t].r[2] * p.s })).sort((a, b) => a.p.y + a.h - b.p.y - b.h);
-    const HUE: Record<string, string> = { clocktw: '#3fae98', drum: '#c98a3a', gear: '#d9a23a', sky: '#6fb6e6', isle: '#7ed25a', icepal: '#8fd0f6', igloo: '#ffffff', icearch: '#8fd0f6', donjon: '#3f74dc', elder: '#2f9a4c', pod: '#d9683a', pyra: '#e3b45a', ahut: '#f2dcae', obelisk: '#ffcf4a', pagoda: '#2f8f80', blossom: '#ff9fcb', basalt: '#3a343e', forge: '#ff7a2a', levi: '#9b5a36', crane: '#ff8a2b', bigwheel: '#ff8fc0', sundae: '#ffd0e4', lolly: '#ff6aa8', cupcake: '#ffa8cf', pharos: '#d8432f', colossus: '#c9c2b2', bighand: '#c9c2b2', reactor: '#5fe8ff', cooltower: '#d8574a', hexlab: '#e8eef2', prism: '#c65ae6', geode: '#a99a86', flip: '#e59ab0', tilt: '#e8c46a', silo: '#d8574a', towermill: '#f4efe4' };
+    const big = isl.props.filter((p) => REALM[p.t] && REALM[p.t].r[0] > 3 && !/coaster|spin|arch/.test(p.t)).map((p) => ({ p, R: Math.min(REALM[p.t].r[0], p.t === 'elder' ? 26 : 40) * p.s, h: REALM[p.t].r[2] * p.s })).sort((a, b) => a.p.y + a.h - b.p.y - b.h);
+    const HUE: Record<string, string> = { clocktw: '#3fae98', drum: '#c98a3a', gear: '#d9a23a', sky: '#6fb6e6', isle: '#7ed25a', icepal: '#8fd0f6', igloo: '#ffffff', icearch: '#8fd0f6', donjon: '#3f74dc', elder: '#2f9a4c', pod: '#d9683a', pyra: '#e3b45a', ahut: '#f2dcae', obelisk: '#ffcf4a', pagoda: '#2f8f80', blossom: '#ff9fcb', basalt: '#3a343e', forge: '#ff7a2a', ctower: '#f7f8fa', hangar: '#dfe6ee', plane: '#e2433a', cargo: '#5a8fd0', stage: '#2f6bff', crane: '#ff8a2b', bigwheel: '#ff8fc0', sundae: '#ffd0e4', lolly: '#ff6aa8', cupcake: '#ffa8cf', colossus: '#c9c2b2', bighand: '#c9c2b2', reactor: '#5fe8ff', cooltower: '#d8574a', hexlab: '#e8eef2', prism: '#c65ae6', geode: '#a99a86', flip: '#e59ab0', tilt: '#e8c46a', silo: '#d8574a', towermill: '#f4efe4' };
     for (const pass of [0, 1]) for (const { p, R, h } of big) {
-      const x = p.x + HALF, z = p.z + HALF, hue = /^shroom/.test(p.t) ? '#' + p.tint.toString(16).padStart(6, '0') : HUE[Object.keys(HUE).find((k) => p.t.startsWith(k)) ?? ''] ?? '#d8cfbd', sq = /^(sky[134]|pyra|pagoda|donjon|flip|tilt|crane)/.test(p.t), shape = (r: number, dx: number, dz: number) => { g.beginPath(); p.t === 'levi' ? g.ellipse(x + dx, z + dz, r, 46, 0, 0, 7) : sq ? g.rect(x + dx - r * 0.72, z + dz - r * 0.72, r * 1.44, r * 1.44) : g.arc(x + dx, z + dz, r, 0, 7); g.fill(); };
+      const x = p.x + HALF, z = p.z + HALF, hue = /^shroom/.test(p.t) ? '#' + p.tint.toString(16).padStart(6, '0') : HUE[Object.keys(HUE).find((k) => p.t.startsWith(k)) ?? ''] ?? '#d8cfbd', sq = /^(sky[134]|pyra|pagoda|donjon|flip|tilt)/.test(p.t), box = /^cargo/.test(p.t) ? [1.9, 3.95] : /^hangar/.test(p.t) ? [11, 9] : /^crane/.test(p.t) ? [3, 3] : null, shape = (r: number, dx: number, dz: number) => { g.beginPath(); box ? g.rect(x + dx - box[0] + R - r, z + dz - box[1] + R - r, Math.max(1, (box[0] - R + r) * 2), Math.max(1, (box[1] - R + r) * 2)) : sq ? g.rect(x + dx - r * 0.72, z + dz - r * 0.72, r * 1.44, r * 1.44) : g.arc(x + dx, z + dz, r, 0, 7); g.fill(); };
       if (!pass) { g.fillStyle = 'rgba(18,34,40,.16)'; for (let n = 1; n <= 3; n++) shape(R, Math.min(26, h * 0.3) * (n / 3), Math.min(20, h * 0.22) * (n / 3)); continue; }
-      g.fillStyle = 'rgba(18,34,40,.75)'; shape(R + 1.4, 0, 0); g.fillStyle = hue; shape(R, 0, 0); g.fillStyle = 'rgba(255,255,255,.3)'; if (R > 4) shape(R * 0.55, -R * 0.12, -R * 0.14);
+      g.fillStyle = 'rgba(18,34,40,.75)'; shape(R + 1.4, 0, 0); g.fillStyle = /^cargo/.test(p.t) ? '#' + p.tint.toString(16).padStart(6, '0') : hue; shape(R, 0, 0); g.fillStyle = 'rgba(255,255,255,.3)'; if (R > 4 && !box) shape(R * 0.55, -R * 0.12, -R * 0.14);
     }
     // every roof, with the shadow it throws
     g.fillStyle = 'rgba(18, 34, 40, .38)';
@@ -472,7 +470,7 @@ export class Hud {
     if (this.looks++ % 10 === 0) { const w = a.air ? '' : areaAt(a.b.x, a.b.z)?.name ?? ''; if (w !== this.h.where) (this.h.where = w), w && (e.where.textContent = w), e.where.classList.toggle('on', !!w); }
     this.set('kills', String(a.kills));
     const z = m.zone, t = Math.ceil(m.zoneLeft), out = m.outside(a.b.x, a.b.z) > 0 && z.phase >= 0;
-    const zt = z.phase < 0 ? 'Fair' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    const zt = z.phase < 0 ? 'Safe' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     if (this.last.zt !== zt + z.closing + out) (this.last.zt = zt + z.closing + out), (e.zone.querySelector('b')!.textContent = zt), e.zone.classList.toggle('warn', z.closing || out);
   }
   pockets(a: Actor, mat: Mat, bare = false) {
@@ -646,7 +644,7 @@ export class Hud {
   }
   took(name: string, n: number, how = '', far = 0) {
     const e = this.e.elim;
-    e.innerHTML = how ? `You knocked <b>${esc(name)}</b> down` : `You sent <b>${esc(name)}</b> home${n > 1 ? ` <small>${n} so far</small>` : ''}${far > 60 ? ` <small>from ${Math.round(far)} m</small>` : ''}`;
+    e.innerHTML = how ? `You knocked <b>${esc(name)}</b> down` : `You eliminated <b>${esc(name)}</b>${n > 1 ? ` <small>${n} so far</small>` : ''}${far > 60 ? ` <small>from ${Math.round(far)} m</small>` : ''}`;
     e.classList.remove('go');
     void e.offsetWidth;
     e.classList.add('go');
@@ -686,7 +684,7 @@ export class Hud {
   }
   errand(t: string, xp: number) {
     const e = this.e.errand;
-    e.innerHTML = `<span>Errand done</span><b>${esc(t)}</b><em>+${xp}</em>`;
+    e.innerHTML = `<span>Quest done</span><b>${esc(t)}</b><em>+${xp}</em>`;
     e.classList.remove('go');
     void e.offsetWidth;
     e.classList.add('go');

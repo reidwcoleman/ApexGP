@@ -4,7 +4,7 @@ import { kit, type Palette } from './kit.ts';
 import { SLANT, floorRects, pathOf, steps, tilesOut, wallRects } from './structure.ts';
 
 /** The shape of every build piece, in its cell's own space (a wall runs along +x from the corner; a ramp climbs +z). */
-const OAK = 0x6b4a33, OAK2 = 0x8a6141, PALE = 0xe9dcc3, STONE = 0xd6cdbb, VERD = 0x5fae98, COPPER = 0xc9794a, ROPE = 0xd9b777, SAIL = 0xf4ead2;
+const OAK = 0x6b4a33, OAK2 = 0x8a6141, PALE = 0xe9dcc3, STONE = 0xd6cdbb, VERD = 0x56657a, COPPER = 0xb4c2d2, BOLT = 0x39424f;
 interface Style {
   l: LayerName;
   c: number;
@@ -24,43 +24,38 @@ const STY: Record<string, Style> = {
 
 /** what `alt` (PieceSpec) says about a piece of a house: which dress it wears, which of three accent colours, and where it stands */
 export const ALT = { style: 7, accent: 8, ground: 32, ridge: 1, snow: 2 };
-/** shutters, shopfronts and awnings in one of three schemes to a skin: main, lighter, the awning's stripe */
+/** doors, shutters, shopfronts and canopies in one of three schemes to a skin: main, lighter, the awning's stripe */
 const ACC: Record<string, [number, number, number][]> = {
-  plaster: [[0x4f8a80, 0x68a89c, 0xd9573f], [0x9c4a3c, 0xb8604e, 0x2f8f8a], [0x3c5f86, 0x5479a4, 0xe6b23e]],
-  brick: [[0x2f5f58, 0x457f76, 0xd9573f], [0x27415c, 0x3d5f82, 0xe6b23e], [0x6b3a34, 0x8a5048, 0x4f8a80]],
-  stone: [[0x5c7a4a, 0x7a9a62, 0xd9573f], [0x4f8a80, 0x68a89c, 0xe0893a], [0x8a4a3c, 0xa8604e, 0x27415c]],
-  planks: [[0x3f6f78, 0x568c96, 0xd9573f], [0xb8503c, 0xd0684f, 0x3c5f86], [0xd09a3a, 0xe4b458, 0x2f8f8a]],
+  plaster: [[0x2f7fe0, 0x5a9cf0, 0xe2433a], [0xff7a2e, 0xff9a5a, 0x1fb5a8], [0x2c3440, 0x4b5564, 0xffc61e]],
+  brick: [[0x24325c, 0x3d4f86, 0xe2433a], [0x1f8f6a, 0x3fb58c, 0xffc61e], [0x2c3440, 0x4b5564, 0x2f7fe0]],
+  stone: [[0x24325c, 0x3d4f86, 0xff7a2e], [0x1fb5a8, 0x4fd0c4, 0xe2433a], [0x2c3440, 0x4b5564, 0xffc61e]],
+  planks: [[0x24325c, 0x3d4f86, 0xe2433a], [0xe2433a, 0xf06a60, 0x2f7fe0], [0x1fb5a8, 0x4fd0c4, 0xff7a2e]],
 };
+const HOUSE = ['plaster', 'brick', 'stone', 'planks'];
 /** the outside of a house wall: the kit's parts, chosen to suit what it's built of */
 function facade(g: Geo, skin: string, v: string, lod: number, alt: number): Geo {
   const st = alt & ALT.style, a = (ACC[skin] ?? ACC.plaster)[((alt >> 3) & 3) % 3], ground = !!(alt & ALT.ground), P: Palette = { acc: { c: a[0] }, acc2: { c: a[1] }, stripe: { c: a[2] } };
   const K = (n: string, pal: Palette = P) => kit(g, n, lod, pal), way = v === 'door' || v === 'arch' ? '_' + v : '', lamp = (x: number, y: number) => { g.at(x, y, skin === 'adobe' || skin === 'fort' ? 0.09 : 0); K('lamp'); g.end(); };
-  const vines = () => { if (st === 3) K('ivy'); else if (st === 4) K('trellis'); else if (st === 5) K('rose'); else if (st === 6) K('niche'); };
-  if (v === 'shop') K('shopfront'), K('shopname' + (st & 3)), K('awn_shop');
-  if (skin === 'plaster') {
-    if (v === 'solid') K('tim_solid' + (st < 3 ? st : 0)), vines();
-    else K('tim_' + v);
-    if (v === 'arch') K('arch_cap');
-    if (ground) K('stone_base' + way);
-  } else if (skin === 'brick') {
-    if (v === 'solid') K('brick_solid' + (st < 3 ? st : 0)), vines();
-    else if (v !== 'arch' && v !== 'shop') K('brick_' + v);
-    if (v === 'arch') K('arch_brick');
-    if (v !== 'shop') K('brick_top');
-    if (ground && v !== 'shop') K('brick_base' + way);
-  } else if (skin === 'stone') {
-    if (v === 'solid') K('stone_solid' + (st & 1)), vines();
-    else if (v !== 'shop') K('stone_' + v);
-    if (v === 'arch') K('arch_stone');
-    if (v !== 'shop') K('stone_top');
-    if (ground && v !== 'shop') K('stone_base' + way);
-  } else if (skin === 'planks') {
-    K('clap_' + v);
-    if (v === 'solid') vines();
-    if (v === 'arch') K('arch_cap', { wall: { l: 'wood', c: 0xffffff, t: 1 }, cap: { l: 'wood', c: 0xf3ead8 } });
-    if (v !== 'shop') K('clap_top');
-    if (ground && v !== 'shop') K('clap_base' + way);
-  } else if (skin === 'ribs') {
+  // the houses people live in: one clean set of trims over whatever the wall is made of
+  if (HOUSE.includes(skin)) {
+    if (skin === 'planks' && !lod) K('m_lap_' + v);
+    if (v === 'shop') return K('m_shop'), K('m_name' + (st & 3)), K('m_awn');
+    K('m_top');
+    if (ground) K('m_base' + way);
+    if (v === 'arch') K('m_arch');
+    if (v === 'solid' && ground && st >= 3) K(['m_solid2', 'm_solid1', 'm_solid3', 'm_solid2'][st - 3]);
+    if (v === 'window') {
+      K(st === 3 || st === 6 ? 'm_wind' : 'm_win');
+      if (st === 1) K('m_shut');
+      if (st === 2) K('m_balc');
+      if (st === 3 || st === 5) K('m_hood');
+      if (st === 5) K('m_planter');
+    }
+    if (v === 'door') { K('m_door'); K('m_hood' + (st % 3)); g.at(3.36, 1.9, 0); K('m_lamp'); g.end(); }
+    return g;
+  }
+  if (v === 'shop') K('shopfront'), K('m_name' + (st & 3)), K('awn_shop');
+  if (skin === 'ribs') {
     if (v === 'solid') K('sheet_solid' + (st & 1)); else K('sheet_' + v);
     if (ground) K('clap_base' + way);
   } else if (skin === 'log' || skin === 'raft') {
@@ -94,25 +89,11 @@ function facade(g: Geo, skin: string, v: string, lod: number, alt: number): Geo 
   if (v === 'window') {
     // (logs stand proud of where a flat wall's face would be)
     if (skin === 'log' || skin === 'raft') g.at(0, 0, 0.1);
-    const boards = skin === 'planks' || skin === 'log' || skin === 'raft', masonry = skin === 'brick' || skin === 'stone';
-    if (skin === 'ribs' || st === 6) K('win_steel');
-    else if (st === 3) K('oriel', { ...P, verd: { l: 'plain', c: 0xffffff, t: 0.55 } });
-    else {
-      K(masonry && st !== 1 && st !== 4 ? 'win_stone' : 'win_wood');
-      if (st === 0) K('fbox'), masonry ? g : K('shut_louvre');
-      if (st === 1) K('shut_panel'), skin === 'brick' ? K('eyebrow') : K('fbox2');
-      if (st === 2) K('juliet'), boards || masonry ? g : K('shut_louvre');
-      if (st === 4) K('shut_board'), skin !== 'plaster' && skin !== 'log' ? K('ped') : g;
-      if (st === 5) K('awn_small'), K('fbox2');
-    }
+    if (skin === 'ribs' || st === 6) K('m_wind');
+    else { K('m_win'); if (st === 1 || st === 4) K('m_shut'); if (st === 5) K('m_planter'); }
     if (skin === 'log' || skin === 'raft') g.end();
   }
-  if (v === 'door') {
-    K(skin === 'brick' || skin === 'stone' ? 'door_stone' : 'door_wood');
-    if (skin === 'ribs' || skin === 'raft') K('canopy');
-    else K(['hood_tile', 'canopy', skin === 'log' ? 'hood_tile' : 'portico'][st % 3], { ...P, roof: { l: 'plain', c: a[0] } });
-    lamp(3.55, 1.8);
-  }
+  if (v === 'door') { K('m_door'); K('m_hood' + (st % 3)); g.at(3.36, 1.9, 0); K('m_lamp'); g.end(); }
   return g;
 }
 export function pieceGeo(kind: string, skin: string, v: string, lod: number, side = 0, alt = -1): Geo {
@@ -226,10 +207,10 @@ const P0 = (c: number, glow = 0): Paint => ({ l: 'plain', c, glow });
 
 function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number, indoors = false, alt = -1): Geo {
   if (['log', 'raft', 'adobe', 'panel', 'glass', 'court', 'fort'].includes(skin)) return farWall(g, skin, v, lod, indoors, alt);
-  const P: Paint = { l: s.l, c: s.c, t: s.t, metal: s.metal };
-  panel(g, v, s.th, P);
+  // (boards are modelled: what shows between them, and indoors, is plain)
+  panel(g, v, s.th, { l: s.l === 'planks' && !lod ? 'plain' : s.l, c: s.c, t: s.t, metal: s.metal });
   if (alt >= 0 && !indoors) {
-    if (v === 'gableL' || v === 'gableR') return kit(g, v, lod);
+    if (v === 'gableL' || v === 'gableR') return kit(g, 'm_' + v, lod);
     if (['solid', 'window', 'door', 'arch', 'shop'].includes(v)) {
       // a skirting and a picture rail for whoever's inside
       if (!lod) for (const r of wallRects(v)) if (r[1] === 0 && r[3] > 0.9) g.box(r[0], 0, -s.th - 0.02, r[2], 0.14, -s.th, { l: 'wood', c: OAK2, turn: true });
@@ -375,8 +356,8 @@ function leaf(g: Geo, skin: string, w: number, lod: number): Geo {
 /** stairs that turn or run half the width: flights and landings, as treads (a house's) or a sloped deck (a player's) */
 function turning(g: Geo, skin: string, q: number[], house: boolean, lod: number): Geo {
   const W = G / 2, SLH = Math.hypot(W, H / 2), wd = skin === 'bwood' || house, st = skin === 'bstone';
-  const D: Paint = house ? { l: 'wood', c: 0xffffff, t: 1, b: lod ? 0 : 0.015, turn: true } : wd ? { l: lod ? 'planks' : 'wood', c: 0xd29a5c, t: 1, b: lod ? 0 : 0.02, turn: true } : st ? { l: 'stone', c: 0xe9e1d0, t: 1, b: lod ? 0 : 0.03 } : { l: 'plate', c: COPPER, t: 1, metal: 0.7, b: lod ? 0 : 0.015 };
-  const E: Paint = wd ? { l: 'wood', c: OAK2, b: 0.015 } : st ? { l: 'plaster', c: 0xd2c8b4, b: 0.02 } : { l: 'plain', c: VERD, metal: 0.35, b: 0.02 };
+  const D: Paint = house ? { l: 'wood', c: 0xffffff, t: 1, b: lod ? 0 : 0.015, turn: true } : wd ? { l: lod ? 'planks' : 'wood', c: 0xd29a5c, t: 1, b: lod ? 0 : 0.02, turn: true } : st ? { l: 'stone', c: 0xd3d8df, t: 1, b: lod ? 0 : 0.03 } : { l: 'plate', c: COPPER, t: 1, metal: 0.7, b: lod ? 0 : 0.015 };
+  const E: Paint = wd ? { l: 'wood', c: OAK2, b: 0.015 } : st ? { l: 'plaster', c: 0xb2bac6, b: 0.02 } : { l: 'plain', c: VERD, metal: 0.35, b: 0.02 };
   for (const f of steps(q)) {
     const cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2;
     if (f.d < 0) {
@@ -405,7 +386,7 @@ function turning(g: Geo, skin: string, q: number[], house: boolean, lod: number)
 }
 /** a roof with corners pulled up level with its peak */
 function pulled(g: Geo, skin: string, m: number, lod: number): Geo {
-  const h = H * 0.55, P: Paint = { l: skin === 'bwood' ? 'planks' : skin === 'bstone' ? 'stone' : 'plate', c: skin === 'bwood' ? 0xd29a5c : skin === 'bstone' ? 0xe9e1d0 : COPPER, t: 1, metal: skin === 'bmetal' ? 0.7 : 0 }, U: Paint = { l: 'planks', c: 0xb98a5c };
+  const h = H * 0.55, P: Paint = { l: skin === 'bwood' ? 'planks' : skin === 'bstone' ? 'stone' : 'plate', c: skin === 'bwood' ? 0xd29a5c : skin === 'bstone' ? 0xd3d8df : COPPER, t: 1, metal: skin === 'bmetal' ? 0.7 : 0 }, U: Paint = { l: 'planks', c: 0xb98a5c };
   const k = (x: number, z: number) => !!(m & (1 << (x + z * 2))), y = (a: number, b: number) => (a === 1 && b === 1 ? 1 : a === 1 ? +(k(0, b >> 1) && k(1, b >> 1)) : b === 1 ? +(k(a >> 1, 0) && k(a >> 1, 1)) : +k(a >> 1, b >> 1)) * h, V = (a: number, b: number, d = 0) => [a * 2, y(a, b) - d, b * 2];
   for (const a of [0, 1]) for (const b of [0, 1]) {
     // split each quarter along the line from the middle to the corner
@@ -423,16 +404,16 @@ function slanted(g: Geo, skin: string, v: string, th: number, lod: number) {
   if (!s) return false;
   const [r, t, n] = s, w = (G / 3) * n, h = (H / 3) * n, x0 = r ? G - w : 0, y0 = t ? H - h : 0;
   const a = [r ? x0 : x0, t ? (r ? y0 + h : y0) : r ? y0 : y0 + h], b = [x0 + w, t ? (r ? y0 : y0 + h) : r ? y0 + h : y0], c = [r ? x0 : x0 + w, t ? y0 : y0 + h];
-  const P: Paint = skin === 'bwood' ? { l: 'planks', c: 0xd29a5c, t: 1 } : skin === 'bstone' ? { l: 'stone', c: 0xe9e1d0, t: 1 } : { l: 'plate', c: COPPER, t: 1, metal: 0.75 };
+  const P: Paint = skin === 'bwood' ? { l: 'planks', c: 0xd29a5c, t: 1 } : skin === 'bstone' ? { l: 'stone', c: 0xd3d8df, t: 1 } : { l: 'plate', c: COPPER, t: 1, metal: 0.75 };
   const pts = [a, b, c], turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0 ? pts : [a, c, b], back = [turn[0], turn[2], turn[1]];
   g.tri([...turn[0], th], [...turn[1], th], [...turn[2], th], P, turn).tri([...back[0], -th], [...back[1], -th], [...back[2], -th], P, back);
-  g.at(a[0], a[1], 0, 0, 0, Math.atan2(b[1] - a[1], b[0] - a[0])).box(0, -0.06, -0.15, Math.hypot(w, h), 0.06, 0.15, { l: 'wood', c: skin === 'bmetal' ? 0x4f9c8c : OAK2, b: lod ? 0 : 0.02, turn: true }).end();
+  g.at(a[0], a[1], 0, 0, 0, Math.atan2(b[1] - a[1], b[0] - a[0])).box(0, -0.06, -0.15, Math.hypot(w, h), 0.06, 0.15, { l: 'wood', c: skin === 'bmetal' ? 0x475468 : OAK2, b: lod ? 0 : 0.02, turn: true }).end();
   return true;
 }
 function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
   const slant = slanted(g, skin, v, skin === 'bstone' ? 0.12 : 0.07, lod), rects = v === 'gableL' || v === 'gableR' ? wallRects('solid') : slant ? wallRects(v).slice(0, SLANT.get(+v.slice(1))![2] < 3 ? 2 : 0) : wallRects(v);
   if (skin === 'bwood') {
-    // ship's timber: planks lashed across two masts, gaps between them
+    // boards bolted across two posts, gaps between them
     const P: Paint = { l: 'wood', c: 0xd29a5c, t: 1, b: lod ? 0 : 0.022, turn: true };
     if (lod) {
       for (const r of rects) g.box(r[0], r[1], -0.07, r[2], r[3], 0.07, { ...P, l: 'planks', turn: false });
@@ -446,14 +427,14 @@ function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
       }
     }
     const gone = slant ? 511 : v[0] === 'm' ? tilesOut(v) : 0, high = (c: number) => (v === 'half' ? 1 : gone & (64 << c) ? (gone & (8 << c) ? (gone & (1 << c) ? 0 : H / 3) : (H * 2) / 3) : H);
-    for (const x of [0.12, G - 0.12]) if (high(x < 2 ? 0 : 2)) g.cyl(x, 0, 0, 0.12, 0.11, high(x < 2 ? 0 : 2), 8, { l: 'bark', c: 0x9a6a42 });
-    if (v !== 'half' && !gone) for (const x of [0.12, G - 0.12]) for (const y of [0.5, 2.7]) g.cyl(x, y, 0, 0.145, 0.145, 0.16, 8, { l: 'thatch', c: ROPE });
+    for (const x of [0.12, G - 0.12]) if (high(x < 2 ? 0 : 2)) g.cyl(x, 0, 0, 0.12, 0.11, high(x < 2 ? 0 : 2), 8, { l: 'wood', c: 0x8a5a36 });
+    if (v !== 'half' && !gone) for (const x of [0.12, G - 0.12]) for (const y of [0.5, 2.7]) g.cyl(x, y, 0, 0.145, 0.145, 0.16, 8, { l: 'plain', c: BOLT, metal: 0.4 });
     if (v === 'solid') {
       const a = Math.atan2(H - 0.5, G - 0.3);
       g.at(0.15, 0.25, 0.09, 0, 0, a).box(0, -0.08, -0.02, Math.hypot(G - 0.3, H - 0.5), 0.08, 0.05, { ...P, c: 0xb47c46 }).end();
     }
   } else if (skin === 'bstone') {
-    const P: Paint = { l: 'stone', c: 0xe9e1d0, t: 1 };
+    const P: Paint = { l: 'stone', c: 0xd3d8df, t: 1 };
     if (lod) {
       for (const r of rects) g.box(r[0], r[1], -0.12, r[2], r[3], 0.12, P);
       return g;
@@ -465,7 +446,7 @@ function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
         const off = q & 1 ? 0.45 : 0.9;
         while (x < r[2] - 0.02) {
           const e = Math.min(r[2], x + (k === 0 ? off : 0.9)), z = 0.12 + ((q * 5 + k * 3) % 4) * 0.012;
-          g.box(x + 0.006, r[1] + q * h + 0.006, -z, e - 0.006, r[1] + (q + 1) * h - 0.006, z, { ...P, b: 0.035, c: [0xe9e1d0, 0xdcd3c0, 0xf1eadb][(q + k) % 3] });
+          g.box(x + 0.006, r[1] + q * h + 0.006, -z, e - 0.006, r[1] + (q + 1) * h - 0.006, z, { ...P, b: 0.035, c: [0xd3d8df, 0xc4cad3, 0xe2e6eb][(q + k) % 3] });
           x = e;
           k++;
         }
@@ -482,11 +463,11 @@ function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
     if (lod) return g;
     if (v === 'solid') {
       g.box(1.92, 0.16, -0.11, 2.08, H - 0.16, 0.11, F).box(0.16, 1.52, -0.11, G - 0.16, 1.68, 0.11, F);
-      for (const x of [0.3, 1.78, 2.22, 3.7]) for (const y of [0.3, 1.4, 1.8, 2.9]) for (const s of [1, -1]) g.ball(x, y, s * 0.07, [0.045, 0.045, 0.03], 1, { l: 'plain', c: 0xe3a06c, metal: 0.8 });
+      for (const x of [0.3, 1.78, 2.22, 3.7]) for (const y of [0.3, 1.4, 1.8, 2.9]) for (const s of [1, -1]) g.ball(x, y, s * 0.07, [0.045, 0.045, 0.03], 1, { l: 'plain', c: 0xdfe7f0, metal: 0.8 });
     }
   }
   if (!lod) {
-    const E: Paint = { l: 'wood', c: skin === 'bmetal' ? 0x4f9c8c : OAK2, b: 0.02 };
+    const E: Paint = { l: 'wood', c: skin === 'bmetal' ? 0x475468 : OAK2, b: 0.02 };
     if (v === 'window') g.box(1.15, 0.94, -0.17, 2.85, 1.04, 0.17, { ...E, turn: true }).box(1.15, 2.2, -0.15, 2.85, 2.3, 0.15, { ...E, turn: true });
     if (v === 'door') g.box(1.2, 0, -0.15, 1.32, 2.5, 0.15, E).box(2.68, 0, -0.15, 2.8, 2.5, 0.15, E).box(1.2, 2.4, -0.15, 2.8, 2.52, 0.15, { ...E, turn: true });
     if (v === 'half') g.box(0, 0.98, -0.16, G, 1.08, 0.16, { ...E, turn: true });
@@ -502,8 +483,8 @@ function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
 
 /** a floor with tiles out: what's left of it, planked, flagged or plated, with a lip round the hole */
 function holed(g: Geo, skin: string, v: string, lod: number): Geo {
-  const P: Paint = skin === 'bwood' ? { l: 'planks', c: 0xd29a5c, t: 1 } : skin === 'bstone' ? { l: 'cobble', c: 0xe9e1d0, t: 1 } : { l: 'plate', c: COPPER, t: 1, metal: 0.7 };
-  const E: Paint = skin === 'bmetal' ? { l: 'plain', c: VERD, metal: 0.35, b: 0.02 } : skin === 'bstone' ? { l: 'plaster', c: 0xd2c8b4, b: 0.03 } : { l: 'wood', c: OAK2, b: 0.02 };
+  const P: Paint = skin === 'bwood' ? { l: 'planks', c: 0xd29a5c, t: 1 } : skin === 'bstone' ? { l: 'cobble', c: 0xd3d8df, t: 1 } : { l: 'plate', c: COPPER, t: 1, metal: 0.7 };
+  const E: Paint = skin === 'bmetal' ? { l: 'plain', c: VERD, metal: 0.35, b: 0.02 } : skin === 'bstone' ? { l: 'plaster', c: 0xb2bac6, b: 0.03 } : { l: 'wood', c: OAK2, b: 0.02 };
   for (const [a, b, c, d] of floorRects(v)) {
     g.box(a, -0.16, b, c, 0, d, P);
     if (lod) continue;
@@ -521,7 +502,7 @@ function floor(g: Geo, skin: string, v: string, lod: number): Geo {
     for (let n = 0; n < 8; n++) g.box(0, -0.07, n * 0.5 + 0.004, G, -((n * 3) % 4) * 0.004, (n + 1) * 0.5 - 0.004, { l: 'wood', c: skin === 'bwood' ? [0xd29a5c, 0xc48b50, 0xdca868][n % 3] : [0xffffff, 0xeeeeee, 0xf8f8f8, 0xe6e6e6][n % 4], t, turn: true, b: 0.014 });
     for (const x of [0.12, 2, G - 0.12]) g.box(x - 0.09, -0.22, 0, x + 0.09, -0.07, G, { l: 'wood', c: OAK, b: 0.015 });
   } else if (skin === 'stone' || skin === 'bstone') {
-    if (lod) return g.box(0, -0.2, 0, G, 0, G, { l: 'cobble', c: 0xe9e1d0, t });
+    if (lod) return g.box(0, -0.2, 0, G, 0, G, { l: 'cobble', c: 0xd3d8df, t });
     for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) g.box((a * G) / 3 + 0.008, -0.2, (b * G) / 3 + 0.008, ((a + 1) * G) / 3 - 0.008, -((a * 2 + b) % 3) * 0.006, ((b + 1) * G) / 3 - 0.008, { l: 'plaster', c: [0xffffff, 0xf0ece4, 0xe4ded2][(a + b * 2) % 3], t, b: 0.025 });
   } else if (skin === 'bmetal') {
     g.box(0.1, -0.12, 0.1, G - 0.1, -0.01, G - 0.1, { l: 'plate', c: COPPER, t, metal: 0.7 });
@@ -539,11 +520,12 @@ function roof(g: Geo, skin: string, eave: boolean, lod: number, alt = -1): Geo {
   if (alt >= 0) {
     const th = skin === 'thatch', under: Paint = { l: 'planks', c: 0xb98a5c, turn: true }, e = eave ? 0.55 : 0;
     g.at(0, 0, 0, 0, -SA);
-    kit(g, `rf_${th ? 'thatch' : skin === 'ribs' ? 'ribs' : skin === 'slate' ? 'slate' : 'tiles'}${eave ? '_eave' : ''}`, lod);
-    if (!lod) { g.box(0, -0.1, -e, G, -0.02, SL, under); for (const x of [0.3, 1.45, 2.55, 3.7]) g.box(x - 0.06, -0.26, eave ? 0.5 : 0, x + 0.06, -0.1, SL - 0.1, { l: 'wood', c: OAK, b: 0.012 }); }
+    const clean = skin === 'tiles' || skin === 'slate';
+    kit(g, clean ? `m_rf_${skin}${eave ? '_eave' : ''}` : `rf_${th ? 'thatch' : 'ribs'}${eave ? '_eave' : ''}`, lod);
+    if (!lod) g.box(0, clean ? -0.14 : -0.1, -e, G, clean ? -0.08 : -0.02, SL, clean ? { l: 'plain', c: 0xe9ebee } : under);
     if (eave && alt & ALT.snow) kit(g, 'rf_snow', lod);
     g.end();
-    if (alt & ALT.ridge) { g.at(0, H + 0.08, G); kit(g, th ? 'ridge_thatch' : skin === 'slate' ? 'ridge_crest' : 'ridge_tiles', lod); g.end(); }
+    if (alt & ALT.ridge) { g.at(0, H + 0.08, G); kit(g, th ? 'ridge_thatch' : 'm_ridge', lod); g.end(); }
     return g;
   }
   const L = skin as LayerName, ext = eave ? 0.55 : 0, m = L === 'ribs' ? 0.25 : 0;
@@ -587,20 +569,20 @@ function stair(g: Geo, skin: string, lod: number): Geo {
 function playerRamp(g: Geo, skin: string, lod: number): Geo {
   const W = skin === 'bwood', S = skin === 'bstone';
   g.at(0, 0, 0, 0, -SA);
-  if (lod) g.box(0, -0.12, 0, G, 0, SL, { l: W ? 'planks' : S ? 'stone' : 'plate', c: W ? 0xd29a5c : S ? 0xe9e1d0 : COPPER, t: 1, turn: true, metal: W || S ? 0 : 0.7 });
+  if (lod) g.box(0, -0.12, 0, G, 0, SL, { l: W ? 'planks' : S ? 'stone' : 'plate', c: W ? 0xd29a5c : S ? 0xd3d8df : COPPER, t: 1, turn: true, metal: W || S ? 0 : 0.7 });
   else {
     const n = W ? 11 : S ? 6 : 5, h = SL / n;
     for (let q = 0; q < n; q++)
-      g.box(0.02, -0.11, q * h + 0.014, G - 0.02, -(q % 2) * 0.012, (q + 1) * h - 0.014, W ? { l: 'wood', c: [0xd29a5c, 0xc48b50, 0xdca868][q % 3], t: 1, turn: true, b: 0.02 } : S ? { l: 'plaster', c: [0xf1eadb, 0xe2d9c8][q % 2], t: 1, b: 0.03 } : { l: 'plate', c: COPPER, t: 1, metal: 0.75, b: 0.02 });
-    for (const x of [0.08, G - 0.26]) g.box(x, -0.3, 0, x + 0.18, -0.1, SL, W ? { l: 'bark', c: 0x9a6a42, b: 0.03 } : S ? { l: 'plate', c: COPPER, metal: 0.6, b: 0.02 } : { l: 'plain', c: VERD, metal: 0.35, b: 0.02 });
-    if (W) for (const x of [0.17, G - 0.17]) for (const z of [0.6, 2.5, 4.4]) g.box(x - 0.12, -0.33, z, x + 0.12, 0.015, z + 0.14, { l: 'thatch', c: ROPE, b: 0.02 });
+      g.box(0.02, -0.11, q * h + 0.014, G - 0.02, -(q % 2) * 0.012, (q + 1) * h - 0.014, W ? { l: 'wood', c: [0xd29a5c, 0xc48b50, 0xdca868][q % 3], t: 1, turn: true, b: 0.02 } : S ? { l: 'plaster', c: [0xe2e6eb, 0xd0d6dd][q % 2], t: 1, b: 0.03 } : { l: 'plate', c: COPPER, t: 1, metal: 0.75, b: 0.02 });
+    for (const x of [0.08, G - 0.26]) g.box(x, -0.3, 0, x + 0.18, -0.1, SL, W ? { l: 'wood', c: 0x8a5a36, b: 0.03 } : S ? { l: 'plate', c: COPPER, metal: 0.6, b: 0.02 } : { l: 'plain', c: VERD, metal: 0.35, b: 0.02 });
+    if (W) for (const x of [0.17, G - 0.17]) for (const z of [0.6, 2.5, 4.4]) g.box(x - 0.12, -0.33, z, x + 0.12, 0.015, z + 0.14, { l: 'plain', c: BOLT, metal: 0.4, b: 0.02 });
   }
   g.end();
   return g;
 }
 function cone(g: Geo, skin: string, lod: number): Geo {
   const b = skin[0] === 'b', h = b ? H * 0.55 : H, e = b ? 0 : 0.4, y0 = b ? 0 : (-e / (G / 2)) * h;
-  const p: Paint = b ? { l: skin === 'bwood' ? 'planks' : skin === 'bstone' ? 'stone' : 'plate', c: skin === 'bwood' ? 0xd29a5c : skin === 'bstone' ? 0xe9e1d0 : COPPER, t: 1, metal: skin === 'bmetal' ? 0.7 : 0 } : { l: skin as LayerName, c: 0xffffff, t: 1, metal: skin === 'ribs' ? 0.25 : 0 };
+  const p: Paint = b ? { l: skin === 'bwood' ? 'planks' : skin === 'bstone' ? 'stone' : 'plate', c: skin === 'bwood' ? 0xd29a5c : skin === 'bstone' ? 0xd3d8df : COPPER, t: 1, metal: skin === 'bmetal' ? 0.7 : 0 } : { l: skin as LayerName, c: 0xffffff, t: 1, metal: skin === 'ribs' ? 0.25 : 0 };
   const c = [G / 2, h, G / 2], q = [[-e, y0, -e], [G + e, y0, -e], [G + e, y0, G + e], [-e, y0, G + e]];
   const W = G + e * 2, S = Math.hypot(W / 2, h - y0);
   for (let n = 0; n < 4; n++) {
@@ -610,10 +592,9 @@ function cone(g: Geo, skin: string, lod: number): Geo {
     g.quad([d[0], d[1] - 0.1, d[2]], d, a, [a[0], a[1] - 0.1, a[2]], { l: 'wood', c: b ? OAK2 : 0xf0e6d2 });
   }
   if (!lod) {
-    g.ball(G / 2, h + 0.1, G / 2, 0.16, 1, { l: 'plain', c: b ? ROPE : COPPER, metal: b ? 0 : 0.6 });
+    g.ball(G / 2, h + 0.1, G / 2, 0.16, 1, { l: 'plain', c: b ? BOLT : COPPER, metal: b ? 0 : 0.6 });
     if (!b) g.cyl(G / 2, h + 0.1, G / 2, 0.035, 0.02, 1.1, 5, { l: 'plain', c: COPPER, metal: 0.6 }).box(G / 2, h + 0.75, G / 2 - 0.015, G / 2 + 0.55, h + 1.05, G / 2 + 0.015, { l: 'cloth', c: 0xe8604a, sway: 0.5 });
   }
   return g;
 }
-void SAIL;
 void PALE;

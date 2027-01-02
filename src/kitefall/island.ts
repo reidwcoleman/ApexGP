@@ -58,30 +58,30 @@ export interface Poi {
 }
 
 export const POIS: Poi[] = [
-  { id: 'quay', name: 'Lantern Quay', x: 60, z: 722, r: 74, kind: 'harbour' },
-  { id: 'copper', name: 'Cogspire', x: 30, z: 20, r: 92, kind: 'cog' },
-  { id: 'mill', name: 'Millbrow', x: -400, z: 170, r: 80, kind: 'farm' },
-  { id: 'gannet', name: 'Gannet Light', x: 725, z: 215, r: 44, kind: 'light' },
-  { id: 'tarn', name: 'Thornmere', x: -190, z: 350, r: 66, kind: 'suburb' },
-  { id: 'kiln', name: 'Emberforge', x: 450, z: 190, r: 112, kind: 'forge' },
-  { id: 'priory', name: 'Colossus Rest', x: -200, z: -420, r: 70, kind: 'colossus' },
-  { id: 'pine', name: 'Elderbough', x: 150, z: -500, r: 84, kind: 'tree' },
-  { id: 'slip', name: 'The Leviathan', x: 466, z: 574, r: 66, kind: 'levi' },
-  { id: 'frost', name: 'Frostholm', x: 480, z: -440, r: 88, kind: 'frost' },
-  { id: 'saffron', name: 'Saffron Sands', x: -540, z: 440, r: 100, kind: 'souk' },
-  { id: 'bright', name: 'Brightwater', x: 620, z: -120, r: 74, kind: 'city' },
-  { id: 'fair', name: 'Whirligig Fair', x: 240, z: 330, r: 78, kind: 'fair' },
-  { id: 'petal', name: 'Petal Court', x: -640, z: -30, r: 80, kind: 'court' },
-  { id: 'moss', name: 'Glowcap Hollow', x: -500, z: -520, r: 92, kind: 'marsh' },
-  { id: 'grey', name: 'Greywatch Keep', x: -40, z: -690, r: 60, kind: 'keep' },
-  { id: 'star', name: 'Starfall', x: -230, z: -120, r: 80, kind: 'star' },
-  { id: 'halcyon', name: 'Halcyon Works', x: 290, z: -130, r: 76, kind: 'reactor' },
-  { id: 'prism', name: 'Prism Hollow', x: -430, z: -260, r: 66, kind: 'prism' },
+  { id: 'quay', name: 'Maple Meadows', x: 60, z: 690, r: 70, kind: 'hood' },
+  { id: 'copper', name: 'Clocktower Square', x: 30, z: 20, r: 92, kind: 'cog' },
+  { id: 'mill', name: 'Breezy Barns', x: -400, z: 170, r: 80, kind: 'farm' },
+  { id: 'gannet', name: 'Skyway Strip', x: 652, z: 262, r: 74, kind: 'strip' },
+  { id: 'tarn', name: 'Lakeside Lane', x: -190, z: 350, r: 66, kind: 'hood' },
+  { id: 'kiln', name: 'Molten Mountain', x: 450, z: 190, r: 112, kind: 'forge' },
+  { id: 'priory', name: "Titan's Rest", x: -200, z: -420, r: 70, kind: 'colossus' },
+  { id: 'pine', name: 'Treetop Town', x: 150, z: -500, r: 84, kind: 'tree' },
+  { id: 'slip', name: 'Cargo Canyon', x: 466, z: 574, r: 66, kind: 'cargo' },
+  { id: 'frost', name: 'Icicle Castle', x: 480, z: -440, r: 88, kind: 'frost' },
+  { id: 'saffron', name: 'Pyramid Sands', x: -540, z: 440, r: 100, kind: 'souk' },
+  { id: 'bright', name: 'Skyline City', x: 620, z: -120, r: 74, kind: 'city' },
+  { id: 'fair', name: 'Candy Carnival', x: 240, z: 330, r: 78, kind: 'fair' },
+  { id: 'petal', name: 'Blossom Gardens', x: -640, z: -30, r: 80, kind: 'court' },
+  { id: 'moss', name: 'Mushroom Hollow', x: -500, z: -520, r: 92, kind: 'marsh' },
+  { id: 'grey', name: 'Royal Ramparts', x: -40, z: -690, r: 60, kind: 'keep' },
+  { id: 'star', name: 'Floating Isles', x: -230, z: -120, r: 80, kind: 'star' },
+  { id: 'halcyon', name: 'Reactor Ridge', x: 290, z: -130, r: 76, kind: 'reactor' },
+  { id: 'prism', name: 'Crystal Hollow', x: -430, z: -260, r: 66, kind: 'prism' },
   { id: 'topsy', name: 'Topsy Turvy', x: -230, z: 610, r: 66, kind: 'topsy' },
 ];
 /** Places that lie close together go by one name, the best known of them: a town before anywhere, then somewhere with a look of its own. */
 export interface Area { name: string; x: number; z: number; big: boolean; of: Poi[] }
-const TOWNS = ['cog', 'city', 'star', 'forge', 'frost', 'souk', 'marsh', 'tree'], KNOWN = ['fair', 'souk', 'frost', 'keep', 'star', 'court', 'marsh', 'ruin', 'light', 'cove'];
+const TOWNS = ['cog', 'hood', 'city', 'star', 'forge', 'frost', 'souk', 'marsh', 'tree'], KNOWN = ['fair', 'souk', 'frost', 'keep', 'star', 'court', 'marsh', 'ruin', 'strip', 'cove'];
 export const AREAS: Area[] = (() => {
   const rank = (p: Poi) => (TOWNS.includes(p.kind) ? 3 : KNOWN.includes(p.kind) ? 2 : 1), D = (a: Poi, b: Poi) => Math.hypot(a.x - b.x, a.z - b.z);
   const cl = POIS.map((p) => [p]), pairs: [number, Poi, Poi][] = [];
@@ -115,6 +115,13 @@ const ROADS: [string, string][] = [
   ['tarn', 'mill'], ['tarn', 'topsy'], ['topsy', 'saffron'], ['saffron', 'mill'], ['mill', 'petal'], ['mill', 'star'], ['petal', 'prism'], ['star', 'prism'], ['star', 'priory'], ['prism', 'moss'], ['prism', 'priory'], ['priory', 'moss'], ['priory', 'pine'], ['priory', 'grey'], ['grey', 'pine'],
   ['pine', 'frost'], ['pine', 'halcyon'], ['halcyon', 'bright'], ['halcyon', 'kiln'], ['bright', 'frost'], ['bright', 'gannet'], ['gannet', 'kiln'], ['slip', 'kiln'], ['petal', 'saffron'],
 ];
+/** places laid out on a grid of streets: how far from the middle each street leaves, and the streets' own cells (roads meet them there) */
+const GATES: Record<string, [number, number][]> = {
+  hood: [[-48, 0], [48, 0], [0, -40], [0, 40]], city: [[-52, -16], [-52, 16], [52, -16], [52, 16], [-16, -52], [16, -52], [-16, 52], [16, 52]], strip: [[-36, 0]],
+};
+/** the middle of a place's own ground once it's set on the grid, n by m cells of it */
+const snap = (p: Poi, n: number, m: number): [number, number] => [(Math.round((p.x + HALF) / G - n / 2) + n / 2) * G - HALF, (Math.round((p.z + HALF) / G - m / 2) + m / 2) * G - HALF];
+const SPAN: Record<string, [number, number]> = { hood: [24, 20], city: [26, 26], strip: [18, 30], cargo: [26, 24] };
 /** running water: where it rises, what it passes, and where it meets the sea (or the tarn, or the fen) */
 const BROOKS: { name: string; sea?: boolean; w: [number, number]; via: [number, number][] }[] = [
   { name: 'Otter Beck', w: [1.7, 3.1], via: [[96, -214], [84, -110], [-66, -72], [-92, 60], [-80, 192]] },
@@ -143,18 +150,17 @@ export interface Style {
   /** how many of its walls have windows, 0..1 */
   win?: number;
 }
-const PLASTER = [0xf3e2c4, 0xe9d3b0, 0xf6ece0, 0xd8e2dc, 0xf0c9a4, 0xe8b7a0];
-const ALIKE: Record<string, string> = { cog: 'town', star: 'hamlet', forge: 'works', colossus: 'ruin', tree: 'lodge', levi: 'yard', reactor: 'city', prism: 'star', topsy: 'hamlet', suburb: 'hamlet' };
+const PLASTER = [0xfdf6ea, 0xf6e6c8, 0xbfe0f2, 0xcfe8c8, 0xf9d2b4, 0xf4c6cc, 0xe3e6ea];
+const ALIKE: Record<string, string> = { cog: 'town', star: 'hamlet', forge: 'works', colossus: 'ruin', tree: 'lodge', cargo: 'yard', strip: 'depot', reactor: 'city', prism: 'star', topsy: 'hamlet' };
 const STYLES: Record<string, Style> = {
-  harbour: { walls: ['planks', 'plaster'], base: 'stone', roof: 'tiles', floor: 'planks', tints: [0x7fb7be, 0xf1e6d0, 0xe98a6d, 0xf0c765, 0xd9e6e4, 0x93b58a], roofTints: [0xb5573c, 0x8d4a3c, 0x55707c] },
-  town: { walls: ['plaster', 'brick'], base: 'brick', roof: 'ribs', floor: 'planks', tints: PLASTER, roofTints: [0x5fae98, 0x4f9c8c, 0x78b9a0, 0xc07a4a] },
-  farm: { walls: ['stone', 'planks'], base: 'stone', roof: 'thatch', floor: 'planks', tints: [0xf0e4cc, 0xb9523f, 0xe8dcc6, 0x9c5a45], roofTints: [0xd9b36a, 0xc9a45e, 0xb98f55] },
-  village: { walls: ['plaster', 'stone'], base: 'stone', roof: 'thatch', floor: 'planks', tints: PLASTER, roofTints: [0xd2ad68, 0xc09a5c] },
-  works: { walls: ['brick'], base: 'brick', roof: 'ribs', floor: 'stone', tints: [0xb9694f, 0xa85c49, 0xc67b58], roofTints: [0x6f7f86, 0xb3683f, 0x86959a] },
-  light: { walls: ['plaster'], base: 'stone', roof: 'slate', floor: 'planks', tints: [0xf7f1e6, 0xf2e8da], roofTints: [0x4d6474, 0xc5523e] },
-  lodge: { walls: ['planks'], base: 'stone', roof: 'slate', floor: 'planks', tints: [0x9c6b45, 0x85583a, 0xb07a4e], roofTints: [0x4a5c58, 0x5a6a50] },
-  ruin: { walls: ['stone'], roof: 'slate', floor: 'stone', tints: [0xd9d2c0, 0xcbc6b6], roofTints: [0x606d74] },
-  frost: { walls: ['log'], base: 'stone', roof: 'thatch', floor: 'planks', tints: [0xb98a5e, 0xa5764c, 0xc99a6c], roofTints: [0xf1f6fb, 0xe6eef6, 0xf8fbff] },
+  hood: { walls: ['planks', 'plaster', 'planks', 'brick'], roof: 'slate', floor: 'planks', tints: [0xfbfbfa, 0xaed8f0, 0xfbe3a6, 0xc4e3b8, 0xf7c3a8, 0xe3e6ea, 0xf3b6c0], roofTints: [0x46566c, 0x5a4a4a, 0x3f6a86, 0x8a4438] },
+  town: { walls: ['plaster', 'brick'], base: 'brick', roof: 'slate', floor: 'planks', tints: PLASTER, roofTints: [0x46566c, 0x8a4438, 0x3f6a86] },
+  farm: { walls: ['planks', 'planks', 'plaster'], roof: 'ribs', floor: 'planks', tints: [0xd2423a, 0xfbfbfa, 0xd2423a, 0xfbe3a6], roofTints: [0x8b96a4, 0x6c7684, 0xb5493c] },
+  village: { walls: ['plaster', 'planks'], roof: 'slate', floor: 'planks', tints: PLASTER, roofTints: [0x46566c, 0x8a4438] },
+  works: { walls: ['brick'], roof: 'ribs', floor: 'stone', tints: [0xc96f52, 0xb9603f, 0xd98a68], roofTints: [0x6f7f86, 0x86959a] },
+  lodge: { walls: ['planks'], roof: 'slate', floor: 'planks', tints: [0xb97a48, 0xa5663a, 0xc98d5a], roofTints: [0x3f5a4c, 0x46566c] },
+  ruin: { walls: ['brick', 'plaster'], roof: 'slate', floor: 'stone', tints: [0xd9d6cc, 0xcbc9c0], roofTints: [0x606d74] },
+  frost: { walls: ['log'], roof: 'thatch', floor: 'planks', tints: [0xb98a5e, 0xa5764c, 0xc99a6c], roofTints: [0xf1f6fb, 0xe6eef6, 0xf8fbff] },
   souk: { walls: ['adobe'], roof: 'tiles', floor: 'stone', tints: [0xe9c893, 0xf0d6a8, 0xe0b27c, 0xf2dfc0, 0xd99a72], roofTints: [0x2f9a94, 0xd9773f], win: 0.5 },
   city: { walls: ['panel', 'glass', 'panel'], base: 'glass', roof: 'ribs', floor: 'stone', tints: [0xe6ebee, 0xc9d6dd, 0xf2ece0, 0x8fb6c9, 0xd9a08a, 0xb6c9b4], roofTints: [0x6f7f86], win: 0.95 },
   fair: { walls: ['planks'], roof: 'tiles', floor: 'planks', tints: [0xd9573f, 0xe6b23e, 0x2f8f8a, 0xf2a0b8], roofTints: [0xe6b23e, 0xd9573f, 0x2f8f8a] },
@@ -162,13 +168,13 @@ const STYLES: Record<string, Style> = {
   marsh: { walls: ['planks', 'raft'], roof: 'thatch', floor: 'planks', tints: [0x8f8a5f, 0x9a7a52, 0x7a8a62], roofTints: [0x8f8a4c, 0xa5954f, 0x7a8a4a] },
   keep: { walls: ['fort'], roof: 'slate', floor: 'stone', tints: [0xd0c9b9, 0xc3bcac], roofTints: [0x5a4a6a, 0x4d6474], win: 0.4 },
   star: { walls: ['panel'], roof: 'ribs', floor: 'stone', tints: [0xe9e4d8, 0xd9dfe2], roofTints: [0x6f7f86], win: 0.6 },
-  grange: { walls: ['plaster', 'stone'], base: 'stone', roof: 'tiles', floor: 'planks', tints: [0xf2dcb0, 0xe9c48e, 0xf6e8c8, 0xd9a066], roofTints: [0xb5573c, 0xa34a34, 0xc46a44] },
-  pit: { walls: ['stone', 'ribs'], base: 'stone', roof: 'ribs', floor: 'stone', tints: [0xbfc4c2, 0xa9b0ae, 0xd2cfc4], roofTints: [0x6f7f86, 0x8a979c, 0xb3683f] },
-  cove: { walls: ['planks', 'log'], base: 'stone', roof: 'slate', floor: 'planks', tints: [0x5f6e6a, 0x7a5a44, 0x4f5c66, 0x8a6a4a], roofTints: [0x3f4a52, 0x55484a] },
-  post: { walls: ['log', 'stone'], base: 'stone', roof: 'slate', floor: 'planks', tints: [0x8a6444, 0x9c7450, 0xb9b2a2], roofTints: [0x7a3a34, 0x4a5c58] },
-  hamlet: { walls: ['planks', 'plaster'], base: 'stone', roof: 'tiles', floor: 'planks', tints: [0xf2a0b8, 0x9fd4c8, 0xf6d27a, 0xa8c4ee, 0xf4b48a, 0xc9e2a0], roofTints: [0x4f6a9c, 0x2f8f8a, 0xd9573f, 0x8a4fa8] },
+  grange: { walls: ['plaster', 'planks'], roof: 'tiles', floor: 'planks', tints: [0xf2dcb0, 0xe9c48e, 0xf6e8c8, 0xd9a066], roofTints: [0xb5573c, 0xa34a34, 0xc46a44] },
+  pit: { walls: ['plaster', 'ribs'], roof: 'ribs', floor: 'stone', tints: [0xbfc4c2, 0xa9b0ae, 0xd2cfc4], roofTints: [0x6f7f86, 0x8a979c, 0xb3683f] },
+  cove: { walls: ['planks', 'planks'], roof: 'slate', floor: 'planks', tints: [0xfbfbfa, 0xaed8f0, 0xf7c3a8, 0xc4e3b8], roofTints: [0x46566c, 0x3f6a86] },
+  post: { walls: ['log', 'planks'], roof: 'slate', floor: 'planks', tints: [0x8a6444, 0x9c7450, 0xb9b2a2], roofTints: [0x7a3a34, 0x4a5c58] },
+  hamlet: { walls: ['planks', 'plaster'], roof: 'slate', floor: 'planks', tints: [0xf2a0b8, 0x9fd4c8, 0xf6d27a, 0xa8c4ee, 0xf4b48a, 0xc9e2a0], roofTints: [0x4f6a9c, 0x2f8f8a, 0xd9573f, 0x8a4fa8] },
   depot: { walls: ['brick', 'panel'], base: 'brick', roof: 'ribs', floor: 'stone', tints: [0xa85c49, 0xd9dfe2, 0xc67b58, 0x8fb6c9], roofTints: [0x55707c, 0x6f7f86], win: 0.6 },
-  yard: { walls: ['ribs', 'planks'], base: 'stone', roof: 'ribs', floor: 'planks', tints: [0x6c9aa8, 0xd97a4e, 0xe9dcc0], roofTints: [0x8a979c, 0xb5603e] },
+  yard: { walls: ['ribs', 'panel'], roof: 'ribs', floor: 'planks', tints: [0x6c9aa8, 0xd97a4e, 0xe9dcc0], roofTints: [0x8a979c, 0xb5603e] },
 };
 
 export class Island {
@@ -305,10 +311,10 @@ export class Island {
     for (const p of POIS) {
       if (p.kind === 'star' || p.kind === 'forge') continue;
       const m = this.heightAt(p.x, p.z), R = p.r * 1.5;
-      const want = p.kind === 'marsh' ? 0.7 : p.kind === 'harbour' || p.kind === 'levi' ? Math.max(3.4, Math.min(m, 5)) : Math.max(4.2, m);
+      const want = p.kind === 'marsh' ? 0.7 : p.kind === 'cargo' ? Math.max(3.4, Math.min(m, 5)) : p.id === 'quay' ? 6.5 : Math.max(4.2, m);
       this.each(p.x - R, p.z - R, p.x + R, p.z + R, (x, z, i) => {
         const d = Math.hypot(x - p.x, z - p.z);
-        const w = (1 - sstep(p.r * 0.72, R, d)) * (this.h[i] < -1 && p.kind !== 'light' ? 0 : 1);
+        const w = (1 - sstep(p.r * 0.72, R, d)) * (this.h[i] < -1 ? 0 : 1);
         const soft = p.kind === 'marsh' ? this.h[i] : want + (this.h[i] - want) * 0.22;
         this.h[i] = lerp(this.h[i], soft, w);
       });
@@ -316,11 +322,12 @@ export class Island {
     // roads: a wandering line, smoothed along its length, cut into the hillside
     const by = new Map(POIS.map((p) => [p.id, p]));
     for (const [a, b] of ROADS) {
-      const A = by.get(a)!, B = by.get(b)!;
+      const gate = (p: Poi, q: Poi) => { const g = GATES[p.kind]; if (!g) return p; const [cx, cz] = snap(p, ...SPAN[p.kind]), [x, z] = g.map(([dx, dz]) => [cx + dx, cz + dz]).sort((m, n) => Math.hypot(m[0] - q.x, m[1] - q.z) - Math.hypot(n[0] - q.x, n[1] - q.z))[0]; return { ...p, x, z }; };
+      const P0 = by.get(a)!, P1 = by.get(b)!, A = gate(P0, P1), B = gate(P1, P0);
       const L = Math.hypot(B.x - A.x, B.z - A.z), n2 = Math.ceil(L / 3), nx = -(B.z - A.z) / L, nz = (B.x - A.x) / L;
       const pts: { x: number; z: number; y: number }[] = [];
       for (let i = 0; i <= n2; i++) {
-        const u = i / n2, w = Math.sin(u * Math.PI) * ((noise(u * 4, A.x + B.z, 40) - 0.5) * 80 + Math.sin(u * 5 + A.x) * 10);
+        const u = i / n2, w = Math.sin(u * Math.PI) * ((noise(u * 2.4, A.x + B.z, 40) - 0.5) * 70);
         let x = lerp(A.x, B.x, u) + nx * w, z = lerp(A.z, B.z, u) + nz * w;
         // round the tarn, not through it
         const dx = x - TARN[0], dz = z - TARN[1], d = Math.hypot(dx, dz);
@@ -362,8 +369,8 @@ export class Island {
     const dice = (...n: number[]) => { let h = 2166136261; for (const v of n) h = Math.imul(h ^ (v | 0), 16777619), (h ^= h >>> 13); h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
     const at = new Map<string, PieceSpec>(), OUT = new Set(['solid', 'window', 'door', 'arch', 'shop']);
     for (const p of this.pieces) { const q = (p.kind === 'wall' ? `w${p.rot & 1}` : p.kind === 'floor' ? 'f' : 'r') + `,${p.i},${p.j},${p.k}`; if (!at.has(q)) at.set(q, p); }
-    const COR: Record<string, string> = { plaster: 'cor_timber', brick: 'cor_brick', stone: 'cor_stone', planks: 'cor_board', ribs: 'cor_steel', log: 'cor_log', raft: 'cor_log', adobe: 'cor_adobe', fort: 'cor_fort', panel: 'cor_panel', glass: 'cor_panel', court: 'cor_court' };
-    const nodes = new Map<string, { x: number; z: number; j: number; rot: number; p: PieceSpec; on: string }[]>(), shops = new Set<number>(), signed = new Set<number>(), piped = new Map<number, string>();
+    const COR: Record<string, string> = { plaster: 'm_corp', brick: 'm_corb', stone: 'm_corp', planks: 'm_cor', ribs: 'cor_steel', log: 'cor_log', raft: 'cor_log', adobe: 'cor_adobe', fort: 'cor_fort', panel: 'cor_panel', glass: 'cor_panel', court: 'cor_court' };
+    const nodes = new Map<string, { x: number; z: number; j: number; rot: number; p: PieceSpec; on: string }[]>(), shops = new Set<number>(), piped = new Map<number, string>();
     for (const p of this.pieces) if (p.v === 'shop') shops.add(p.b ?? 0);
     // from a wall's own space (x along it, z out of it) to the ground
     const spot = (p: PieceSpec, x: number, z: number): [number, number, number] => { const X = X2(p.i), Z = X2(p.k), s = p.side === 1; return p.rot & 1 ? (s ? [X + z, Z + G - x, Math.PI / 2] : [X - z, Z + x, -Math.PI / 2]) : s ? [X + G - x, Z - z, Math.PI] : [X + x, Z + z, 0]; };
@@ -374,9 +381,8 @@ export class Island {
         p.alt = (top ? 1 : 0) + (snow ? 2 : 0);
         const cx = X2(p.i) + 2, cz = X2(p.k) + 2, a = (p.rot * Math.PI) / 2, on = (x: number, z: number): [number, number] => [cx + x * Math.cos(a) + z * Math.sin(a), cz - x * Math.sin(a) + z * Math.cos(a)];
         const end = [[-dz, -dx], [dz, dx]].map(([x, z]) => at.get(`r,${p.i + x},${p.j},${p.k + z}`)?.rot !== p.rot);
-        if (top && p.rot < 2) end.forEach((e, n) => { if (!e) return; const s = (dz ? -dz : 0) || (dx ? -dx : 0), w = n ? -s : s, [x, z] = [cx + dx * 2 + (dz ? w * 1.95 : 0), cz + dz * 2 + (dx ? w * 1.95 : 0)]; this.put2(n && dice(b, 5) < 0.5 ? 'vane' : 'finial', x, (p.j + 1) * H + 0.16, z, dice(b, 6) * 6, 0xffffff, q); });
         const mid = !end[0] && !end[1];
-        if (p.v === 'eave' && !snow && p.skin !== 'thatch' && (mid ? dice(b, p.i, p.k) < 0.62 : end[0] !== end[1] && dice(b, p.i, p.k) < 0.12) && !this.props.some((c) => c.on === q)) { const [x, z] = on(0, -0.9); this.put2('dormer', x, p.j * H + (1.1 / G) * H + 0.12, z, a, p.tint, q); }
+        if (p.v === 'eave' && !snow && p.skin !== 'thatch' && (mid ? dice(b, p.i, p.k) < 0.34 : end[0] !== end[1] && dice(b, p.i, p.k) < 0.12) && !this.props.some((c) => c.on === q)) { const [x, z] = on(0, -0.9); this.put2('dormer', x, p.j * H + (1.1 / G) * H + 0.12, z, a, p.tint, q); }
         else if (top && mid && p.rot < 2 && p.skin === 'ribs' && dice(b, 9) < 0.5 && !piped.has(-b - 1)) { piped.set(-b - 1, q); this.put2('cupola', cx + dx * 2, (p.j + 1) * H + 0.05, cz + dz * 2, 0, 0xf3ead8, q); }
         continue;
       }
@@ -390,7 +396,7 @@ export class Island {
         const works = p.skin === 'brick' && p.tint !== 0xd9cdb8 && [0xb9694f, 0xa85c49, 0xc67b58].includes(p.tint);
         s = works && dice(b, 2) < 0.7 ? 6 : [0, 1, 4, ground ? 5 : 0, 0][Math.floor(dice(b, 3) * 5)];
         if (!clear) s = s === 6 ? 6 : 4;
-        else if (!ground && s !== 6) s = d < 0.2 ? 3 : d < 0.42 ? 2 : s;
+        else if (!ground && s !== 6) s = d < 0.16 ? 3 : d < 0.34 ? 2 : s;
         if (p.skin === 'panel' || p.skin === 'glass') s = !ground && clear ? (d < 0.4 ? 1 : 0) : clear && d < 0.4 ? 2 : 0;
       } else if (p.v === 'solid') s = !clear ? Math.floor(dice(b, 4) * 3) : ground && d < 0.45 ? [3, 4, 5, 6][Math.floor(d * 8.8)] : Math.floor(dice(b, 4, d < 0.75 ? 0 : p.i) * 3);
       else if (p.v === 'door') s = porch ? 1 : Math.floor(dice(b, 7) * 3);
@@ -401,7 +407,6 @@ export class Island {
       if ((p.skin === 'court' || p.skin === 'glass') && p.v === 'solid') s = 0;
       p.alt = s + (painted && (house || p.skin === 'log' || p.v === 'shop') ? accent * 8 : 0) + (ground && plinth ? 32 : 0);
       for (const e of [0, 1]) { const x = X2(p.i) + (p.rot & 1 ? 0 : e * G), z = X2(p.k) + (p.rot & 1 ? e * G : 0), n = `${x},${p.j},${z}`; (nodes.get(n) ?? nodes.set(n, []).get(n)!).push({ x, z, j: p.j, rot: p.rot & 1, p, on }); }
-      if (p.v === 'door' && clear && shops.has(b) && !signed.has(b)) { signed.add(b); const [x, z, yaw] = spot(p, 0.42, 0.02); this.put2(['sign_loaf', 'sign_anchor', 'sign_boot'][Math.floor(dice(b, 8) * 3)], x, p.j * H + 2.35, z, yaw, 0xffffff, on); }
     }
     for (const l of nodes.values()) {
       const a = l.find((q) => q.rot === 0), c = l.find((q) => q.rot === 1);
@@ -410,7 +415,7 @@ export class Island {
       if (t) this.put2(t, a.x, a.j * H, a.z, 0, a.p.tint, a.on);
       // rain comes down one corner of each house, the same corner all the way
       const b = a.p.b ?? 0, n = `${a.x},${a.z}`;
-      if (['plaster', 'brick', 'stone', 'planks', 'ribs'].includes(a.p.skin) && (piped.get(b) ?? n) === n) { piped.set(b, n); const e = a.p.i * G - HALF === a.x, x = a.p.side === 1 ? (e ? 3.62 : 0.38) : e ? 0.38 : 3.62, [u, v, yaw] = spot(a.p, x, 0.06); if (a.p.v !== 'shop') this.put2('drain', u, a.j * H, v, yaw, 0xffffff, a.on); }
+      if (['plaster', 'brick', 'stone', 'planks', 'ribs'].includes(a.p.skin) && (piped.get(b) ?? n) === n) { piped.set(b, n); const e = a.p.i * G - HALF === a.x, x = a.p.side === 1 ? (e ? 3.62 : 0.38) : e ? 0.38 : 3.62, [u, v, yaw] = spot(a.p, x, 0.06); if (a.p.v !== 'shop') this.put2('m_drain', u, a.j * H, v, yaw, 0xffffff, a.on); }
     }
   }
   /** nothing that stops a body is left standing on a doorstep, inside or out */
@@ -823,7 +828,7 @@ export class Island {
       this.spot(this.chests, x, h, z, yaw);
       // somebody's things beside it, so it's a find and not a box in a field
       const u = r() < 0.5 ? 1.5 : -1.5, px = x + c * u, pz = z - s * u;
-      if (free(px, pz) && Math.abs(this.heightAt(px, pz) - h) < 0.35) this.prop(pick(r, ['crates', 'sacks', 'casks', 'trunk']), px, Math.min(h, this.heightAt(px, pz)) - 0.04, pz, yaw, 1, pick(r, [0xb98653, 0xa9744a, 0x8a5a3c]));
+      if (free(px, pz) && Math.abs(this.heightAt(px, pz) - h) < 0.35) this.prop(pick(r, ['crates', 'crate', 'barrel']), px, Math.min(h, this.heightAt(px, pz)) - 0.04, pz, yaw, 1, pick(r, [0xb98653, 0xa9744a, 0x8a5a3c]));
       if (r() < 0.6) { const a = r() * 6.28, lx = x + Math.cos(a) * 4, lz = z + Math.sin(a) * 4; if (this.cellFree(lx, lz, 0) && free(lx, lz)) this.spot(this.loot, lx, this.heightAt(lx, lz), lz, 0); }
     }
     // no realm goes short: whoever lands there should find enough to fight with
@@ -832,7 +837,7 @@ export class Island {
       let has = 0; for (const c of this.chests) if (Math.hypot(c.x - p.x, c.z - p.z) < R) has++;
       for (let t = 0; t < 500 && has < want; t++) {
         const a = r() * 6.28, q = R * Math.sqrt(0.02 + 0.98 * r()), x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q, h = this.heightAt(x, z);
-        if (h < 1.2 || this.slopeAt(x, z) > 0.45 || !this.cellFree(x, z, 0) || near(x, z, t < 300 ? 15 : 10) || !free(x, z) || this.lifts.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 1.5) || this.lava.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 8) || this.flows.some((L) => L.some((e) => Math.hypot(e.x - x, e.z - z) < 4))) continue;
+        if (h < 1.2 || this.slopeAt(x, z) > 0.45 || !(this.cellFree(x, z, 0) || ((p.kind === 'strip' || p.kind === 'cargo' || p.kind === 'hood') && this.roomy(x, z))) || near(x, z, t < 300 ? 15 : 10) || !free(x, z) || this.lifts.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 1.5) || this.lava.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 8) || this.flows.some((L) => L.some((e) => Math.hypot(e.x - x, e.z - z) < 4))) continue;
         this.spot(this.chests, x, h, z, Math.floor(r() * 4) * (Math.PI / 2)); has++;
         const lx = x + Math.cos(a) * 5, lz = z + Math.sin(a) * 5; if (this.cellFree(lx, lz, 0) && free(lx, lz)) this.spot(this.loot, lx, this.heightAt(lx, lz), lz, 0);
       }
@@ -875,13 +880,10 @@ export class Island {
         build(10, [2, 3], [2, 4], [1, 2], { rmin: 18 });
         for (let q = 0; q < 6; q++) this.scatterProp(p, 'stall', 12, 34, [0xd9573f, 0x2f8f8a, 0xe6b23e]);
         for (let q = 0; q < 3; q++) this.scatterProp(p, 'cart', 12, 60, [0xb98653]);
-      } else if (p.kind === 'harbour') {
-        build(3, [3, 4], [2, 3], [2, 2], { shop: true });
-        build(2, [3, 3], [5, 6], [1, 1], { open: true });
-        build(7, [2, 2], [2, 3], [1, 2]);
-        this.pier(p);
-        for (let q = 0; q < 12; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'net', 'crate']), 8, 50, [0xb98653, 0xa9744a]);
-      } else if (p.kind === 'farm') {
+      } else if (p.kind === 'hood') this.hood(p, st);
+      else if (p.kind === 'strip') this.strip(p);
+      else if (p.kind === 'cargo') this.cargo(p, build);
+      else if (p.kind === 'farm') {
         const m = p.id === 'mill' ? 3 : 1;
         for (const [x, z, s] of [[-34, -26, 1], [30, -34, 1.15], [2, 42, 0.95]]) {
           const at = this.claimAt(p.x + x, p.z + z, 4, 4), y = at.j * H - 0.06;
@@ -892,22 +894,10 @@ export class Island {
         build(3, [4, 4], [5, 6], [2, 2], { open: true, gap: 2 });
         build(5, [3, 3], [2, 3], [1, 2]);
         for (let q = 0; q < 16; q++) this.scatterProp(p, pick(r, ['hay', 'hay', 'cart', 'crate', 'barrel']), 8, 62, [0xd9b45c]);
-      } else if (p.kind === 'suburb') {
-        // a street with a bend in it, houses down both sides, lawns in front
-        for (const [row, z] of [[0, -30], [1, 0], [2, 32]]) for (let n = -3; n <= 3; n++) {
-          if (row === 1 && Math.abs(n) < 1) continue;
-          const w = n % 2 ? 3 : 4, i = Math.round((p.x + n * 17 + (row - 1) * 4 + HALF) / G - w / 2), k = Math.round((p.z + z + HALF) / G - 1.5);
-          if (!this.fits(i, k, w, 3, 0)) continue;
-          this.house(this.claim(i, k, w, 3), w, 3, (n + row) % 3 ? 2 : 1, { ...st, roof: 'tiles' }, { face: row === 2 ? 0 : 1 });
-        }
-        { const c = this.claimAt(p.x, p.z, 3, 3); this.prop('fountain', p.x, c.j * H - 0.06, p.z, 0, 0.8); }
-        this.jetty(TARN[0] - 19, TARN[1] - 28);
       } else if (p.kind in REALMS) {
         raise(this, p, st, r);
-        if (p.kind === 'light') build(3, [2, 3], [2, 3], [1, 2], { rmin: 18 });
         if (p.kind === 'souk') build(5, [3, 4], [3, 4], [2, 3], { flat: true, shop: true, rmin: 52 });
         if (p.kind === 'court') build(6, [3, 4], [3, 3], [1, 1], { rmin: 34 });
-        if (p.kind === 'levi') build(3, [3, 4], [4, 5], [1, 2], { open: true, rmin: 40 });
         if (p.kind === 'colossus') build(3, [2, 3], [2, 3], [1, 1], { rmin: 48 });
         if (p.kind === 'star') this.fallen = p;
       } else if (p.kind === 'works') {
@@ -930,13 +920,6 @@ export class Island {
           if (at) this.tower(at, 4, st);
         }
         for (let q = 0; q < 8; q++) this.scatterProp(p, pick(r, ['logs', 'crate', 'logs']), 6, 50, [0x9c6b45]);
-      } else if (p.kind === 'yard') {
-        const at = this.claimAt(p.x - 8, p.z, 4, 9);
-        this.prop('hull', p.x - 8, at.j * H - 0.06, p.z, 0, 1);
-        this.spot(this.chests, p.x - 8, at.j * H - 0.06 + 2.65, p.z + 2, 0);
-        build(2, [3, 4], [4, 5], [1, 2], { open: true });
-        build(4, [2, 3], [2, 3], [1, 2]);
-        for (let q = 0; q < 14; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'logs', 'net', 'boat']), 12, 50, [0xb98653]);
       } else if (p.kind === 'grange') {
         // a vineyard: the great barn, the press house, the cellars, and a tower to watch the rows from
         build(1, [4, 4], [6, 6], [2, 2], { open: true, gap: 2 });
@@ -951,15 +934,6 @@ export class Island {
         for (let q = 0; q < 3; q++) { const at = this.room(p, 2, 2, 2, 22, p.r * 1.2); if (at) this.tower(at, 4, st); }
         for (let q = 0; q < 2; q++) { const at = this.room(p, 2, 2, 1, 6); if (at) this.prop('kiln', (at.i + 1) * G - HALF, at.j * H - 0.06, (at.k + 1) * G - HALF, 0, 1, 0xa9b0ae); }
         for (let q = 0; q < 16; q++) this.scatterProp(p, pick(r, ['bricks', 'bricks', 'cart', 'logs', 'crate', 'barrow']), 6, 54, [0xbfc4c2, 0xa9b0ae]);
-      } else if (p.kind === 'cove') {
-        // wreckers: a hull hauled up to be stripped, dark sheds, and a lookout for the next ship
-        const at = this.claimAt(p.x - 8, p.z, 4, 9);
-        this.prop('hull', p.x - 8, at.j * H - 0.06, p.z, 0, 1);
-        this.spot(this.chests, p.x - 8, at.j * H - 0.06 + 2.65, p.z + 2, 0);
-        build(2, [3, 4], [3, 4], [2, 2]);
-        build(6, [2, 2], [2, 3], [1, 2]);
-        { const t = this.room(p, 2, 2, 2, 24, p.r * 1.2); if (t) this.tower(t, 4, st); }
-        for (let q = 0; q < 14; q++) this.scatterProp(p, pick(r, ['boat', 'net', 'casks', 'barrel', 'crate', 'net']), 10, 50, [0x7a5a44, 0x8a6a4a]);
       } else if (p.kind === 'post') {
         // the gate to the fell: a square keep of logs with a watch tower at every corner of the yard
         build(1, [4, 4], [4, 4], [3, 3], { flat: true, gap: 2 });
@@ -984,8 +958,7 @@ export class Island {
         this[NEW[p.kind as keyof typeof NEW]](p, st, build);
       } else {
         build(8, [2, 3], [2, 3], [1, 2]);
-        this.jetty(TARN[0] - 19, TARN[1] - 28);
-        for (let q = 0; q < 7; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'hay', 'cart', 'boat']), 8, 46, [0xb98653]);
+        for (let q = 0; q < 5; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'hay', 'cart']), 8, 46, [0xb98653]);
       }
     }
     this.now = 'croft';
@@ -1022,7 +995,7 @@ export class Island {
       if (land === 'ash' || land === 'burn' || land === 'prism') continue;
       const [w, d] = pick(r, [[1, 1], [1, 1], [1, 2], [2, 1], [2, 2]]), i = Math.floor((x + HALF) / G), k = Math.floor((z + HALF) / G);
       if (!this.fits(i, k, w, d, 1) || this.slopeAt(x, z) > 0.3) continue;
-      const st = pick(r, (land && BY[land]) || (h < 6 ? [STYLES.cove, STYLES.harbour] : [STYLES.farm, STYLES.village, STYLES.lodge, STYLES.hamlet, STYLES.grange]));
+      const st = pick(r, (land && BY[land]) || (h < 6 ? [STYLES.cove, STYLES.hood] : [STYLES.farm, STYLES.village, STYLES.lodge, STYLES.hamlet, STYLES.grange]));
       const n = this.rooms.length, spot = this.claim(i, k, w, d);
       this.house(spot, w, d, 1, st);
       at.push([x, z]);
@@ -1035,7 +1008,7 @@ export class Island {
         this.spot(r() < 0.7 ? this.chests : this.loot, corner[0], y, corner[1], corner[1] > cz ? Math.PI : 0);
       }
       const yard: Poi = { id: '', name: '', x: X2(i) + w * 2, z: X2(k) + d * 2, r: 9, kind: '' };
-      for (const q of pick(r, [['logs', 'barrel'], ['logs', 'crate', 'barrel'], ['cart', 'hay'], ['boat', 'net', 'crate'], ['barrel', 'pile'], ['logs', 'lamp']])) this.scatterProp(yard, h > 6 && (q === 'boat' || q === 'net') ? 'crate' : q, 2 + Math.max(w, d) * 2, 5.5 + Math.max(w, d) * 2, [0xb98653]);
+      for (const q of pick(r, [['logs'], ['crate', 'barrel'], ['hay'], ['crate'], ['barrel'], ['logs', 'crate']])) this.scatterProp(yard, q, 2 + Math.max(w, d) * 2, 5.5 + Math.max(w, d) * 2, [0xb98653]);
     }
     this.r = was;
   }
@@ -1167,7 +1140,7 @@ export class Island {
     // the bailey: a hall and a smithy against the walls, and somewhere to practise
     this.house({ i: i + 2, k: k + 12, j }, 4, 3, 2, st, { face: 2 }); this.house({ i: i + 12, k: k + 12, j }, 4, 3, 2, st, { face: 3 });
     for (const [a, yaw] of [[mid - 1.5, 0], [mid + 1.5, 0]]) this.props.push({ t: 'banner', x: X(a), y: (j + 1) * H, z: Z(n) + 0.2, yaw, s: 1, tint: pick(this.r, [0xd9573f, 0x3f5f9c]), on: `w0,${i + Math.floor(a)},${j + 1},${k + n}` });
-    for (const [q, a, b] of [['cannon', 3, 0.6], ['cannon', 9, 0.6], ['cannon', 15, 0.6], ['cannon', 0.6, 6]] as [string, number, number][]) this.props.push({ t: q, x: X(a), y: (j + 2) * H, z: Z(b), yaw: a < 1 ? -Math.PI / 2 : Math.PI, s: 1, tint: 0xffffff, on: `f,${i + Math.floor(a)},${j + 2},${k + Math.floor(b)}` });
+    for (const [q, a, b] of [['barrel', 3, 0.6], ['crate', 9, 0.6], ['crate', 15, 0.6], ['barrel', 0.6, 6]] as [string, number, number][]) this.props.push({ t: q, x: X(a), y: (j + 2) * H, z: Z(b), yaw: a < 1 ? -Math.PI / 2 : Math.PI, s: 1, tint: 0xffffff, on: `f,${i + Math.floor(a)},${j + 2},${k + Math.floor(b)}` });
     for (let q = 0; q < 6; q++) this.prop(['dummy', 'dummy', 'barrel', 'crate', 'dummy', 'cart'][q], X(4 + q * 1.9), y + 0.05, Z(15.6 - (q % 2)), 0, 1, 0xb98653);
     for (let q = 0; q < 5; q++) this.scatterProp(p, 'pavilion', 44, 58, [0xd9573f, 0x3f5f9c, 0xe6b23e]);
   }
@@ -1197,24 +1170,82 @@ export class Island {
   scatterProp(p: Poi, t: string, a: number, b: number, tints: number[]) {
     this.late.push({ p, t, a, b, tints });
   }
-  private pier(p: Poi) {
-    // out from the shore to the south, two planks wide, with sheds' worth of loot at the end
-    let z = p.z;
-    while (z < HALF - 40 && this.heightAt(p.x, z) > 1.2) z += 2;
-    const k0 = Math.floor((z + HALF) / G) - 2, i0 = Math.floor((p.x + HALF) / G);
-    for (let n = 0; n < 15; n++)
-      for (const a of n > 11 ? [-1, 0, 1, 2] : [0, 1]) this.put('floor', i0 + a, 1, k0 + n, 0, 'planks', 'solid', 0xb08a62);
-    for (let n = 1; n < 15; n += 2) this.prop('pile', i0 * G - HALF, 3.2, (k0 + n) * G - HALF, 0, 1, 0x7d5b3d), this.prop('pile', (i0 + 2) * G - HALF, 3.2, (k0 + n) * G - HALF, 0, 1, 0x7d5b3d);
-    this.prop('lamp', i0 * G - HALF + 0.4, 3.2, (k0 + 8) * G - HALF, 0, 1);
-    this.prop('ferryboat', (i0 + 4) * G - HALF + 3, 0, (k0 + 9) * G - HALF, 0.06, 1, 0x2f6f7c);
-    this.spot(this.chests, (i0 + 1) * G - HALF, 3.2, (k0 + 14) * G - HALF, Math.PI);
-    this.spot(this.loot, (i0 + 2.5) * G - HALF, 3.2, (k0 + 13.5) * G - HALF, 0);
-    this.prop('crate', (i0 - 0.5) * G - HALF, 3.2, (k0 + 13.5) * G - HALF, 0.3, 1, 0xb98653);
+  /** where the lobby stands: a lit stage at the end of a street */
+  lobby = { x: 0, y: 0, z: 0 };
+  /** the grid a place is laid out on, and how to set things down on it (in cells from its corner) */
+  private plot(p: Poi) {
+    const [n, m] = SPAN[p.kind], at = this.claimAt(p.x, p.z, n, m), y = at.j * H - 0.06, X = (a: number) => (at.i + a) * G - HALF, Z = (b: number) => (at.k + b) * G - HALF;
+    return { at, n, m, y, X, Z, put: (t: string, a: number, b: number, yaw = 0, s = 1, tint = 0xffffff, up = 0) => this.prop(t, X(a), y + up, Z(b), yaw, s, tint) };
   }
-  private jetty(x: number, z: number) {
-    const i0 = Math.floor((x + HALF) / G), k0 = Math.floor((z + HALF) / G);
-    for (let n = 0; n < 5; n++) this.put('floor', i0 + n, 1, k0, 0, 'planks', 'solid', 0xb08a62), this.prop('pile', (i0 + n + 1) * G - HALF, 3.2, k0 * G - HALF, 0, 1, 0x7d5b3d);
-    this.spot(this.loot, (i0 + 4) * G - HALF + 2, 3.2, k0 * G - HALF + 2, 0);
+  /** a neighbourhood: two streets crossing, pavements, and a house on every lot with its drive, its fence and its tree */
+  private hood(p: Poi, st: Style) {
+    const r = this.r, { at, n, m, y, X, Z, put } = this.plot(p), Q = Math.PI / 2, U = n / 2, V = m / 2;
+    // (the tiles are two cells across and meet at the crossing in the middle)
+    for (let a = 0; a <= n; a += 2) put(a === U ? 'crossing' : 'street', a, V, Q);
+    for (let b = 0; b <= m; b += 2) if (b !== V) put('street', U, b);
+    for (let a = 0; a < n; a++) for (const b of [V - 1.5, V + 1.5]) if (Math.abs(a + 0.5 - U) > 1) put('walk', a + 0.5, b);
+    for (let b = 0; b < m; b++) for (const a of [U - 1.5, U + 1.5]) if (Math.abs(b + 0.5 - V) > 2) put('walk', a, b + 0.5);
+    const tints = [...st.tints].sort(() => r() - 0.5), roofs = st.roofTints;
+    // [cell across, cell down, wide, deep, the way the door looks: 0 -z, 1 +z, 2 -x, 3 +x]
+    const lots: [number, number, number, number, number, boolean?][] = [[1, V - 6, 4, 3, 1], [6, V - 6, 3, 3, 1, true], [n - 9, V - 6, 3, 3, 1, true], [n - 5, V - 6, 4, 3, 1], [1, V + 3, 3, 3, 0], [5, V + 3, 4, 3, 0], [n - 9, V + 3, 4, 3, 0], [n - 4, V + 3, 3, 3, 0], [U - 6, 0, 3, 3, 3], [U + 3, 0, 3, 3, 2], [U - 6, m - 3, 3, 3, 3], [U + 3, m - 3, 3, 3, 2]];
+    lots.forEach(([a, b, w, d, face, shop], q) => {
+      const t = tints[q % tints.length];
+      this.house({ i: at.i + a, k: at.k + b, j: at.j }, w, d, shop ? 2 : q % 3 === 1 ? 1 : 2, { ...st, walls: [st.walls[q % st.walls.length]], tints: [st.walls[q % st.walls.length] === 'brick' ? [0xc96f52, 0xd98a68][q & 1] : t], roofTints: [roofs[q % roofs.length]] }, { face, shop, flat: shop });
+      if (shop) return;
+      const front = face === 1 ? 1 : face === 0 ? -1 : 0, side = face === 3 ? 1 : face === 2 ? -1 : 0;
+      if (front) {
+        // the drive runs beside the door to the pavement; a letter box at its end, a bin by the wall, and white fence between neighbours
+        const zf = front > 0 ? b + d : b, dx = q & 1 ? a + w - 0.5 : a + 0.5;
+        put('drive', dx, zf + front * 0.5, 0, 0.66); put('mailbox', dx + (q & 1 ? -0.55 : 0.55), zf + front * 0.82, front > 0 ? 0 : Math.PI); if (q % 2) put('wbin', q & 1 ? a + w - 0.1 : a + 0.1, zf + front * 0.15);
+        const back = front > 0 ? b - 2 : b + d + 2, near = front > 0 ? b : b + d;
+        for (let e = 0; e < 4; e++) for (const fx of [a - 0.35, a + w + 0.35]) if (fx > 0 && fx < n && Math.abs(fx - U) > 3) put('pfence', fx, near + (back - near) * ((e + 0.5) / 4), Q);
+        for (let e = 0; e < w * 2; e++) put('pfence', a + 0.25 + e * 0.5, back, 0);
+        put(['tramp', 'hoop', 'bbq', 'bench'][q % 4], a + w * 0.5, near + (back - near) * 0.5, front > 0 ? Math.PI : 0);
+      }
+      const tx = side ? a + 1.5 : q & 1 ? a - 0.2 : a + w + 0.1, tz = side ? (b ? b - 0.8 : b + d + 0.8) : b + (front > 0 ? d + 0.45 : -0.45);
+      this.prop('oak', X(Math.max(0.5, Math.min(n - 0.5, tx))), y - 0.15, Z(Math.max(0.5, Math.min(m - 0.5, tz))), r() * 6, 0.72 + r() * 0.2, pick(r, [0x6fbf3e, 0x86cc4a, 0x5fae3c]));
+    });
+    for (let a = 2; a < n; a += 5) if (Math.abs(a - U) > 2) put('streetlight', a, V - 1.12, 0), put('streetlight', a + 2, V + 1.12, Math.PI);
+    for (const [a, b, yaw] of [[3.5, V - 0.45, -Q], [n - 6, V + 0.45, Q], [U - 0.45, 3.5, 0], [U + 0.45, m - 5, Math.PI]]) put('auto', a, b, yaw, 1, pick(r, [0xe2433a, 0x2f7fe0, 0xffc61e, 0xf7f8fa, 0x1fb5a8]), 0.05);
+    put('hydrant', U - 1.2, V - 1.2); put('bench', U + 2.6, V - 1.75, 0); put('bench', U - 3.4, V + 1.75, Math.PI);
+    if (p.id === 'quay') {
+      // the lobby's stage, on its own lawn past the end of the street, with the whole neighbourhood behind it
+      const q = this.claimAt(X(U), Z(m + 2.5), 6, 4); q.j = at.j; this.pads[this.pads.length - 1].y = y; this.lobby = { x: (q.i + 3) * G - HALF, y: q.j * H - 0.06 + 0.42, z: (q.k + 2) * G - HALF };
+      this.prop('stage', this.lobby.x, q.j * H - 0.06, this.lobby.z, 0, 1);
+    }
+  }
+  /** an airstrip: the runway, an apron, two hangars, a tower with a lift up the middle, and a few planes to hide behind */
+  private strip(p: Poi) {
+    const r = this.r, { at, n, m, y, X, Z, put } = this.plot(p), Q = Math.PI / 2;
+    for (let b = 1; b < m; b += 2) for (const a of [n - 3, n - 1]) put('runway', a, b, a === n - 1 ? Math.PI : 0, 1, b === 1 || b === m - 1 ? 0xfffffe : 0xffffff);
+    for (let b = 1; b < m; b += 2) for (let a = 1; a < n - 4; a += 2) if (b > 1 && b < m - 1) put('paving', a, b);
+    const tx = X(3.5), tz = Z(5); this.prop('ctower', tx, y + 0.05, tz, 0, 1); this.lifts.push({ x: tx, z: tz, r: 1.7, y0: y, y1: y + 32 });
+    this.spot(this.chests, tx + 3.6, y + 30.1, tz + 1, 0); this.spot(this.chests, tx - 2.6, y + 0.15, tz + 1.6, 0); this.spot(this.loot, tx - 3.6, y + 30.1, tz - 1, 0); this.spot(this.loot, tx, y + 34.8, tz + 4, 0);
+    for (const b of [14, 23]) {
+      const hx = X(4), hz = Z(b); this.prop('hangar', hx, y + 0.05, hz, Q, 0.92);
+      this.prop('plane', hx - 1, y + 0.14, hz, Q, 0.95); this.spot(this.chests, hx - 8, y + 0.15, hz + 5.4, Q); this.spot(this.loot, hx + 5, y + 0.15, hz - 5.5, 0); this.spot(this.loot, hx - 7, y + 0.15, hz - 5, 0);
+      for (const [dx, dz, t] of [[-7.5, -1.5, 'crate'], [-8, 0.2, 'crate'], [7, 6.2, 'barrel'], [7, -6.2, 'barrel']] as [number, number, string][]) this.prop(t, hx + dx, y + 0.12, hz + dz, 0, 1, pick(r, [0xff7a2e, 0x2f7fe0, 0xc9a468]));
+    }
+    put('plane', 10.5, 18.5, -Q * 0.6, 1, 0xffffff, 0.05); put('plane', n - 2, 9, 0, 1.1, 0xffffff, 0.05);
+    for (const [a, b] of [[10, 8], [10.6, 8.2], [10.3, 8.9], [11, 26], [9, 27.4]]) put(r() < 0.5 ? 'crate' : 'barrel', a, b, r() * 3, 1, pick(r, [0xff7a2e, 0x2f7fe0]), 0.05);
+    for (const b of [3, 11, 19, 27]) put('streetlight', n - 4.3, b, -Q);
+    this.spot(this.chests, X(n - 2) + 2.6, y + 0.05, Z(9), 0); this.spot(this.loot, X(10.5), y + 0.1, Z(20.5), 0);
+    void at;
+  }
+  /** a container yard: rows of them stacked up to four high with alleys between, three cranes over the top, and a shed at each end */
+  private cargo(p: Poi, build: Build) {
+    const r = this.r, { n, m, y, X, Z, put } = this.plot(p), hue = [0xe2433a, 0x2f7fe0, 0xff8a1e, 0x1fb5a8, 0xf7f8fa, 0xffc61e, 0x5a6b7d];
+    for (let b = 1; b < m; b += 2) for (let a = 1; a < n; a += 2) put('paving', a, b);
+    for (let row = 0; row < 7; row++) for (let c = 0; c < 9; c++) {
+      const a = 1.6 + row * 3.7, b = 1.5 + c * 2.35; if (c === 4 || (row === 3 && c > 2 && c < 6) || r() < 0.16) continue;
+      const up = [1, 2, 1, 3, 2, 4, 1, 2][Math.floor(r() * 8)], open = r() < 0.42;
+      for (let h = 0; h < up; h++) put(h === 0 && open ? 'cargoO' : 'cargo', a, b, 0, 1, pick(r, hue), 0.1 + h * 3.2);
+      if (open && r() < 0.5) this.spot(r() < 0.45 ? this.chests : this.loot, X(a), y + 0.26, Z(b), 0);
+      if (r() < 0.34) this.spot(r() < 0.3 ? this.chests : this.loot, X(a), y + 0.14 + up * 3.2, Z(b), 0);
+    }
+    for (const [a, b, t] of [[5.3, 11.6, 3], [n - 5.2, 12.2, 1], [13, 11.2, 0]]) { put('crane', a, b, t * Math.PI / 2); this.lifts.push({ x: X(a) + 6, z: Z(b) + 6, r: 1.5, y0: y, y1: y + 19 }); this.spot(this.loot, X(a) + 3, y + 16.6, Z(b), 0); }
+    for (const [a, b] of [[2, 12], [n - 2, 11], [13, 2], [13, m - 2]]) put('streetlight', a, b, 0);
+    build(2, [3, 4], [4, 5], [1, 2], { open: true, rmin: 58 });
   }
   private ruin(p: Poi, st: Style) {
     // the abbey: a roofless nave with arches down both sides, its west front standing three storeys
@@ -1274,19 +1305,22 @@ export class Island {
       for (let q = 0; q < pts.length - 1; q++)
         for (let f = 0; f < 3; f++) {
           const px = lerp(pts[q].x, pts[q + 1].x, f / 3), pz = lerp(pts[q].z, pts[q + 1].z, f / 3);
-          for (let z = Math.floor(pz - 5); z <= pz + 5; z++)
-            for (let x = Math.floor(px - 5); x <= px + 5; x++) {
+          for (let z = Math.floor(pz - 7); z <= pz + 7; z++)
+            for (let x = Math.floor(px - 7); x <= px + 7; x++) {
               const a = x + HALF, b = z + HALF;
               if (a < 0 || b < 0 || a >= SIZE || b >= SIZE) continue;
-              const w = 1 - sstep(1.1, 3.4, Math.hypot(x + 0.5 - px, z + 0.5 - pz) + (noise(x / 2.3, z / 2.3, 70) - 0.5) * 1.6);
+              // (how near the middle of the road: even out to either side, so the shader can rule a clean edge and its lines)
+              const w = 1 - Math.hypot(x + 0.5 - px, z + 0.5 - pz) / 6.4;
               road[b * SIZE + a] = Math.max(road[b * SIZE + a], w);
             }
         }
     const mix3 = (a: number[], b: number[], t: number) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-    const lush = [112, 168, 54], gold = [150, 176, 66], deep = [70, 128, 56], purple = [142, 92, 130], teal = [86, 152, 74];
+    const lush = [112, 164, 68], gold = [140, 178, 80], deep = [74, 128, 62];
+    // inside a place that has its own streets there's no road but those
+    const plots = POIS.filter((p) => GATES[p.kind]).map((p) => { const [n, m] = SPAN[p.kind], [x, z] = snap(p, n, m); return [x - n * 2, z - m * 2, x + n * 2, z + m * 2]; });
     // what changes slowly is worked out every four metres and read off between
     const C = 4, W = SIZE / C + 2, slow = (f: (x: number, z: number) => number) => { const g = new Float32Array(W * W); for (let b = 0; b < W; b++) for (let a = 0; a < W; a++) g[b * W + a] = f(a * C - HALF, b * C - HALF); return (x: number, z: number) => { const u = (x + HALF) / C, v = (z + HALF) / C, i = u | 0, k = v | 0, s = u - i, t = v - k, q = k * W + i; return (g[q] * (1 - s) + g[q + 1] * s) * (1 - t) + (g[q + W] * (1 - s) + g[q + W + 1] * s) * t; }; };
-    const N1 = slow((x, z) => fbm(x / 90, z / 90, 3, 50)), WOOD = slow((x, z) => this.woodland(x, z)), MOOR = slow((x, z) => fbm(x / 60, z / 60, 3, 52)), TEAL = slow((x, z) => fbm(x / 40, z / 40, 2, 53)), streets = POIS.filter((p) => p.kind === 'cog' || p.kind === 'harbour');
+    const N1 = slow((x, z) => fbm(x / 90, z / 90, 3, 50)), WOOD = slow((x, z) => this.woodland(x, z)), streets = POIS.filter((p) => p.kind === 'cog');
     for (let b = 0; b < SIZE; b++)
       for (let a = 0; a < SIZE; a++) {
         const x = a - HALF + 0.5, z = b - HALF + 0.5, o = (b * SIZE + a) * 4, hh = this.heightAt(x, z);
@@ -1296,37 +1330,33 @@ export class Island {
         const n1 = N1(x, z), n2 = fbm(x / 17, z / 17, 3, 51);
         // forest floor in the woods, heather on the western moor and the shoulders of the Beacon
         const wood = WOOD(x, z);
-        const moor = sstep(0.5, 0.64, MOOR(x, z) + 0.16 * sstep(-40, -260, x / K) + 0.14 * sstep(16, 34, hh) - 0.1);
         let town = 0;
         for (const p of streets) {
-          const d = Math.hypot(x - p.x, z - p.z) + (n2 - 0.5) * 26;
-          if (p.kind === 'cog') town = Math.max(town, 1 * (1 - sstep(p.r * 0.46, p.r * 0.7, d)));
-          else if (p.kind === 'harbour' || p.kind === 'works' || p.kind === 'depot' || p.kind === 'pit') town = Math.max(town, 0.9 * (1 - sstep(p.r * 0.36, p.r * 0.62, d)));
+          const d = Math.hypot(x - p.x, z - p.z);
+          town = Math.max(town, 1 - sstep(p.r * 0.56 - 1, p.r * 0.56 + 1, d));
         }
         // (beaches are for the sea: up a river there's only a strip of it at the water's edge)
         const sand = Math.max(1 - sstep(1.7, 3.1, hh + (n2 - 0.5) * 1.6 + 1.7 * (1 - sstep(610, 730, Math.hypot(x, z)))), 0);
-        const path = Math.max(road[b * SIZE + a] * (1 - town * 0.8), 0);
+        const near = plots.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1) ? 0 : Math.max(road[b * SIZE + a] * (1 - town), 0), path = sstep(0.4, 0.5, near);
         const brook = this.wet[Math.round(z + HALF) * N + Math.round(x + HALF)] !== -32768 ? 1 : 0;
-        this.splat[o] = clamp(path + sstep(0.62, 0.72, n2) * 0.25 * (1 - town)) * 255;
+        this.splat[o] = clamp(near) * 255;
         this.splat[o + 1] = Math.max(sand, brook * 0.85) * 255;
         this.splat[o + 2] = wood * 255 * (1 - sand) * (1 - brook);
         this.splat[o + 3] = town * (1 - sand) * 255;
         let c = mix3(lush, gold, sstep(0.46, 0.66, n1));
-        c = mix3(c, teal, sstep(0.55, 0.7, TEAL(x, z)) * 0.5);
         c = mix3(c, deep, wood * 0.8);
-        c = mix3(c, purple, moor * (1 - wood) * sstep(0.5, 0.62, n2) * 0.22);
-        const v0 = 0.9 + n2 * 0.24, L = this.lands(x, z);
+        const v0 = 0.97 + n2 * 0.06, L = this.lands(x, z);
         let bare = 1;
         if (L.snow) (c = mix3(c, [238, 243, 250], sstep(0.35, 0.6, L.snow + (n2 - 0.5) * 0.3))), (bare *= 1 - sstep(0.25, 0.55, L.snow));
         if (L.desert) { const k = sstep(0.3, 0.6, L.desert + (n2 - 0.5) * 0.3); (this.splat[o + 1] = Math.max(this.splat[o + 1], k * 255 * (1 - path * 0.6))), (this.splat[o + 2] *= 1 - k), (c = mix3(c, [196, 160, 96], k)), (bare *= 1 - k * 0.97); }
-        if (L.marsh) (c = mix3(c, hh < 0.6 ? [58, 70, 44] : [86, 112, 58], L.marsh)), (this.splat[o + 1] *= 1 - L.marsh);
-        if (L.petal) c = mix3(c, n2 > 0.58 ? [226, 158, 178] : [112, 158, 74], L.petal * 0.9);
+        if (L.marsh) (c = mix3(c, hh < 0.6 ? [96, 132, 84] : [116, 164, 88], L.marsh)), (this.splat[o + 1] *= 1 - L.marsh);
+        if (L.petal) c = mix3(c, n1 > 0.53 ? [236, 170, 192] : [132, 186, 88], L.petal * 0.9);
         if (L.ash) (c = mix3(c, [74, 64, 88], L.ash)), (bare *= 1 - L.ash * 0.9), (this.splat[o + 2] *= 1 - L.ash);
-        if (L.burn) { const k = sstep(0.25, 0.6, L.burn + (n2 - 0.5) * 0.3), d = Math.hypot(x - 450, z - 190); (c = mix3(c, d < 34 ? [96, 40, 26] : n2 > 0.56 ? [92, 80, 84] : [62, 54, 60], k)), (bare *= 1 - k), (this.splat[o + 2] *= 1 - k); }
-        if (L.prism) (c = mix3(c, n2 > 0.55 ? [122, 108, 196] : [64, 150, 158], L.prism)), (bare *= 1 - L.prism * 0.6), (this.splat[o + 2] *= 1 - L.prism);
-        if (L.candy) (c = mix3(c, n2 > 0.56 ? [246, 168, 206] : n1 > 0.52 ? [168, 226, 168] : [140, 212, 150], L.candy * 0.92)), (this.splat[o + 2] *= 1 - L.candy);
-        if (L.elder) c = mix3(c, n2 > 0.55 ? [96, 164, 66] : [44, 118, 62], L.elder * 0.9);
-        if (L.autumn) c = mix3(c, n2 > 0.55 ? [206, 128, 48] : [176, 150, 62], L.autumn * 0.85);
+        if (L.burn) { const k = sstep(0.25, 0.6, L.burn + (n2 - 0.5) * 0.3), d = Math.hypot(x - 450, z - 190); (c = mix3(c, d < 34 ? [96, 40, 26] : [72, 62, 70], k)), (bare *= 1 - k), (this.splat[o + 2] *= 1 - k); }
+        if (L.prism) (c = mix3(c, [104, 112, 190], L.prism)), (bare *= 1 - L.prism * 0.6), (this.splat[o + 2] *= 1 - L.prism);
+        if (L.candy) (c = mix3(c, n1 > 0.54 ? [248, 178, 212] : [150, 222, 162], L.candy * 0.92)), (this.splat[o + 2] *= 1 - L.candy);
+        if (L.elder) c = mix3(c, [70, 146, 66], L.elder * 0.9);
+        if (L.autumn) c = mix3(c, [206, 152, 60], L.autumn * 0.85);
         // the city's own streets, as they show on the map
         const ci = Math.floor((x + HALF) / G) - this.town[0], ck = Math.floor((z + HALF) / G) - this.town[1];
         if (ci >= 0 && ck >= 0 && ci < 26 && ck < 26) { const st = [8, 9, 16, 17].includes(ci) || [8, 9, 16, 17].includes(ck); (c = st ? [66, 73, 82] : [170, 177, 182]), (bare = 0), (this.splat[o] = this.splat[o + 2] = 0); }
@@ -1337,7 +1367,7 @@ export class Island {
         // alpha: how much grass grows here
         const rock = sstep(0.62, 0.95, sl);
         if (brook) (this.tone[o] *= 0.62), (this.tone[o + 1] *= 0.68), (this.tone[o + 2] *= 0.66);
-        this.tone[o + 3] = (1 - brook) * bare * clamp((1 - path * 1.2) * (1 - sand * 1.4) * (1 - rock) * (1 - town * 0.92) * (0.35 + 0.65 * sstep(0.25, 0.5, n2)) * (1 - wood * 0.45)) * 255;
+        this.tone[o + 3] = (1 - brook) * bare * clamp((1 - path * 1.2) * (1 - sand * 1.4) * (1 - rock) * (1 - town * 0.92) * (0.5 + 0.5 * sstep(0.44, 0.56, n1)) * (1 - wood * 0.45)) * 255;
       }
     for (const p of this.pads)
       this.each(p.x0 - 0.5, p.z0 - 0.5, p.x1 + 0.5, p.z1 + 0.5, (x, z) => {
@@ -1375,7 +1405,7 @@ export class Island {
         const w = this.woodland(x, z);
         // (thicker in the woods, a scatter everywhere else, and a line of them along the water)
         const bank = this.nearWater(x, z) ? 0.3 : 0;
-        if (roll > 0.07 + w * 0.74 + odd + bank || !ok(x, z)) continue;
+        if (roll > 0.045 + w * 0.66 + odd + bank || !ok(x, z)) continue;
         const north = sstep(60, -220, z / K) * 0.75 + sstep(18, 40, h) * 0.5, L = this.lands(x, z);
         if ((L.desert ?? 0) > 0.35 || (L.ash ?? 0) > 0.2) continue;
         if ((L.snow ?? 0) > 0.4) { this.prop('pine', x, h - 0.15, z, r() * 6.28, 0.85 + size * 0.8, pick(r, [0xdbe8f0, 0xc3d8e2, 0x8fb5b0])); continue; }
@@ -1389,7 +1419,7 @@ export class Island {
         else if (kind > 0.8) this.prop('birch', x, h - 0.1, z, r() * 6.28, 0.8 + size * 0.5, pick(r, birch));
         else this.prop('oak', x, h - 0.15, z, r() * 6.28, 0.75 + size * 0.65, pick(r, leaf));
       }
-    for (let t = 0; t < 5600; t++) {
+    for (let t = 0; t < 3600; t++) {
       const x = (r() - 0.5) * 1200, z = (r() - 0.5) * 1200, h = this.heightAt(x, z), q = r(), sl = this.slopeAt(x, z), L = this.lands(x, z);
       if ((L.marsh ?? 0) > 0.4 && h < 0.5 && h > -1.1 && q < 0.75) { this.prop(h < -0.15 ? 'lilies' : 'reeds', x, h < -0.15 ? 0 : h, z, r() * 6, 0.8 + r() * 0.6); continue; }
       if (h < 0.4 || (!ok(x, z, 1) && !((L.desert ?? 0) > 0.4 && this.cellFree(x, z, 1)))) continue;
@@ -1399,9 +1429,9 @@ export class Island {
       if ((L.burn ?? 0) > 0.35) { if (q < 0.3 && sl < 0.8) this.prop('rock', x, h - 0.3, z, Math.floor(r() * 4) * 1.5708, 0.7 + r() * 2.2, pick(r, [0x5a5058, 0x6a5e66, 0x4a4248])); continue; }
       if ((L.prism ?? 0) > 0.35) { if (q < 0.4) this.prop('shard', x, h, z, r() * 6, 0.5 + r() * 1.1, pick(r, [0x46e0d2, 0xe46cf0, 0x6b8cff])); continue; }
       if ((L.marsh ?? 0) > 0.4 && q < 0.2) { this.prop('toadstool', x, h, z, r() * 6, 0.35 + r() * 0.9, pick(r, [0xd9573f, 0xe6893e, 0x9a5ab8])); continue; }
-      if (q < 0.5) {
-        if (h > 3 && sl < 0.6) this.prop('bush', x, h - 0.1, z, r() * 6.28, 0.7 + r() * 0.8, pick(r, [0x7c9a44, 0x8f9f48, 0xa45f93, 0x6f9350]));
-      } else if (q < 0.62 + sl * 0.3) this.prop('rock', x, h - 0.25, z, Math.floor(r() * 4) * 1.5708, 0.6 + r() * r() * 2.2, pick(r, [0xe8e2d4, 0xd9d2c4, 0xcfcabf]));
+      if (q < 0.42) {
+        if (h > 3 && sl < 0.6) this.prop('bush', x, h - 0.1, z, r() * 6.28, 0.7 + r() * 0.8, pick(r, [0x6fb23e, 0x86c04a, 0x5fa03c]));
+      } else if (q < 0.5 + sl * 0.3) this.prop('rock', x, h - 0.25, z, Math.floor(r() * 4) * 1.5708, 0.6 + r() * r() * 2.2, pick(r, [0xe8e2d4, 0xd9d2c4, 0xcfcabf]));
       else if (q < 0.7 && h < 3.2 && h > 1.4) this.prop('palm', x, h - 0.15, z, r() * 6.28, 0.8 + r() * 0.5, 0x86a648);
     }
     // loot lying about, and chests tucked behind rocks
@@ -1641,9 +1671,11 @@ export class Island {
   readonly forage: { x: number; y: number; z: number; k: 'apple' | 'cap' | 'coco' }[] = [];
   readonly holds: { poi: number; box: Spot; at: Spot[] }[] = [];
   private services() {
-    const r = this.r2, hit = (x: number, z: number, R: number) => this.props.some((p) => Math.abs(p.x - x) < R + 2.2 && Math.abs(p.z - z) < R + 2.2 && p.t !== 'bloom' && p.t !== 'street' && p.t !== 'paving' && p.t !== 'crossing');
+    const r = this.r2, hit = (x: number, z: number, R: number) => this.props.some((p) => Math.abs(p.x - x) < R + 2.2 && Math.abs(p.z - z) < R + 2.2 && p.t !== 'bloom' && p.t !== 'street' && p.t !== 'paving' && p.t !== 'crossing' && p.t !== 'walk' && p.t !== 'runway');
+    // (nobody sets up in the middle of a street)
+    const way = this.props.filter((p) => p.t === 'street' || p.t === 'crossing' || p.t === 'runway'), inRoad = (x: number, z: number) => this.splatAt(x, z, 0) > 0.4 || way.some((p) => Math.abs(p.x - x) < 4.9 && Math.abs(p.z - z) < 4.9);
     const free = (p: Poi, a: number, b: number, R: number): [number, number] | null => {
-      for (let t = 0; t < 160; t++) { const an = r() * 6.28, q = lerp(a, b, r()), x = p.x + Math.cos(an) * q, z = p.z + Math.sin(an) * q; if ((p.kind === 'city' || p.kind === 'keep' ? this.roomy(x, z) : this.cellFree(x, z, 0)) && this.heightAt(x, z) > 0.5 && this.slopeAt(x, z) < 0.25 && !hit(x, z, R)) return [x, z]; }
+      for (let t = 0; t < 160; t++) { const an = r() * 6.28, q = lerp(a, b, r()), x = p.x + Math.cos(an) * q, z = p.z + Math.sin(an) * q; if ((p.kind === 'city' || p.kind === 'keep' || SPAN[p.kind] ? this.roomy(x, z) : this.cellFree(x, z, 0)) && this.heightAt(x, z) > 0.5 && this.slopeAt(x, z) < 0.25 && !inRoad(x, z) && !hit(x, z, R)) return [x, z]; }
       return null;
     };
     const set = (t: string, at: [number, number] | null, p: Poi) => at && this.put2(t, at[0], this.heightAt(at[0], at[1]), at[1], Math.round(Math.atan2(p.x - at[0], p.z - at[1]) / (Math.PI / 2)) * (Math.PI / 2), 0xffffff);
@@ -1657,7 +1689,7 @@ export class Island {
         const b = free(p, 6, 17, 1.2) ?? free(p, 6, 40, 1.2);
         if (!b) return;
         const at: Spot[] = [];
-        for (let t = 0; t < 400 && at.length < 3; t++) { const a = r() * 6.28, q = 2.5 + r() * 9, x = b[0] + Math.cos(a) * q, z = b[1] + Math.sin(a) * q; if ((p.kind === 'city' || p.kind === 'keep' ? this.roomy(x, z) : this.cellFree(x, z, 0)) && !hit(x, z, 0) && this.slopeAt(x, z) < 0.3) at.push({ x, y: this.heightAt(x, z), z, yaw: a }); }
+        for (let t = 0; t < 400 && at.length < 3; t++) { const a = r() * 6.28, q = 2.5 + r() * 9, x = b[0] + Math.cos(a) * q, z = b[1] + Math.sin(a) * q; if ((p.kind === 'city' || p.kind === 'keep' || SPAN[p.kind] ? this.roomy(x, z) : this.cellFree(x, z, 0)) && !hit(x, z, 0) && this.slopeAt(x, z) < 0.3) at.push({ x, y: this.heightAt(x, z), z, yaw: a }); }
         this.holds.push({ poi: n, box: { x: b[0], y: this.heightAt(b[0], b[1]), z: b[1], yaw: r() * 6.28 }, at });
       }
     });
@@ -1685,7 +1717,7 @@ export class Island {
     const add = (t: string, x: number, z: number, yaw: number, tint = 0xffffff, R = 0.8, y?: number) => { const q = key(x, z); (taken.get(q) ?? taken.set(q, []).get(q)!).push([x, z, R]); this.put2(t, x, y ?? this.heightAt(x, z), z, yaw, tint); };
     const road = (x: number, z: number) => this.splatAt(x, z, 0) > 0.5;
     for (const p of POIS) {
-      const town = p.kind === 'cog' || p.kind === 'harbour' || p.kind === 'suburb', grow = p.kind === 'farm' || p.kind === 'suburb' || p.kind === 'light' || p.kind === 'lodge' || p.kind === 'grange' || p.kind === 'post' || p.kind === 'cove';
+      const town = p.kind === 'cog', grow = p.kind === 'farm' || p.kind === 'lodge' || p.kind === 'grange' || p.kind === 'post' || p.kind === 'cove';
       // the vines, in rows across the slope on the sunny side
       if (p.kind === 'grange') for (let row = -7; row <= 7; row++) for (let n = 0; n < 26; n++) {
         const x = p.x + p.r * 0.55 + n * 2.1, z = p.z + row * 3.4 + (n % 2) * 0.15, h = this.heightAt(x, z);
@@ -1693,21 +1725,19 @@ export class Island {
         (taken.get(key(x, z)) ?? taken.set(key(x, z), []).get(key(x, z))!).push([x, z, 0.5]);
         this.prop('bush', x, h - 0.12, z, r() * 6.28, 0.62 + r() * 0.14, n % 7 === 3 ? 0x8a4f93 : pick(r, [0x6f9a46, 0x7fa03c, 0x5f8a4a]));
       }
-      const OWN: Record<string, string[]> = { cog: ['barrel', 'crate', 'bench', 'casks', 'tub'], forge: ['barrow', 'crate', 'bricks'], reactor: ['crate', 'barrel', 'auto'], prism: ['shard'], colossus: ['rubble', 'grave', 'rubble'], tree: ['logs', 'casks', 'toadstool'], levi: ['net', 'crate', 'casks', 'boat', 'barrel'], topsy: ['tub', 'bench', 'crate'], frost: ['sled', 'snowman', 'skis', 'logs', 'icicle', 'barrel', 'crate'], souk: ['urns', 'carpets', 'shade', 'urns', 'sacks', 'stall', 'cart', 'cactus'], city: ['auto', 'hydrant', 'bench', 'tub'], fair: ['stall', 'balloons', 'bench', 'stall', 'tub', 'board', 'balloons'], court: ['stonelamp', 'stonelamp', 'bench', 'bloom', 'tub'], marsh: ['toadstool', 'boat', 'crate', 'barrel', 'net'], keep: ['cannon', 'pavilion', 'dummy', 'barrel', 'crate', 'sacks'], star: ['shard', 'shard', 'crate'] };
-      const bits = OWN[p.kind] ? OWN[p.kind] : town ? ['bench', 'tub', 'tub', 'board', 'crate', 'barrel', 'bench', 'tub', 'casks'] : p.kind === 'works' || p.kind === 'yard' || p.kind === 'pit' || p.kind === 'depot' ? ['barrow', 'casks', 'crate', 'barrel', 'sacks'] : p.kind === 'ruin' ? ['bloom', 'bloom', 'dry'] : ['barrow', 'hive', 'churns', 'tub', 'bench', 'washing', 'scarecrow', 'sacks', 'hive'];
-      for (let n = 0, t = 0; n < (town ? 46 : 26) && t < 900; t++) {
+      if (p.kind === 'hood' || p.kind === 'strip' || p.kind === 'cargo') continue;
+      const OWN: Record<string, string[]> = { cog: ['bench', 'tub', 'wbin'], forge: ['crate', 'barrel'], reactor: ['crate', 'barrel', 'auto'], prism: ['shard'], colossus: ['rubble'], tree: ['logs', 'toadstool'], topsy: ['tub', 'bench'], frost: ['snowman', 'icicle', 'crate'], souk: ['urns', 'shade', 'cactus'], city: ['auto', 'hydrant', 'bench', 'tub'], fair: ['stall', 'balloons', 'bench', 'tub'], court: ['stonelamp', 'bench', 'bloom'], marsh: ['toadstool'], keep: ['pavilion', 'crate', 'bench'], star: ['shard'] };
+      const bits = OWN[p.kind] ?? ['hay', 'tub', 'bench', 'crate'];
+      for (let n = 0, t = 0; n < (town ? 18 : 13) && t < 600; t++) {
         const a = r() * 6.28, q = 8 + r() * p.r * 0.95, x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q, k = pick(r, bits), R = k === 'washing' || k === 'shade' || k === 'pavilion' ? 2.9 : k === 'auto' ? 2 : 1;
         if (!this.cellFree(x, z, 0) || this.slopeAt(x, z) > 0.22 || this.heightAt(x, z) < (p.kind === 'marsh' ? 0.3 : 1.8) || !free(x, z, R) || (!town && road(x, z))) continue;
         add(k, x, z, (Math.floor(r() * 4) * Math.PI) / 2, pick(r, k === 'auto' || k === 'pavilion' || k === 'shade' || k === 'toadstool' ? [0xd9573f, 0xe6b23e, 0x2f8f8a, 0x4f6a9c] : k === 'shard' ? [0xb48aff, 0x8a7aff] : [0xb98653, 0xa9744a, 0x8fb0a8, 0xc9705a]), R);
         n++;
       }
-      if (grow || town || p.kind === 'keep') for (let t = 0; t < 60; t++) { const a = r() * 6.28, x = p.x + Math.cos(a) * p.r * (0.25 + r() * 0.5), z = p.z + Math.sin(a) * p.r * (0.25 + r() * 0.5); if (!this.cellFree(x, z, 0) || !free(x, z, 1.6) || this.slopeAt(x, z) > 0.15 || road(x, z)) continue; add('well', x, z, 0, 0xffffff, 1.6); break; }
     }
     // where a road goes over running water: a stone face on either side, with the stream coming out of its arch
     for (const f of this.fords) for (const sd of [-1, 1]) this.prop('culvert', f.x + Math.sin(f.yaw) * sd * f.off, f.y - 0.1, f.z + Math.cos(f.yaw) * sd * f.off, f.yaw + (sd > 0 ? 0 : Math.PI), Math.max(1, f.w / 2.4));
-    // where roads meet a place, a post says what's down them
-    for (const l of this.roads) for (const e of [Math.floor(l.length * 0.2), Math.floor(l.length * 0.8)]) { const a = l[e], b = l[e + 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, x = a.x - ((b.z - a.z) / L) * 4.2, z = a.z + ((b.x - a.x) / L) * 4.2; if (this.cellFree(x, z, 0) && free(x, z, 0.6)) add('signpost', x, z, r() * 6.28, 0xffffff, 0.6); }
-    // dry-stone walls, hedges and fences along the roads, with gaps to go through
+    // a run of hedge or white fence along a road now and then, with gaps to go through
     const line = (t: string, pts: { x: number; z: number }[], tint: number) => {
       let last: { x: number; z: number } | null = null, n = 0;
       for (const p of pts) {
@@ -1722,18 +1752,18 @@ export class Island {
     for (const l of this.roads)
       for (const s of [-1, 1])
         for (let q = 4; q < l.length - 12; ) {
-          const n = 8 + Math.floor(r() * 16), t = pick(r, ['dry', 'dry', 'hedge', 'picket']);
-          if (r() < 0.42) {
+          const n = 8 + Math.floor(r() * 16), t = pick(r, ['hedge', 'pfence']);
+          if (r() < 0.15) {
             const off = s * (5 + r() * 1.5), pts: { x: number; z: number }[] = [];
             for (let e = q; e < Math.min(l.length - 2, q + n); e++) { const a = l[e], b = l[e + 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1; for (let f = 0; f < 6; f++) pts.push({ x: lerp(a.x, b.x, f / 6) - ((b.z - a.z) / L) * off, z: lerp(a.z, b.z, f / 6) + ((b.x - a.x) / L) * off }); }
-            line(t, pts, pick(r, [0xf3ead8, 0xc99a66, 0x9c6b45]));
+            line(t, pts, 0xffffff);
           }
           q += n + 3;
         }
     // gardens: a fence round the back of a house here and there, and what grows in it
     for (const R of this.rooms) {
-      if (R.f || r() > 0.6 || R.kind === 'town' || R.kind === 'works' || R.kind === 'yard' || R.kind === 'ruin' || ['souk', 'city', 'fair', 'court', 'marsh', 'keep', 'star', 'frost'].includes(R.kind)) continue;
-      const s = r() < 0.5 ? 1 : -1, x0 = X2(R.i), x1 = X2(R.i + R.w), z0 = s > 0 ? X2(R.k + R.d) : X2(R.k), z1 = z0 + s * (6 + Math.floor(r() * 3) * 2), t = r() < 0.6 ? 'picket' : r() < 0.5 ? 'hedge' : 'dry', tint = pick(r, [0xf3ead8, 0xf3ead8, 0xc99a66]);
+      if (R.f || r() > 0.5 || R.kind === 'hood' || R.kind === 'strip' || R.kind === 'cargo' || R.kind === 'town' || R.kind === 'works' || R.kind === 'yard' || R.kind === 'ruin' || ['souk', 'city', 'fair', 'court', 'marsh', 'keep', 'star', 'frost'].includes(R.kind)) continue;
+      const s = r() < 0.5 ? 1 : -1, x0 = X2(R.i), x1 = X2(R.i + R.w), z0 = s > 0 ? X2(R.k + R.d) : X2(R.k), z1 = z0 + s * (6 + Math.floor(r() * 3) * 2), t = r() < 0.7 ? 'pfence' : 'hedge', tint = 0xffffff;
       const run = (ax: number, az: number, bx: number, bz: number) => { const n = Math.round(Math.hypot(bx - ax, bz - az) * 2), l: { x: number; z: number }[] = []; for (let q = 0; q <= n; q++) l.push({ x: lerp(ax, bx, q / n), z: lerp(az, bz, q / n) }); line(t, l, tint); };
       run(x0, z0 + s * 0.4, x0, z1); run(x0, z1, x1, z1); run(x1, z1, x1, z0 + s * 0.4);
       for (let n = 0; n < 7; n++) { const x = lerp(x0 + 1, x1 - 1, r()), z = lerp(z0 + s * 1.2, z1 - s, r()); if (this.cellFree(x, z, 0) && free(x, z, 0.4)) add('bloom', x, z, r() * 6, pick(r, [0xe8604a, 0xf2c14e, 0xf6d3dc, 0xb070c8]), 0.7); }
@@ -1768,7 +1798,7 @@ export class Island {
       }
     }
     // wildflowers, in drifts
-    for (let n = 0, t = 0; n < 130 * K * K && t < 3000; t++) {
+    for (let n = 0, t = 0; n < 46 * K * K && t < 3000; t++) {
       const x = (r() - 0.5) * 1125 * K, z = (r() - 0.5) * 1125 * K, c = pick(r, [0xe8503a, 0xf6f0e0, 0xf2c14e, 0xb888e0, 0x7fa8e8, 0xf4a8c0]);
       if (this.woodland(x, z) > 0.4 || this.heightAt(x, z) < 3.4 || Object.values(this.lands(x, z)).some((v) => v > 0.25)) continue;
       n++;
@@ -1791,5 +1821,5 @@ export interface Room {
 }
 type Build = (n: number, w: [number, number], d: [number, number], fl: [number, number], opt?: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; gap?: number; rmin?: number }) => void;
 /** which places are laid out by a method of their own */
-const REALMS = { cog: 1, star: 1, frost: 1, tree: 1, marsh: 1, souk: 1, court: 1, forge: 1, levi: 1, fair: 1, light: 1, colossus: 1, reactor: 1, prism: 1, topsy: 1 };
+const REALMS = { cog: 1, star: 1, frost: 1, tree: 1, marsh: 1, souk: 1, court: 1, forge: 1, fair: 1, colossus: 1, reactor: 1, prism: 1, topsy: 1 };
 const NEW = { frost: 'frost', souk: 'souk', city: 'city', fair: 'fair', court: 'court', marsh: 'marsh', keep: 'keep', star: 'star' } as const;

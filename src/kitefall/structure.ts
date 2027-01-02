@@ -10,9 +10,9 @@ import type { PieceKind, PieceSpec } from './island.ts';
 export type Mat = 'wood' | 'stone' | 'metal';
 export const MAT: Record<Mat, { hp: number; start: number; time: number; skin: string; name: string }> = {
   // (what the three are worth where the idea comes from: weak and quick, middling, strong and slow)
-  wood: { hp: 150, start: 90, time: 4, skin: 'bwood', name: 'Timber' },
-  stone: { hp: 300, start: 99, time: 12, skin: 'bstone', name: 'Chalk' },
-  metal: { hp: 500, start: 110, time: 20, skin: 'bmetal', name: 'Copper' },
+  wood: { hp: 150, start: 90, time: 4, skin: 'bwood', name: 'Wood' },
+  stone: { hp: 300, start: 99, time: 12, skin: 'bstone', name: 'Stone' },
+  metal: { hp: 500, start: 110, time: 20, skin: 'bmetal', name: 'Metal' },
 };
 export interface Piece extends PieceSpec {
   id: number;

@@ -36,12 +36,13 @@ export class Ways {
       // (at its two lowest it goes a little into the rise of the ground: whoever's riding skims over the grass there, and isn't drawn through it)
       for (const q of this.rail) q.y = Math.max(q.y, isl.heightAt(q.x, q.z) + 0.12);
     }
+    const way = isl.props.filter((w) => w.t === 'street' || w.t === 'crossing' || w.t === 'runway');
     for (const p of POIS) {
-      // the bell stands in the open, as near the middle as there is room
+      // the beacon stands in the open, as near the middle as there is room, out of the road
       let best: [number, number] | null = null, bd = 1e9;
       for (let a = 0; a < 40; a++) for (let q = 3; q < p.r; q += 3) {
         const x = p.x + Math.cos(a * 0.157 * 1.0001 * Math.PI) * q, z = p.z + Math.sin(a * 0.157 * Math.PI) * q;
-        if (q < bd && open(x, z, 1.8)) (bd = q), (best = [x, z]);
+        if (q < bd && open(x, z, 1.8) && isl.splatAt(x, z, 0) < 0.4 && !way.some((w) => Math.abs(w.x - x) < 5.4 && Math.abs(w.z - z) < 5.4)) (bd = q), (best = [x, z]);
       }
       if (best) this.bells.push({ x: best[0], y: isl.heightAt(best[0], best[1]), z: best[1], name: p.name });
     }
@@ -76,7 +77,7 @@ export class Ways {
       const x = e ? r.bx : r.ax, z = e ? r.bz : r.az, g = r.gy[e as 0 | 1];
       S.add(CYL, x - 0.28, g - 1, z - 0.28, x + 0.28, g + (e ? r.by : r.ay) - g, z + 0.28, null);
     }
-    for (const b of this.bells) for (const s of [-0.95, 0.95]) S.add(CYL, b.x + s - 0.13, b.y - 1, b.z - 0.13, b.x + s + 0.13, b.y + 2.9, b.z + 0.13, null);
+    for (const b of this.bells) S.add(CYL, b.x - 0.42, b.y - 1, b.z - 0.42, b.x + 0.42, b.y + 3, b.z + 0.42, null);
     // places by the road for a car to stand
     const r = rng(77);
     for (const road of isl.roads) for (let k = 14; k < road.length - 10; k += 22) {
@@ -99,16 +100,16 @@ export class Ways {
     return best;
   }
   geo(): THREE.BufferGeometry {
-    const g = new Geo(), WD: Paint = { l: 'wood', c: 0x9c6238, b: 0.03, turn: true }, BR: Paint = { l: 'plain', c: 0xd99a4a, metal: 0.8, b: 0.01 }, RP: Paint = { l: 'cloth', c: 0x6b5a44 };
+    const g = new Geo(), ST: Paint = { l: 'plain', c: 0x39424f, metal: 0.4, b: 0.03 }, BR: Paint = { l: 'plain', c: 0xff7a2e, b: 0.02 }, RP: Paint = { l: 'plain', c: 0x20262e, metal: 0.4 };
     for (const r of this.ropes) {
       const yaw = Math.atan2(r.bx - r.ax, r.bz - r.az);
       for (const e of [0, 1]) {
         const x = e ? r.bx : r.ax, z = e ? r.bz : r.az, y0 = r.gy[e as 0 | 1], y1 = e ? r.by : r.ay;
-        g.at(x, y0, z, yaw).box(-0.2, -1.5, -0.2, 0.2, y1 - y0 + 0.5, 0.2, WD).box(-0.95, y1 - y0 - 0.12, -0.12, 0.95, y1 - y0 + 0.14, 0.12, WD).box(-0.5, 0, -0.5, 0.5, 0.5, 0.5, { l: 'stone', c: 0xd9d2c0, b: 0.06 });
+        g.at(x, y0, z, yaw).box(-0.2, -1.5, -0.2, 0.2, y1 - y0 + 0.5, 0.2, ST).box(-0.95, y1 - y0 - 0.12, -0.12, 0.95, y1 - y0 + 0.14, 0.12, BR).box(-0.5, 0, -0.5, 0.5, 0.36, 0.5, { l: 'plain', c: 0xc6ccd4, b: 0.06 });
         for (let k = 1; k < (y1 - y0) / 3; k++) g.box(-0.24, k * 3, -0.24, 0.24, k * 3 + 0.14, 0.24, BR);
         g.box(-0.16, y1 - y0 - 0.5, -0.16, 0.16, y1 - y0 - 0.16, 0.16, { l: 'plain', c: 0xffc46a, glow: 2.2 });
         // a pennant to find it by
-        g.box(0.02, y1 - y0 + 0.5, -0.02, 0.06, y1 - y0 + 2.4, 0.02, BR).box(0.06, y1 - y0 + 1.5, -0.012, 1.5, y1 - y0 + 2.3, 0.012, { l: 'cloth', c: 0x35d0c3 }).end();
+        g.box(0.02, y1 - y0 + 0.5, -0.02, 0.06, y1 - y0 + 2.4, 0.02, BR).box(0.06, y1 - y0 + 1.5, -0.012, 1.5, y1 - y0 + 2.3, 0.012, { l: 'cloth', c: 0x2f7fe0 }).end();
       }
       const n = Math.ceil(r.len / 5);
       for (let k = 0; k < n; k++) {
@@ -118,9 +119,11 @@ export class Ways {
     }
     for (const b of this.bells) {
       g.at(b.x, b.y, b.z);
-      for (const s of [-0.95, 0.95]) g.box(s - 0.12, -1, -0.12, s + 0.12, 2.9, 0.12, WD);
-      g.box(-1.3, 2.8, -0.14, 1.3, 3.06, 0.14, WD).box(-1.45, 3.06, -0.5, 1.45, 3.14, 0.5, { l: 'ribs', c: 0x35a79c });
-      g.ball(0, 2.22, 0, 0.36, 2, BR).box(-0.42, 1.86, -0.42, 0.42, 2.0, 0.42, BR).box(-0.04, 2.5, -0.04, 0.04, 2.82, 0.04, RP).box(-0.05, 1.6, -0.05, 0.05, 1.9, 0.05, BR).end();
+      const W: Paint = { l: 'plain', c: 0xf2f4f7, b: 0.03 }, L: Paint = { l: 'plain', c: 0x4fd8ff, glow: 2 };
+      g.lathe([[1.15, -0.4], [1.15, 0.1], [1.05, 0.18], [0, 0.18]], 20, { l: 'plain', c: 0xc6ccd4 }).lathe([[1.0, 0.185], [0.86, 0.2], [0.72, 0.185]], 20, L);
+      g.box(-0.3, 0.18, -0.24, 0.3, 2.1, 0.24, W).box(-0.32, 0.5, -0.26, 0.32, 0.62, 0.26, BR).box(-0.22, 1.0, 0.24, 0.22, 1.75, 0.27, { l: 'plain', c: 0x16202e }).box(-0.15, 1.34, 0.27, 0.15, 1.42, 0.285, L).box(-0.04, 1.23, 0.27, 0.04, 1.53, 0.285, L);
+      for (const q of [-1, 1]) g.tube([[q * 0.3, 1.7, 0, 0.07], [q * 0.62, 2.1, 0, 0.06], [q * 0.56, 2.7, 0, 0.05], [q * 0.3, 2.95, 0, 0.03]], 7, ST);
+      g.ball(0, 2.62, 0, 0.24, 2, L).end();
     }
     const q = g.build();
     q.setAttribute('iTint', new THREE.BufferAttribute(new Float32Array(q.getAttribute('position').count * 4).fill(1), 4));

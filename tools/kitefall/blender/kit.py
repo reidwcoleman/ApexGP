@@ -1,4 +1,4 @@
-"""Kitefall's building kit: blender -b -P tools/kitefall/blender/kit.py   ->  public/kitefall/kit3.bin
+"""Kitefall's building kit: blender -b -P tools/kitefall/blender/kit.py   ->  public/kitefall/kit4.bin
 A wall is 4 x 3.2 with these holes: window x 1.25-2.75, y 1-2.25; door 1.3-2.7, to 2.45; arch .45-3.55, to 2.7; shop .35-3.65, .75-2.4.
 Nothing here may close a hole: people see, shoot and climb through them. piecekit.ts says which building wears what."""
 import sys,os,math; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
@@ -731,5 +731,8 @@ def cliff(name,seed,H0,rad,levels,seg=22):
                 for t in range(3): p.at(q[0]*r.uniform(.75,1.05),q[1]+.12,q[2]*r.uniform(.75,1.05)).tuft(0,0,0,.35,2,'grass').end()
     return p
 cliff('stack1',3,11.5,2.7,22); cliff('stack2',8,8.5,2.9,18); cliff('stack3',14,14.5,2.4,26)
-import cars, home, realms   # the cars, and everything indoors
-export(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../public/kitefall/kit3.bin'))
+import cars, home, realms, modern   # the cars, everything indoors, the great places, and the clean fronts, guns and loot
+# what nothing in the game wears any more (the old timbered and cobbled fronts): still modelled above, not packed
+for n in '''ad_parapet arch_brick arch_cap arch_stone brick_arch brick_base brick_base_arch brick_base_door brick_door brick_shop brick_solid0 brick_solid1 brick_solid2 brick_top brick_window canopy chim0 chim1 clap_arch clap_door clap_shop clap_solid clap_top clap_window cor_board cor_brick cor_stone cor_timber door_stone door_wood drain eyebrow fbox fbox2 finial hood_tile hopper ivy juliet levi niche oriel ped portico ridge_crest ridge_tiles rose shut_board shut_louvre shut_panel sign_anchor sign_boot sign_loaf stone_arch stone_base stone_base_arch stone_base_door stone_door stone_shop stone_solid0 stone_solid1 stone_top stone_window tim_arch tim_door tim_shop tim_solid0 tim_solid1 tim_solid2 tim_window trellis vane win_steel win_stone win_wood pharos rf_tiles rf_slate rf_tiles_eave rf_slate_eave shopname0 shopname1 shopname2 shopname3'''.split(): PARTS.pop(n); realms.COL.pop(n,None)
+realms.finish()
+export(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../public/kitefall/kit4.bin'))

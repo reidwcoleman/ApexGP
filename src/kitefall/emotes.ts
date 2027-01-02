@@ -1,21 +1,21 @@
 /** Kitefall: waves, cheers and dances. Six are motion clips; the rest are steps worked out here, beat by beat. The first sixteen are everybody's; the others come up the season's pass. */
 export interface Emote { id: string; name: string; /** a dance: it has a tune */ tune?: number[] }
 export const EMOTES: Emote[] = [
-  { id: 'wave', name: 'Wave' }, { id: 'dance', name: 'Quay Shuffle', tune: [0, 4, 7, 4, 9, 7, 4, 2] }, { id: 'cheer3', name: 'Cheer' }, { id: 'clap', name: 'Clap' },
+  { id: 'wave', name: 'Wave' }, { id: 'dance', name: 'Two-Step Shuffle', tune: [0, 4, 7, 4, 9, 7, 4, 2] }, { id: 'cheer3', name: 'Cheer' }, { id: 'clap', name: 'Clap' },
   { id: 'cheer4', name: 'Hurrah' }, { id: 'cheer5', name: 'Fist Pump' },
-  { id: 'd:windmill', name: 'Windmill', tune: [0, 7, 4, 7, 9, 7, 4, 7] }, { id: 'd:hornpipe', name: 'Hornpipe', tune: [0, 2, 4, 7, 9, 7, 4, 2] },
-  { id: 'd:reel', name: 'Kite Reel', tune: [7, 9, 7, 4, 2, 4, 0, 4] }, { id: 'd:lighthouse', name: 'Lighthouse', tune: [0, 0, 7, 7, 9, 9, 7, 4] },
-  { id: 'd:swab', name: 'Swab the Deck', tune: [0, 0, 4, 0, 7, 0, 4, 2] }, { id: 'd:tide', name: 'Tide Roll', tune: [0, 4, 9, 12, 9, 4, 7, 2] },
-  { id: 'd:gull', name: 'Gull Strut', tune: [4, 4, 7, 4, 0, 0, 2, 4] }, { id: 'd:star', name: 'Star Burst', tune: [0, 4, 7, 12, 7, 12, 14, 12] },
-  { id: 'd:bow', name: 'Take a Bow' }, { id: 'd:stomp', name: 'Shanty Stomp', tune: [0, 0, 7, 0, 5, 0, 7, 9] },
-  { id: 'd:jig', name: 'Deckhand Jig', tune: [0, 4, 7, 9, 7, 4, 2, 4] }, { id: 'd:salute', name: 'Salute' },
-  { id: 'd:crab', name: 'Crab Scuttle', tune: [0, 3, 0, 3, 5, 3, 0, 7] }, { id: 'd:anchor', name: 'Weigh Anchor', tune: [0, 0, 5, 5, 7, 7, 5, 4] },
-  { id: 'd:spyglass', name: 'Spyglass' }, { id: 'd:sidestep', name: 'Gangway Step', tune: [0, 4, 7, 4, 5, 9, 12, 9] },
+  { id: 'd:windmill', name: 'Windmill', tune: [0, 7, 4, 7, 9, 7, 4, 7] }, { id: 'd:hornpipe', name: 'Quick Feet', tune: [0, 2, 4, 7, 9, 7, 4, 2] },
+  { id: 'd:reel', name: 'Rope Pull', tune: [7, 9, 7, 4, 2, 4, 0, 4] }, { id: 'd:lighthouse', name: 'Spotlight', tune: [0, 0, 7, 7, 9, 9, 7, 4] },
+  { id: 'd:swab', name: 'Mop It Up', tune: [0, 0, 4, 0, 7, 0, 4, 2] }, { id: 'd:tide', name: 'Body Roll', tune: [0, 4, 9, 12, 9, 4, 7, 2] },
+  { id: 'd:gull', name: 'Chicken Strut', tune: [4, 4, 7, 4, 0, 0, 2, 4] }, { id: 'd:star', name: 'Star Burst', tune: [0, 4, 7, 12, 7, 12, 14, 12] },
+  { id: 'd:bow', name: 'Take a Bow' }, { id: 'd:stomp', name: 'Clap Stomp', tune: [0, 0, 7, 0, 5, 0, 7, 9] },
+  { id: 'd:jig', name: 'Happy Feet', tune: [0, 4, 7, 9, 7, 4, 2, 4] }, { id: 'd:salute', name: 'Salute' },
+  { id: 'd:crab', name: 'Side Scuttle', tune: [0, 3, 0, 3, 5, 3, 0, 7] }, { id: 'd:anchor', name: 'Heave Ho', tune: [0, 0, 5, 5, 7, 7, 5, 4] },
+  { id: 'd:spyglass', name: 'Scout Ahead' }, { id: 'd:sidestep', name: 'Groove Step', tune: [0, 4, 7, 4, 5, 9, 12, 9] },
   { id: 'd:row', name: 'Pull Together', tune: [0, 2, 4, 5, 7, 5, 4, 2] }, { id: 'd:flex', name: 'Strongarm' },
   { id: 'd:kite', name: 'Fly a Kite', tune: [7, 12, 9, 12, 7, 4, 7, 9] }, { id: 'd:bell', name: 'Ring the Bell', tune: [12, 0, 12, 0, 7, 0, 12, 7] },
   { id: 'd:shiver', name: 'Shiver' }, { id: 'd:laugh', name: 'Belly Laugh' },
   { id: 'd:clockwork', name: 'Clockwork', tune: [0, 0, 12, 0, 7, 7, 12, 0] }, { id: 'd:shrug', name: 'Shrug' },
-  { id: 'd:twirl', name: 'Maypole Twirl', tune: [0, 4, 7, 12, 16, 12, 7, 4] },
+  { id: 'd:twirl', name: 'Twirl', tune: [0, 4, 7, 12, 16, 12, 7, 4] },
 ];
 export const EMOTE_IDS = EMOTES.map((e) => e.id);
 /** what a winner might do */

@@ -12,8 +12,8 @@ export type Do =
 /** what it's called, its key, and a second key that always works too */
 const A: Record<Do, [string, string, string?]> = {
   fore: ['Forward', 'KeyW', 'ArrowUp'], left: ['Left', 'KeyA', 'ArrowLeft'], back: ['Back', 'KeyS', 'ArrowDown'], right: ['Right', 'KeyD', 'ArrowRight'],
-  jump: ['Jump, climb, open kite', 'Space'], sprint: ['Sprint', 'ShiftLeft', 'ShiftRight'], crouch: ['Crouch (tap), slide (hold)', 'ControlLeft', 'ControlRight'], auto: ['Auto run', 'Equal', 'NumLock'],
-  use: ['Use, open, pick up', 'KeyE'], reload: ['Reload', 'KeyR'], axe: ['Axe in hand', 'KeyF'],
+  jump: ['Jump, climb, open glider', 'Space'], sprint: ['Sprint', 'ShiftLeft', 'ShiftRight'], crouch: ['Crouch (tap), slide (hold)', 'ControlLeft', 'ControlRight'], auto: ['Auto run', 'Equal', 'NumLock'],
+  use: ['Use, open, pick up', 'KeyE'], reload: ['Reload', 'KeyR'], axe: ['Pickaxe', 'KeyF'],
   s1: ['Slot 1', 'Digit1'], s2: ['Slot 2', 'Digit2'], s3: ['Slot 3', 'Digit3'], s4: ['Slot 4', 'Digit4'], s5: ['Slot 5', 'Digit5'],
   build: ['Building or weapons', 'KeyQ'], wall: ['Wall', 'KeyZ'], floor: ['Floor', 'KeyX'], ramp: ['Stairs', 'KeyC'], cone: ['Roof', 'KeyV'],
   edit: ['Edit', 'KeyG'], turn: ['Rotate', 'KeyR'], mend: ['Repair', 'KeyH'],

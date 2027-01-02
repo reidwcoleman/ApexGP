@@ -42,17 +42,22 @@ export class Terrain {
           float d = distance( vW, cameraPosition ); bool near = d < 60.0; float close = 1.0 - smoothstep( 38.0, 60.0, d );
           float g2 = lay( 0.0, P.yx * 0.23, 0.23 ).g, g1 = near ? mix( g2, lay( 0.0, P, 1.0 ).g, close ) : g2;
           float sl = 1.0 - wn.y, nz = textureLod( uTexC, vec3( P * 0.021, 1.0 ), 0.0 ).g, rk = smoothstep( 0.3, 0.44, sl + ( nz - 0.5 ) * 0.14 );
-          vec3 col = tone * mix( 0.5, 1.12, clamp( ( g1 * 0.55 + g2 * 0.45 ) * 0.75, 0.0, 1.0 ) ), b = vec3( 0.0, 0.0, 1.0 ); float cob = 0.0, k;
+          vec3 col = tone * mix( 0.72, 1.06, clamp( ( g1 * 0.5 + g2 * 0.5 ) * 0.72, 0.0, 1.0 ) ), b = vec3( 0.0, 0.0, 1.0 ); float cob = 0.0, k;
           float wet = ( 1.0 - smoothstep( 0.25, 0.85, vW.y + 0.18 * sin( uTime * 0.7 + vW.x * 0.05 ) ) ) * step( vW.y, 1.4 );
           if ( rk < 0.995 ) {
-            float top = max( sp.r, max( sp.g, sp.a ) );
+            float top = max( smoothstep( 0.4, 0.5, sp.r ), max( sp.g, sp.a ) );
             if ( near && top < 0.5 ) b = bump( 0.0, P, gx, gy ) * 0.8;
             // the floor of the woods
-            if ( sp.b > 0.1 ) { vec4 lf = lay( 5.0, P, 1.0 ); k = smoothstep( 0.25, 0.75, sp.b + ( lf.g - 1.0 ) * 0.22 ); col = mix( col, vec3( 0.235, 0.15, 0.065 ) * lf.rgb * mix( vec3( 1.0 ), tone * 6.0, 0.3 ), k * 0.75 ); if ( near ) b = mix( b, bump( 5.0, P, gx, gy ), k * 0.7 ); }
-            if ( sp.r > 0.1 ) { k = smoothstep( 0.3, 0.62, sp.r + ( g1 - 1.0 ) * -0.3 ); if ( k > 0.0 ) { col = mix( col, vec3( 0.52, 0.345, 0.18 ) * mix( vec3( 1.0 ), lay( 3.0, P, 1.0 ).rgb, 0.8 ), k ); if ( near ) b = mix( b, bump( 3.0, P, gx, gy ), k ); } }
-            if ( sp.a > 0.1 ) { vec4 cb = mix( lay( 4.0, P * 0.8, 0.8 ), vec4( 1.0 ), smoothstep( 14.0, 70.0, d ) * 0.6 ); k = smoothstep( 0.35, 0.6, sp.a + ( cb.g - 1.0 ) * 0.3 ); cob = k;
-              col = mix( col, vec3( 0.40, 0.335, 0.265 ) * mix( vec3( 1.0 ), cb.rgb, 0.7 ) * mix( 0.8, 1.15, g2 * 0.5 ), k ); if ( near ) b = mix( b, bump( 4.0, P * 0.8, gx * 0.8, gy * 0.8 ) * vec3( 1.25, 1.25, 1.0 ), k ); }
-            if ( sp.g > 0.1 ) { k = smoothstep( 0.3, 0.7, sp.g ); col = mix( col, vec3( 0.86, 0.66, 0.4 ) * mix( vec3( 1.0 ), lay( 2.0, P, 1.0 ).rgb, 0.7 ), k ); if ( near ) b = mix( b, bump( 2.0, P, gx, gy ), k ); }
+            if ( sp.b > 0.1 ) { vec4 lf = lay( 5.0, P, 1.0 ); k = smoothstep( 0.25, 0.75, sp.b ); col = mix( col, tone * vec3( 0.62, 0.66, 0.5 ) * mix( 1.0, lf.g, 0.5 ), k * 0.7 ); if ( near ) b = mix( b, bump( 5.0, P, gx, gy ), k * 0.4 ); }
+            // the road: sp.r is how near its middle we are (one there, nought six metres off), so its edge and its lines are ruled, not painted
+            if ( sp.r > 0.3 ) { float w = max( fwidth( sp.r ), 0.004 ), m = ( 1.0 - sp.r ) * 6.4; k = smoothstep( 0.5 - w, 0.5 + w, sp.r );
+              float verge = smoothstep( 0.44 - w, 0.44 + w, sp.r ); col = mix( col, tone * 0.55 + vec3( 0.16, 0.13, 0.085 ), verge * ( 1.0 - k ) );
+              vec3 tar = vec3( 0.072, 0.082, 0.1 ) * lay( 3.0, P, 1.0 ).rgb; float e2 = max( w * 6.4, 0.03 );
+              tar = mix( tar, vec3( 0.78, 0.8, 0.84 ), ( 1.0 - smoothstep( 0.07, 0.07 + e2, abs( m - 2.78 ) ) ) * ( 1.0 - smoothstep( 60.0, 130.0, d ) ) * 0.9 );
+              col = mix( col, tar, k ); if ( near ) b = mix( b, bump( 3.0, P, gx, gy ) * vec3( 0.5, 0.5, 1.0 ), k ); }
+            if ( sp.a > 0.1 ) { vec4 cb = mix( lay( 4.0, P * 0.8, 0.8 ), vec4( 1.0 ), smoothstep( 14.0, 70.0, d ) * 0.6 ); k = smoothstep( 0.48, 0.52, sp.a ); cob = k;
+              col = mix( col, vec3( 0.47, 0.50, 0.55 ) * cb.rgb, k ); if ( near ) b = mix( b, bump( 4.0, P * 0.8, gx * 0.8, gy * 0.8 ) * vec3( 1.25, 1.25, 1.0 ), k ); }
+            if ( sp.g > 0.1 ) { k = smoothstep( 0.3, 0.7, sp.g ); col = mix( col, vec3( 0.88, 0.70, 0.42 ) * lay( 2.0, P, 1.0 ).rgb, k ); if ( near ) b = mix( b, bump( 2.0, P, gx, gy ), k ); }
             col *= mix( 1.0, 0.52, wet );
           }
           // chalk, in beds, laid on from whichever side it faces
@@ -73,7 +78,7 @@ export class Terrain {
               if ( w.y > 0.0 ) fine += layg( 1.0, q2.xz, fx2.xz, fy2.xz ).g * w.y;
               float bed = fract( vW.y * 0.62 + nz * 1.6 + fine * 0.07 ), seam = smoothstep( 0.0, 0.05, bed ) * ( 1.0 - smoothstep( 0.93, 1.0, bed ) );
               float crack = smoothstep( 0.42, 0.5, abs( fract( ( vW.x + vW.z ) * 0.19 + fine * 0.35 + floor( vW.y * 0.62 + nz * 1.6 ) * 0.37 ) - 0.5 ) * 2.0 * 0.52 + 0.26 );
-              chalk *= mix( 1.0, ( 0.62 + 0.76 * fine * 0.5 ) * mix( 1.0, mix( 0.6, 1.0, seam ) * mix( 0.72, 1.0, crack ), side ), close );
+              chalk *= mix( 1.0, ( 0.8 + 0.4 * fine * 0.5 ) * mix( 1.0, mix( 0.8, 1.0, seam ) * mix( 0.9, 1.0, crack ), side ), close );
             }
             // (under burnt ground the rock is black)
             chalk *= mix( vec3( 0.13, 0.11, 0.13 ), vec3( 1.0 ), smoothstep( 0.115, 0.17, max( tone.r, max( tone.g, tone.b ) ) ) );
@@ -82,7 +87,7 @@ export class Terrain {
           }
           // snow lies on whatever the map paints white, deepest where it's level
           { float sn = smoothstep( 0.66, 0.8, min( tone.r, min( tone.g, tone.b ) ) ) * ( 1.0 - smoothstep( 0.34, 0.5, sl + ( nz - 0.5 ) * 0.2 ) ) * ( 1.0 - cob );
-            if ( sn > 0.0 ) { float sk = smoothstep( 0.35, 0.65, sp.r ); col = mix( col, vec3( 0.80, 0.87, 0.97 ) * ( 0.9 + 0.1 * nz * 2.0 ) * ( 0.95 + 0.05 * g2 ) * ( 1.0 - sk * 0.16 ), sn * ( 1.0 - sk * 0.3 ) ); b *= 1.0 - sn * 0.85; } }
+            if ( sn > 0.0 ) { float sk = smoothstep( 0.49, 0.51, sp.r ); col = mix( col, vec3( 0.80, 0.87, 0.97 ) * ( 0.9 + 0.1 * nz * 2.0 ) * ( 0.95 + 0.05 * g2 ) * 1.0, sn * ( 1.0 - sk * 0.86 ) ); b *= 1.0 - sn * 0.85; } }
           diffuseColor.rgb = col;
           vec3 t1 = normalize( vec3( wn.y, - wn.x, 0.0 ) ), t2 = cross( t1, wn );
           float fade = close;
@@ -392,6 +397,36 @@ export function makeStreams(isl: Island, sky: Sky): THREE.Mesh | null {
   return o;
 }
 
+/** the yellow dashes down the middle of every road, one mesh for the island */
+export function makeDashes(isl: Island): THREE.Mesh {
+  const pos: number[] = [], idx: number[] = [];
+  for (const R of isl.roads) {
+    let run = 0;
+    for (let n = 0; n < R.length - 1; n++) {
+      const a = R[n], b = R[n + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / l, uz = (b.z - a.z) / l;
+      // (two metres and a half of paint, four of none; each dash in three short lengths so it lies to the ground)
+      for (let t = (6.5 - (run % 6.5)) % 6.5; t < l; t += 6.5) {
+        const o = pos.length / 3;
+        for (let q = 0; q <= 3; q++) { const e = t + (q / 3) * 2.5, x = a.x + ux * e, z = a.z + uz * e, y = isl.heightAt(x, z) + 0.035; for (const s of [-0.08, 0.08]) pos.push(x - uz * s, isl.splatAt(x, z, 0) > 0.85 ? y : -50, z + ux * s); if (q) idx.push(o + q * 2 - 2, o + q * 2 - 1, o + q * 2, o + q * 2, o + q * 2 - 1, o + q * 2 + 1); }
+      }
+      run += l;
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setIndex(idx);
+  const m = dress(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), {
+    ground: true, key: 'dash',
+    // (too fine to draw a long way off: they shrink to nothing instead of crawling)
+    vert: 'transformed.y -= smoothstep( 110.0, 150.0, distance( position, cameraPosition ) ) * 4.0;',
+    fragHead: '', frag: 'diffuseColor.rgb = vec3( 0.95, 0.66, 0.08 );',
+  });
+  const o = new THREE.Mesh(g, m);
+  o.frustumCulled = false; o.receiveShadow = true; o.renderOrder = 3; o.matrixAutoUpdate = false;
+  return o;
+}
+
 // ---------------------------------------------------------------------------------- grass
 /** blades on a lattice that travels with the camera: heights, colours and wind all read in the shader */
 export class Grass {
@@ -439,7 +474,7 @@ export class Grass {
           float keep = step( aO.z, tn.a * 1.15 ) * step( 0.06, tn.a ) * smoothstep( uGR.x, uGR.x * 0.8, dist + aO.w * 3.0 ) * ( uGR.y > 0.0 ? smoothstep( uGR.y - 2.0, uGR.y + 2.0, dist ) : 1.0 );
           if ( uClear > 0.0 ) keep *= smoothstep( uClear * 0.5, uClear, dist );
           float patchy = texture2D( uTone, uvg * 7.0 ).g;
-          float hgt = ( 0.2 + aO.w * 0.2 + patchy * 0.28 ) * ( 0.55 + tn.a * 0.6 ) * keep;
+          float hgt = ( 0.15 + aO.w * 0.13 + patchy * 0.12 ) * ( 0.5 + tn.a * 0.55 ) * keep;
           float ca = cos( aO.w * 6.283 ), sa = sin( aO.w * 6.283 );
           transformed.xz = mat2( ca, sa, - sa, ca ) * transformed.xz; transformed.xz *= ( 0.75 + aO.z * 0.6 ) * keep; transformed.y *= hgt * 1.55;
           float gust = sin( dot( at, uWind ) * 0.16 - uTime * 1.7 ) * 0.5 + sin( dot( at, uWind.yx ) * 0.37 - uTime * 2.9 ) * 0.25;
@@ -450,9 +485,9 @@ export class Grass {
           transformed.xz += normalize( bd.xz + 0.001 ) * pr * bend * 1.6; transformed.y *= 1.0 - pr * 0.55 * aB.x;
           transformed.x += at.x; transformed.z += at.y; transformed.y += ht( at ) - 0.03;
           vT = aB.x; vec3 tip = mix( vec3( 1.28, 1.22, 0.9 ), vec3( 1.5, 1.2, 0.75 ), aO.z );
-          vG = tn.rgb * vec3( 0.97, 0.86, 1.06 ) * mix( vec3( 0.5, 0.55, 0.48 ), tip * ( 1.0 + gust * 0.18 ), aB.x ) * ( 0.88 + aB.y * 0.25 );
+          vG = tn.rgb * mix( vec3( 0.86, 0.9, 0.82 ), tip * ( 0.86 + gust * 0.12 ), aB.x ) * ( 0.94 + aB.y * 0.12 );
           // little flowers, in drifts
-          float fl = step( 0.955, aO.z ) * smoothstep( 0.5, 0.62, patchy ) * step( 0.95, aB.x );
+          float fl = step( 0.985, aO.z ) * smoothstep( 0.5, 0.62, patchy ) * step( 0.95, aB.x );
           vG = mix( vG, aO.w < 0.35 ? vec3( 1.0, 0.92, 0.75 ) : aO.w < 0.7 ? vec3( 0.95, 0.5, 0.2 ) : vec3( 0.72, 0.4, 0.8 ), fl );`,
         fragHead: 'varying vec3 vG; varying float vT; uniform sampler2D uNormal;',
         frag: `diffuseColor.rgb = vG; vec3 gn = normalize( texture2D( uNormal, vW.xz / ${SIZE}.0 + 0.5 ).xyz * 2.0 - 1.0 ); normal = normalize( ( viewMatrix * vec4( gn, 0.0 ) ).xyz );

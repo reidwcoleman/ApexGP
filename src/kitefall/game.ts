@@ -19,14 +19,14 @@ import { Under } from './under.ts';
 import { Pool } from './pool.ts';
 import { hide, Hud, esc } from './hud.ts';
 import { pieceGeo } from './piecekit.ts';
-import { bushGeo, chestGeo, crateGeo, ferry, strongGeo, stuffGeo } from './lootkit.ts';
+import { bushGeo, chestGeo, airship, crateGeo, strongGeo, stuffGeo } from './lootkit.ts';
 import { CAPTAINS, FORAGE, anvilCost } from './trade.ts';
 import { Menu } from './menu.ts';
 import { Net } from './net.ts';
 import { Debris } from './debris.ts';
 import { bind, cap, codes, key, type Do } from './keys.ts';
 import { DAYS } from './look.ts';
-import { DISCOVER, Progress, KITES, TRAILS, type Reward } from './progress.ts';
+import { DISCOVER, Progress, renamed, KITES, TRAILS, type Reward } from './progress.ts';
 import { carOf, type Skiff } from './ways.ts';
 import { CARS, CarModel, RIDE } from './cars.ts';
 
@@ -38,11 +38,12 @@ export interface Prefs { /** how many on the ferry, if it's been chosen (`crew` 
 export interface Mate { id: number; name: string; skin: string; kite: number; trail: number; team?: number }
 const KEY = 'kitefall.v1';
 export const prefs: Prefs = { scope: 1, skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, relEdit: false, easyEdit: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
+prefs.skin = renamed(prefs.skin);
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
 import { BEAT, EMOTES, EMOTE_IDS, VICTORY } from './emotes.ts';
 import { FIRST, skinOf } from './cast.ts';
 const EMOTE = EMOTE_IDS;
-const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', fire: 'went into the fire', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
+const HOW: Record<string, string> = { skiff: 'ran down', fall: 'fell too far', fire: 'touched the lava', squall: 'was lost to the storm', blast: 'blew up', thorn: 'trapped', axe: 'pickaxed', '': 'eliminated' };
 
 export class Game {
   r: THREE.WebGLRenderer;
@@ -147,7 +148,7 @@ export class Game {
     const sheet = new Image();
     sheet.src = `${base}icons${this.lean ? '_lean' : ''}.webp`;
     await Promise.all([this.w.load(this.r, base, step), this.cast.index(base), loadClips(), sheet.decode().then(() => (this.packed = sheet), () => null)]);
-    step(0.75, 'Mustering the crew');
+    step(0.75, 'Loading the characters');
     const w = this.w, paint = w.paint;
     this.post = new Post(this.r, w.scene, this.cam, this.lean);
     this.fx = new Fx(w.scene);
@@ -163,7 +164,7 @@ export class Game {
     this.ghost.renderOrder = 6;
     w.scene.add(this.ghost);
     this.cg = chestGeo();
-    this.boat = ferry(paint);
+    this.boat = airship(paint);
     this.boat.visible = false;
     w.scene.add(this.boat);
     this.hud = new Hud();
@@ -176,7 +177,7 @@ export class Game {
     this.baseGone = w.built.onGone;
     this.resize();
     addEventListener('resize', () => this.resize());
-    step(0.88, 'Hanging the lamps');
+    step(0.88, 'Setting up');
     this.drawIcons();
     const faces = this.portraits();
     this.menu = new Menu(this, faces);
@@ -199,7 +200,7 @@ export class Game {
   /** everything the game can show, shown once behind the loading screen, so nothing is first met in the middle of a fight */
   private async warm(step: (f: number, s: string) => void) {
     const { w, r, cam } = this, g = new THREE.Group(), tint = (o: THREE.BufferGeometry) => o;
-    step(0.93, 'Trying the rigging');
+    step(0.93, 'Warming up');
     w.readyPieces();
     w.trying = true;
     const one = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
@@ -468,7 +469,7 @@ export class Game {
   nameOf(q: Reward): string {
     if (q.kind === 'skin') { const o = skinOf(q.id); return `${this.cast.meta(q.id).name}, ${o.outfit.name}`; }
     if (q.kind === 'emote') return EMOTES.find((e) => e.id === q.id)?.name ?? '';
-    return q.kind === 'kite' ? `${KITES[+q.id].name} kite` : `${TRAILS[+q.id].name} trail`;
+    return q.kind === 'kite' ? `${KITES[+q.id].name} glider` : `${TRAILS[+q.id].name} trail`;
   }
   /** the dances this sailor has: everybody's sixteen, and whatever the pass has given */
   get dances() {
@@ -499,10 +500,7 @@ export class Game {
   menuShift = 0;
   private shiftNow = 0;
   private menuFrame(dt: number) {
-    const s = this.stand, i0 = Math.floor((POIS[0].x + HALF) / G) * G - HALF + G, x = i0 + 0.6, y = 3.2;
-    let z = POIS[0].z;
-    while (z < HALF - 40 && this.w.isl.heightAt(POIS[0].x, z) > 1.2) z += 2;
-    z = Math.floor((z + HALF) / G) * G - HALF + 38;
+    const s = this.stand, { x, y, z } = this.w.isl.lobby;
     this.standT -= dt;
     const yaw = 0.12;
     if (s) s.av.update(dt, { x, y, z, vx: 0, vz: 0, vy: 0, yaw, pitch: 0, ground: true, crouch: false, slide: false, air: 0, aim: false, held: '', tier: 0, reload: 0, swing: 0, use: 0, build: false, swim: false, emote: this.standT > 0 ? this.standE : 'waiting' }, true);
@@ -611,8 +609,8 @@ export class Game {
     };
     m.step = (a, k, v) => this.stepped(a, k, v);
     m.zoneNews = (k) => {
-      if (k === 'set') this.hud.say(m.zone.phase === 0 ? 'A squall is coming' : 'The eye has moved', 'Get inside the white ring before it closes'), this.snd.play('bell');
-      else this.hud.say('The squall is closing', ''), this.snd.play('horn');
+      if (k === 'set') this.hud.say(m.zone.phase === 0 ? 'Storm forming' : 'The safe zone has moved', 'Get inside the white circle before it closes'), this.snd.play('bell');
+      else this.hud.say('The storm is closing', ''), this.snd.play('horn');
       if (m.zone.phase >= 3) this.snd.music('late');
     };
     m.onChop = (_a, h, ref) => {
@@ -646,7 +644,7 @@ export class Game {
     this.menu.show(false);
     this.hud.clear();
     this.hud.show(true);
-    this.hud.say('Choose your landing', 'Press Space to leap from the ferry', true);
+    this.hud.say('Pick your landing spot', 'Press Space to jump from the airship', true);
     this.snd.music('play');
     this.snd.play('horn');
     this.camP.set(f.x0, f.y, f.z0);
@@ -668,7 +666,7 @@ export class Game {
   }
   private trails = new Map<number, number>();
   self(): Mate {
-    return { id: 0, name: prefs.name || 'Sailor', skin: prefs.skin, kite: this.prog.s.kite, trail: this.prog.s.trail };
+    return { id: 0, name: prefs.name || 'Player', skin: prefs.skin, kite: this.prog.s.kite, trail: this.prog.s.trail };
   }
   quit() {
     this.paused = false;
@@ -832,7 +830,7 @@ export class Game {
         for (const id of a.ids) {
           const v = m.byId.get(id);
           if (v && m.friends(v, me) && v !== me) this.hud.say(`${v.name} is on the way back`, '');
-          if (v === me) (this.deadT = this.endT = 0), (this.watch = -1), (this.state = 'play'), this.hud.spectating(''), this.hud.say('Back you come', `${b?.name ?? 'A friend'} rang the bell`), this.snd.play('kite'), (this.pitch = -0.5), this.camP.set(a.x, a.y + 110, a.z);
+          if (v === me) (this.deadT = this.endT = 0), (this.watch = -1), (this.state = 'play'), this.hud.spectating(''), this.hud.say('Back you come', `${b?.name ?? 'A friend'} brought you back`), this.snd.play('kite'), (this.pitch = -0.5), this.camP.set(a.x, a.y + 110, a.z);
         }
         break;
       }
@@ -859,7 +857,7 @@ export class Game {
       case 'goneV': { const g = this.carM.get(a.id); if (g) g.root.removeFromParent(), this.carM.delete(a.id); break; }
       case 'elim': {
         const v = m.byId.get(a.id)!, by = m.byId.get(a.by), av = this.av.get(a.id);
-        this.hud.feed(by && by !== v ? by.name : '', v.name, by && by !== v ? (WEAPONS[a.w] ? 'sent home' : HOW[a.w] ?? 'sent home') : HOW[a.w] ?? 'went home', by === me || v === me);
+        this.hud.feed(by && by !== v ? by.name : '', v.name, by && by !== v ? (WEAPONS[a.w] ? 'sent home' : HOW[a.w] ?? 'sent home') : HOW[a.w] ?? 'was eliminated', by === me || v === me);
         S.play('away', [v.b.x, v.b.y, v.b.z]);
         const c = this.cast.meta(v.skin).kite;
         fx.away(v.b.x, v.b.y, v.b.z, c);
@@ -874,7 +872,7 @@ export class Game {
           this.deadT = 0.001;
           const mate = m.mates(me).find((q) => q.alive);
           this.watch = mate ? mate.id : a.by;
-          if (mate) this.hud.say('Sent home', `${mate.name} can bring your pennant to a bell and ring you back`);
+          if (mate) this.hud.say('Eliminated', `${mate.name} can take your tag to a respawn beacon and bring you back`);
           this.ghost.visible = false;
           this.hud.hint('', '');
           this.hud.prog('', 0);
@@ -937,7 +935,7 @@ export class Game {
         fx.add({ x: a.x, y: a.y + 53, z: a.z, vy: -1.5, life: 9, s0: 4.5, s1: 1.2, kind: 5, r: 5, g: 0.9, b: 0.5 });
         break;
       }
-      case 'crate': this.hud.say('Supplies on the wind', 'Follow the gold marker on your chart'); S.play('bell'); break;
+      case 'crate': this.hud.say('Supply drop incoming', 'Follow the gold marker on your map'); S.play('bell'); break;
     }
   }
   private ropeG: THREE.BufferGeometry | null = null;
@@ -949,9 +947,9 @@ export class Game {
   private teach(a: Actor, dt: number) {
     if (this.prog.s.games > 3 || !a.alive) return this.hud.tip('');
     const armed = a.slots.some((q) => q && WEAPONS[q.id]), T: [string, boolean, boolean][] = [
-      [`Aim for a place on the map, then press ${cap('jump')} to leap`, a.air === 3, a.air !== 3],
+      [`Aim for a place on the map, then press ${cap('jump')} to jump`, a.air === 3, a.air !== 3],
       [`Follow the glow. ${cap('use')} opens chests and takes weapons`, !a.air, armed],
-      [`${cap('axe')} then left click: chop trees and walls for something to build with`, !a.air, a.mats.wood + a.mats.stone + a.mats.metal >= 40],
+      [`${cap('axe')} then left click: hit trees and walls for something to build with`, !a.air, a.mats.wood + a.mats.stone + a.mats.metal >= 40],
       [`${cap('wall')} puts up a wall, ${cap('ramp')} stairs. Click to place`, !a.air, this.prog.s.did.build > 0],
       [`Look at your own wall and press ${cap('edit')}: click tiles out for a window or a door, ${cap('edit')} again to confirm`, !a.air, !!this.prog.s.did.cut],
       [`<span class="key">Middle click</span> places a marker. ${cap('map')} opens the map, ${cap('bag')} your inventory`, !a.air, false],
@@ -1201,8 +1199,8 @@ export class Game {
     if (w && !m.friends(w.a, a)) return m.act({ t: 'ping', by: a.id, k: 'foe', x: w.a.b.x, y: w.a.b.y + 1, z: w.a.b.z, n: '' });
     if (!h) return;
     let n = '', bd = 2.2;
-    for (const q of m.drops.values()) { const l = Math.hypot(q.x - h.x, q.y - h.y, q.z - h.z); if (l < bd && q.kind !== 'a' && q.kind !== 'm') (bd = l), (n = WEAPONS[q.item]?.name ?? ITEMS[q.item]?.name ?? 'Pennant'); }
-    for (const q of m.chests) { const l = Math.hypot(q.x - h.x, q.y - h.y, q.z - h.z); if (!q.open && l < bd) (bd = l), (n = q.big ? 'Supply crate' : 'Sea chest'); }
+    for (const q of m.drops.values()) { const l = Math.hypot(q.x - h.x, q.y - h.y, q.z - h.z); if (l < bd && q.kind !== 'a' && q.kind !== 'm') (bd = l), (n = WEAPONS[q.item]?.name ?? ITEMS[q.item]?.name ?? 'Player tag'); }
+    for (const q of m.chests) { const l = Math.hypot(q.x - h.x, q.y - h.y, q.z - h.z); if (!q.open && l < bd) (bd = l), (n = q.big ? 'Supply drop' : 'Chest'); }
     m.act({ t: 'ping', by: a.id, k: n ? 'loot' : 'go', x: h.x, y: h.y, z: h.z, n });
   }
   /** one frame of being this person */
@@ -1566,8 +1564,8 @@ export class Game {
       }
       if (a.flags.length && m.bellBy(a)) {
         a.lifting = held ? -1 : 0;
-        say(key('use'), `Hold to ring ${a.flags.map((f) => esc(m.byId.get(f)?.name ?? '')).join(' and ')} back`);
-        return void this.hud.prog(held ? 'Ringing' : '', a.lift);
+        say(key('use'), `Hold to respawn ${a.flags.map((f) => esc(m.byId.get(f)?.name ?? '')).join(' and ')} back`);
+        return void this.hud.prog(held ? 'Respawning' : '', a.lift);
       }
     }
     a.lifting = 0;
@@ -1603,7 +1601,7 @@ export class Game {
       this.hud.hint(key('use'), sk.seats[0] === null ? `Drive the ${carOf(sk).name}` : 'Hop in');
       if (go) m.act({ t: 'ride', id: a.id, s: sk.id, seat: sk.seats.indexOf(null) });
     } else if (rp) {
-      this.hud.hint(key('use'), 'Catch the ropeway');
+      this.hud.hint(key('use'), 'Ride the zipline');
       if (go) {
         const R = this.w.ways.ropes[rp.r], ahead = (R.bx - R.ax) * d.x + (R.bz - R.az) * d.z;
         a.rope = { r: rp.r, u: rp.u, d: rp.u < 0.05 ? 1 : rp.u > 0.95 ? -1 : ahead > 0 ? 1 : -1, v: 5 };
@@ -1615,7 +1613,7 @@ export class Game {
       this.hud.hint('', `Locked. ${CAPTAINS[ch.lock].name} carries the key`);
       if (go) this.snd.play('no');
     } else if (ch) {
-      this.hud.hint(key('use'), ch.lock ? 'Unlock the strongbox' : ch.big ? 'Open the supply crate' : 'Open the sea chest');
+      this.hud.hint(key('use'), ch.lock ? 'Unlock the vault' : ch.big ? 'Open the supply drop' : 'Open the chest');
       if (go) m.act({ t: 'chest', id: ch.id, by: a.id });
     } else if (dr?.kind === 'f') {
       const F = FORAGE[dr.item];
@@ -1640,14 +1638,14 @@ export class Game {
         this.asked.add(dr.id);
         m.act({ t: 'take', id: dr.id, by: a.id });
       }
-    } else if (a.air === 3) this.hud.hint(key('jump'), 'Leap');
-    else if (a.air === 1) this.hud.hint(key('jump'), 'Open your kite early');
-    else if (this.gainT && this.gainT.t > 0) this.hud.hint('', `+${this.gainT.n} ${this.gainT.m === 'wood' ? 'timber' : this.gainT.m === 'stone' ? 'chalk' : 'copper'}`);
+    } else if (a.air === 3) this.hud.hint(key('jump'), 'Jump');
+    else if (a.air === 1) this.hud.hint(key('jump'), 'Open your glider early');
+    else if (this.gainT && this.gainT.t > 0) this.hud.hint('', `+${this.gainT.n} ${this.gainT.m === 'wood' ? 'wood' : this.gainT.m === 'stone' ? 'stone' : 'metal'}`);
     else this.hud.hint('', '');
     if (this.asked.size > 300) this.asked.clear();
     const W = WEAPONS[a.held], I = a.slot && ITEMS[a.slot.id];
     if (a.reload > 0 && W) this.hud.prog('Reloading', 1 - a.reload);
-    else if (a.use > 0 && I && !I.thrown) this.hud.prog(I.rod ? (a.use > 0.85 ? 'A bite!' : 'Fishing') : I.wear ? 'Getting in' : I.hp ? 'Mending' : 'Drinking', a.use);
+    else if (a.use > 0 && I && !I.thrown) this.hud.prog(I.rod ? (a.use > 0.85 ? 'A bite!' : 'Fishing') : I.wear ? 'Getting in' : I.hp ? 'Healing' : 'Drinking', a.use);
     else this.hud.prog('', 0);
   }
   private asked = new Set<number>();
@@ -1666,7 +1664,7 @@ export class Game {
     const v = m.anvils.find((q) => near(q, 2.4));
     if (v) {
       const q = a.slot, W = q && WEAPONS[q.id];
-      if (!W) return this.hud.hint('', 'Workbench: hold a weapon to improve it'), true;
+      if (!W) return this.hud.hint('', 'Upgrade bench: hold a weapon to upgrade it'), true;
       if (q.tier >= W.tiers[1]) return this.hud.hint('', `The ${W.name} is as good as it gets`), true;
       const c = anvilCost(q.tier), can = a.gold >= c;
       this.hud.hint(can ? key('use') : '', `${can ? 'Make' : 'To make'} it <span style="color:${TIERS[q.tier + 1].css}">${TIERS[q.tier + 1].name}</span> ${can ? 'for' : 'costs'} ${gold(c)}${can ? '' : `. You have ${a.gold}`}`);
@@ -1677,7 +1675,7 @@ export class Game {
     const f = m.fires.find((q) => near(q.p, 2.6));
     if (f) {
       const lit = f.till > m.t;
-      this.hud.hint(lit ? '' : key('use'), lit ? (a.hp < 100 ? 'Warming up' : 'A good fire') : 'Light the fire. Sitting by it mends you');
+      this.hud.hint(lit ? '' : key('use'), lit ? (a.hp < 100 ? 'Warming up' : 'A good fire') : 'Light the fire. Sitting by it heals you');
       if (go && !lit) m.act({ t: 'light', id: f.p.id, by: a.id });
       return true;
     }
@@ -2103,7 +2101,7 @@ export class Game {
         const y = a.b.y + 2.35 + Math.sin(t * 2) * 0.06;
         for (let n = 0; n < 5; n++) { const q = t * 1.2 + (n / 5) * 6.283; fx.now({ x: a.b.x + Math.cos(q) * 0.26, y: y + (n & 1) * 0.02, z: a.b.z + Math.sin(q) * 0.26, lx: 0, ly: 0.22, lz: 0, s0: 0.05, kind: 3, r: 4, g: 2.4, b: 0.4 }); }
         fx.now({ x: a.b.x, y, z: a.b.z, s0: 0.6, kind: 5, r: 0.5, g: 0.3, b: 0.05 });
-        if (me.alive && !me.air && !this.met.has(a.id) && Math.hypot(a.b.x - me.b.x, a.b.z - me.b.z) < 32) this.met.add(a.id), this.hud.say(a.name, 'Beat them for the key to the strongbox'), this.snd.play('horn');
+        if (me.alive && !me.air && !this.met.has(a.id) && Math.hypot(a.b.x - me.b.x, a.b.z - me.b.z) < 32) this.met.add(a.id), this.hud.say(a.name, 'Beat them for the vault key'), this.snd.play('horn');
       }
       const o = this.bushes.get(a.id);
       if (!a.hide || !a.alive) { if (o) o.removeFromParent(), this.bushes.delete(a.id); continue; }
@@ -2270,7 +2268,7 @@ export class Game {
     const F = m.ferry, fa = m.ferryAt();
     this.boat.visible = F.t < F.dur + 0.01 && fa.u < 1;
     if (this.boat.visible) {
-      this.boat.position.set(fa.x, fa.y - 7 + Math.sin(t * 0.8) * 0.5, fa.z);
+      this.boat.position.set(fa.x, fa.y - 11.5 + Math.sin(t * 0.8) * 0.4, fa.z);
       this.boat.rotation.set(Math.sin(t * 0.7) * 0.02, Math.atan2(F.x1 - F.x0, F.z1 - F.z0), Math.sin(t * 0.5) * 0.03);
     }
     return hum;
@@ -2493,8 +2491,8 @@ export class Game {
       put(`p${q.by}${q.k}`, q.x, q.y + (q.k === 'go' ? 0.3 : 0.6), q.z, `<i></i>${q.n ? esc(q.n) : ''}<small>${Math.round(d)} m</small>`, 'ping ' + q.k, true);
       if (q.k === 'go' && d > 18) this.fx.now({ x: q.x, y: q.y + 15, z: q.z, lx: 0, ly: -30, lz: 0, s0: 0.25 + d * 0.002, kind: 3, r: 0.25, g: 1.3, b: 1.2, a: 0.5 });
     }
-    if (me.flags.length) for (const b of this.w.ways.bells) { const d = Math.hypot(b.x - me.b.x, b.z - me.b.z); if (d < 260) put('b' + b.name, b.x, b.y + 3.6, b.z, `<i></i>Bell<small>${Math.round(d)} m</small>`, 'ping loot', false); }
-    if (m.size > 1) for (const d of m.drops.values()) if (d.kind === 'p' && m.friends(me, m.byId.get(+d.item) ?? me)) put('f' + d.id, d.x, d.y + 1, d.z, `<i></i>${esc(m.byId.get(+d.item)?.name ?? '')}'s pennant`, 'ping loot', true);
+    if (me.flags.length) for (const b of this.w.ways.bells) { const d = Math.hypot(b.x - me.b.x, b.z - me.b.z); if (d < 260) put('b' + b.name, b.x, b.y + 3.6, b.z, `<i></i>Beacon<small>${Math.round(d)} m</small>`, 'ping loot', false); }
+    if (m.size > 1) for (const d of m.drops.values()) if (d.kind === 'p' && m.friends(me, m.byId.get(+d.item) ?? me)) put('f' + d.id, d.x, d.y + 1, d.z, `<i></i>${esc(m.byId.get(+d.item)?.name ?? '')}'s tag`, 'ping loot', true);
     this.hud.tags(L);
     // the nearest burner
     let nd = 60, nv: Skiff | null = null;

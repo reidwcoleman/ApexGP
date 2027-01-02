@@ -20,12 +20,12 @@ export interface CastMeta {
 export interface Outfit { id: string; name: string; tier: number; hues: number[]; sat: number; lum: [number, number]; grey?: [number, number]; metal?: boolean; glow?: number }
 export const OUTFITS: Outfit[] = [
   { id: '', name: 'Own colours', tier: 0, hues: [], sat: 1, lum: [0, 1] },
-  { id: 'deep', name: 'Deepwater', tier: 1, hues: [0.58, 0.53, 0.47, 0.5, 0.6, 0.63], sat: 0.95, lum: [0, 0.96] },
+  { id: 'deep', name: 'Arctic', tier: 1, hues: [0.58, 0.53, 0.47, 0.5, 0.6, 0.63], sat: 0.95, lum: [0, 0.96] },
   { id: 'rise', name: 'Sunrise', tier: 1, hues: [0.02, 0.09, 0.13, 0.96, 0.92, 0.05], sat: 1.05, lum: [0.03, 1] },
   { id: 'heath', name: 'Heather', tier: 1, hues: [0.8, 0.86, 0.91, 0.74, 0.78, 0.83], sat: 0.9, lum: [0.02, 1] },
-  { id: 'moss', name: 'Mossback', tier: 2, hues: [0.08, 0.11, 0.24, 0.29, 0.34, 0.1], sat: 0.72, lum: [0, 0.9] },
-  { id: 'chalk', name: 'Chalk and Signal', tier: 2, hues: [0.01, 0.1, 0.1, 0.1, 0.58, 0.01], sat: 0.22, lum: [0.5, 0.5], grey: [0.1, 0.1] },
-  { id: 'night', name: 'Midnight Watch', tier: 3, hues: [0.62, 0.66, 0.7, 0.6, 0.64, 0.68], sat: 0.6, lum: [0, 0.42], glow: 0.5 },
+  { id: 'moss', name: 'Woodland', tier: 2, hues: [0.08, 0.11, 0.24, 0.29, 0.34, 0.1], sat: 0.72, lum: [0, 0.9] },
+  { id: 'chalk', name: 'White and Red', tier: 2, hues: [0.01, 0.1, 0.1, 0.1, 0.58, 0.01], sat: 0.22, lum: [0.5, 0.5], grey: [0.1, 0.1] },
+  { id: 'night', name: 'Midnight Neon', tier: 3, hues: [0.62, 0.66, 0.7, 0.6, 0.64, 0.68], sat: 0.6, lum: [0, 0.42], glow: 0.5 },
   { id: 'gilt', name: 'Gilded', tier: 4, hues: [0.115, 0.125, 0.12, 0.11, 0.13, 0.12], sat: 0.8, lum: [0.1, 0.8], grey: [0.1, 0.3], metal: true },
 ];
 /** a skin is a sculpt, or a sculpt in an outfit: 'juno', 'juno~night' */
@@ -67,7 +67,7 @@ function recut(c: Uint8Array, o: Outfit): Uint8Array {
   return out;
 }
 /** the eight sailors everybody starts with; only these have outfits */
-export const FIRST = ['marlow', 'juno', 'brine', 'tansy', 'wick', 'gull', 'hush', 'reed'];
+export const FIRST = ['ace', 'juno', 'sarge', 'tansy', 'jack', 'mochi', 'hush', 'reed'];
 interface Skin { near: THREE.BufferGeometry[]; far: THREE.BufferGeometry; map: THREE.Texture; bump: THREE.Texture | null }
 interface CastFile { names: string[]; parents: number[]; scale: number; cast: Record<string, CastMeta> }
 export class Cast {
@@ -80,7 +80,7 @@ export class Cast {
   private inv = new Map<string, THREE.Matrix4[]>();
   private base = '';
   async index(base: string) {
-    this.base = base + 'cast2/';
+    this.base = base + 'cast3/';
     this.file = await fetch(this.base + 'cast.json').then((r) => r.json());
   }
   /** everybody: the eight who were always here, then the sixteen there are to win */

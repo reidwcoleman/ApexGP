@@ -15,7 +15,7 @@ import { HOME } from './homekit.ts';
 import { REALM_SPIN } from './realms.ts';
 import { Effects } from './effects.ts';
 import { Ways } from './ways.ts';
-import { Grass, Sky, Terrain, leafGeo, stub, leafMaterial, makeSea, makeStreams } from './nature.ts';
+import { Grass, Sky, Terrain, leafGeo, stub, leafMaterial, makeDashes, makeSea, makeStreams } from './nature.ts';
 
 export interface Quality {
   lean: boolean;
@@ -141,7 +141,7 @@ export class World {
         }`,
     });
     await parts;
-    step(0.25, 'Raising the land');
+    step(0.25, 'Shaping the island');
     this.terrain = new Terrain(this.isl.h, this.q.lean);
     this.scene.add(this.still);
     // (what isn't shown needn't know where it is)
@@ -152,12 +152,13 @@ export class World {
     this.scene.add(this.sea);
     const brooks = makeStreams(this.isl, this.sky);
     if (brooks) this.scene.add(brooks);
+    this.scene.add(makeDashes(this.isl));
     if (this.q.grass > 0) {
       this.grass = new Grass(this.q.grass, this.q.grassR);
       for (const m of this.grass.meshes) this.scene.add(m);
     }
     await frame();
-    step(0.4, 'Planting the woods');
+    step(0.4, 'Planting the trees');
     const shade = (this.shade = new Shade(this.isl));
     this.plant(shade);
     this.dressRooms();

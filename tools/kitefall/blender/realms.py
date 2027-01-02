@@ -535,10 +535,12 @@ p=L('millsail',1);
 for i in range(4): p.at(0,0,0,0,0,i*pi/2).box(-.18,0,-.12,.18,13,.12,'bke',.03,far=True).box(.25,2,-.04,2.8,12.6,.04,'sail',0,far=True).end(); [p.at(0,0,0,0,0,i*pi/2).box(.1,2+k*1.75,-.09,2.9,2.14+k*1.75,.09,'bke',0).end() for k in range(7)]
 p.at(0,0,0,0,pi/2).lathe([(0,-.5),(.8,-.4),(.8,.4),(0,.6)],12,'rbrd',far=True).end()
 # ----------------------------------------------------------------
-def turn_check():
-    for n,c in COL.items():
-        V=[v for o in PARTS[n].near for v in o[0]]; RAD[n]=[round(max(math.hypot(v.x,v.z) for v in V),1),round(min(v.y for v in V),1),round(max(v.y for v in V),1)]
-turn_check()
-def f3(v): v=round(v,2); return str(int(v)) if v==int(v) else str(v)
-open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../src/kitefall/realmkit.ts'),'w').write('/** written by tools/kitefall/blender/realms.py. For each great thing: how far it reaches, its foot and its top; and what stops a body: [0 box x y z hx h hz], [3 drum x y z r h], [1 ramp x y z hx h hz, up: 0 +z 1 +x 2 -z 3 -x] */\nexport const REALM: Record<string, { r: number[]; col: number[][] }> = {\n'+''.join(f"  {n}: {{ r: [{','.join(map(f3,RAD[n]))}], col: [{','.join('['+','.join(f3(v) for v in q)+']' for q in c)}] }},\n" for n,c in COL.items())+'};\n')
-print('colliders',{n:len(c) for n,c in COL.items()})
+def finish():
+    """how far each great thing reaches, and what stops a body, written out for the game (kit.py calls this once everything is modelled)"""
+    def turn_check():
+        for n,c in COL.items():
+            V=[v for o in PARTS[n].near for v in o[0]]; RAD[n]=[round(max(math.hypot(v.x,v.z) for v in V),1),round(min(v.y for v in V),1),round(max(v.y for v in V),1)]
+    turn_check()
+    def f3(v): v=round(v,2); return str(int(v)) if v==int(v) else str(v)
+    open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../src/kitefall/realmkit.ts'),'w').write('/** written by tools/kitefall/blender/realms.py. For each great thing: how far it reaches, its foot and its top; and what stops a body: [0 box x y z hx h hz], [3 drum x y z r h], [1 ramp x y z hx h hz, up: 0 +z 1 +x 2 -z 3 -x] */\nexport const REALM: Record<string, { r: number[]; col: number[][] }> = {\n'+''.join(f"  {n}: {{ r: [{','.join(map(f3,RAD[n]))}], col: [{','.join('['+','.join(f3(v) for v in q)+']' for q in c)}] }},\n" for n,c in COL.items())+'};\n')
+    print('colliders',{n:len(c) for n,c in COL.items()})

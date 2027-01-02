@@ -111,9 +111,9 @@ await h.waitForTimeout((500) * slow);
 
 // ---- and now on the same side
 await h.evaluate(() => { kf.test.prefs.together = true; kf.net.hello(); });
-await g.evaluate(() => { kf.test.prefs.skin = 'gull'; kf.net.hello(); });
+await g.evaluate(() => { kf.test.prefs.skin = 'mochi'; kf.net.hello(); });
 await h.waitForTimeout((900) * slow);
-ok('friends stand on the quay in their own coats', (await h.evaluate(() => kf.net.crew[1].skin)) === 'gull' && (await g.evaluate(() => kf.net.opts.together)));
+ok('friends stand on the quay in their own coats', (await h.evaluate(() => kf.net.crew[1].skin)) === 'mochi' && (await g.evaluate(() => kf.net.opts.together)));
 await h.evaluate(() => kf.net.launch());
 await g.waitForTimeout((1800) * slow);
 ok('a second sailing, everything rebuilt, one crew', (await g.evaluate(() => kf.state)) === 'play' && (await h.evaluate(() => kf.w.built.map.size)) === n0 && (await g.evaluate(() => kf.m.friends(kf.me, kf.m.byId.get(1)) && kf.w.day)) === (await h.evaluate(() => kf.w.day)));

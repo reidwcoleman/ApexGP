@@ -3,7 +3,7 @@ import type { LayerName } from './shared.ts';
 
 /**
  * The building kit: window frames, shutters, porches, timbering, laid tiles, chimneys and the rest, modelled in Blender
- * (tools/kitefall/blender/kit.py) and packed in public/kitefall/kit3.bin. piecekit.ts puts them together; here they're only unpacked.
+ * (tools/kitefall/blender/kit.py) and packed in public/kitefall/kit4.bin. piecekit.ts puts them together; here they're only unpacked.
  */
 interface Slot { n: string; l: LayerName; c: number; t: number; metal: number; glow: number; sway: number }
 type Info = [off: number, verts: number, tris: number, scale: number, uv?: number] | null;
@@ -14,7 +14,7 @@ let coming: Promise<void> | null = null;
 export const loadKit = (at: string) => (coming ??= bring(at).catch((e) => { coming = null; throw e; }));
 async function bring(at: string) {
   // (packed small for the trip: the site sends it as it is)
-  const b = await fetch(at + 'kit3.bin').then((r) => { if (!r.ok || !r.body) throw new Error('kit3.bin ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }), n = new Uint32Array(b, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
+  const b = await fetch(at + 'kit4.bin').then((r) => { if (!r.ok || !r.body) throw new Error('kit4.bin ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }), n = new Uint32Array(b, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
   slots = h.slots;
   parts = h.parts;
   base = 4 + n;

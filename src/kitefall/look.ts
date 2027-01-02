@@ -202,7 +202,7 @@ export async function loadArrays(base: string, aniso: number, small: boolean) {
     t.onUpdate = () => { (t.image as { data: Uint8Array | null }).data = null; t.onUpdate = null; };
     return t;
   };
-  [U.uTexC.value, U.uTexN.value] = await Promise.all([load('surf_c', true), load('surf_n', false)]);
+  [U.uTexC.value, U.uTexN.value] = await Promise.all([load('clean_c', true), load('clean_n', false)]);
 }
 
 /** bake the island's maps: heights, normals, splat, tone, and the sun's shade */

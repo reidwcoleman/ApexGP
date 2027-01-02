@@ -15,8 +15,8 @@ export function offerOf(seed: number, id: number, n: number): Offer {
   return { kind: 'i', item, tier: ITEMS[item].tier, n: k, mag: 0, cost };
 }
 export const anvilCost = (tier: number) => [20, 40, 80, 150, 999][tier];
-export const FORAGE: Record<string, { name: string; hp: number; sh: number }> = { apple: { name: 'Apple', hp: 10, sh: 0 }, cap: { name: 'Bluecap', hp: 0, sh: 10 }, coco: { name: 'Coconut', hp: 8, sh: 8 } };
+export const FORAGE: Record<string, { name: string; hp: number; sh: number }> = { apple: { name: 'Apple', hp: 10, sh: 0 }, cap: { name: 'Blue Mushroom', hp: 0, sh: 10 }, coco: { name: 'Coconut', hp: 8, sh: 8 } };
 export const CAPTAINS: Record<string, { name: string; arm: string }> = {
-  grey: { name: 'The Castellan', arm: 'broadside' }, bright: { name: 'Madam Volta', arm: 'curlew' }, saffron: { name: 'The Spice Baron', arm: 'bosun' }, frost: { name: 'Old Rimebeard', arm: 'harrier' },
+  grey: { name: 'The Warden', arm: 'broadside' }, bright: { name: 'Voltage', arm: 'curlew' }, saffron: { name: 'The Pharaoh', arm: 'bosun' }, frost: { name: 'Frostbite', arm: 'harrier' },
 };
 void AMMO;

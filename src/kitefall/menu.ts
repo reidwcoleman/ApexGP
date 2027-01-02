@@ -119,20 +119,20 @@ export class Menu {
     if (r.kind === 'trail') { const c = TRAILS[+r.id].c, css = (q: number[]) => `rgb(${q.map((v) => Math.round(255 * Math.min(1, v / Math.max(...q)) ** 0.6)).join(' ')})`; return `<span class="trail" style="background:${c.length ? `linear-gradient(90deg, ${c.map(css).join(', ')}${c.length < 2 ? ', #fff3dc' : ''})` : 'rgba(255,243,220,.16)'}"></span>`; }
     return DANCER;
   }
-  private kindOf = (r: Reward) => (r.kind === 'skin' ? (r.id.includes('~') ? TIERS[skinOf(r.id).outfit.tier].name + ' outfit' : 'Sailor') : r.kind === 'emote' ? 'Dance' : r.kind === 'kite' ? 'Kite' : 'Trail');
+  private kindOf = (r: Reward) => (r.kind === 'skin' ? (r.id.includes('~') ? TIERS[skinOf(r.id).outfit.tier].name + ' outfit' : 'Character') : r.kind === 'emote' ? 'Dance' : r.kind === 'kite' ? 'Glider' : 'Trail');
   /** the play page's left side: the pass so far, the day's errands, and who is standing on the quay */
   private ledger() {
     const g = this.g, p = g.prog, l = p.level, ps = p.pass, next = PASS.find((r) => r.tier === ps.tier + 1);
-    this.chip.innerHTML = `<b>${l.level}</b><span>${esc(prefs.name || 'Sailor')}<small>${p.s.wins ? `${p.s.wins} ${p.s.wins === 1 ? 'win' : 'wins'}` : 'Level'}</small></span>`;
+    this.chip.innerHTML = `<b>${l.level}</b><span>${esc(prefs.name || 'Player')}<small>${p.s.wins ? `${p.s.wins} ${p.s.wins === 1 ? 'win' : 'wins'}` : 'Level'}</small></span>`;
     this.left.innerHTML = '';
     const c = el<HTMLButtonElement>('button', 'card passcard', `<span class="eye">Season ${SEASON.n} · ${SEASON.name}</span><div class="row"><b>${ps.tier}</b><div><em>Pass tier ${ps.tier} of ${SEASON.tiers}</em><div class="bar"><i style="transform:scaleX(${(ps.into / ps.need).toFixed(3)})"></i></div><small>${next ? `${ps.need - ps.into} to go` : 'Every tier reached'}</small></div></div>${next ? `<div class="next"><div class="art">${this.art(next)}</div><span><small>Next, at tier ${next.tier}</small>${esc(g.nameOf(next))}</span></div>` : ''}`, this.left);
     c.type = 'button';
     c.setAttribute('aria-label', `Season pass, tier ${ps.tier} of ${SEASON.tiers}. Open the pass`);
     c.onclick = () => (g.snd.play('ui'), this.go('pass'));
-    el('div', 'card errands', `<span class="eye">Today's errands</span><ul>${p.errands().map((e) => `<li class="${e.done ? 'done' : ''}"><div><span>${e.t}</span><b>${e.done ? 'Done' : `${e.did} / ${e.n}`}</b></div><div class="bar"><i style="transform:scaleX(${(e.did / e.n).toFixed(3)})"></i></div></li>`).join('')}</ul>`, this.left);
+    el('div', 'card errands', `<span class="eye">Daily quests</span><ul>${p.errands().map((e) => `<li class="${e.done ? 'done' : ''}"><div><span>${e.t}</span><b>${e.done ? 'Done' : `${e.did} / ${e.n}`}</b></div><div class="bar"><i style="transform:scaleX(${(e.did / e.n).toFixed(3)})"></i></div></li>`).join('')}</ul>`, this.left);
     const m = g.cast.meta(prefs.skin), o = skinOf(prefs.skin).outfit;
     this.plate.innerHTML = `<h2>${esc(m.name)}</h2><p>${esc(m.title)}${o.id ? ` · ${esc(o.name)}` : ''}</p>`;
-    const ch = el<HTMLButtonElement>('button', 'ghost', 'Change sailor', this.plate);
+    const ch = el<HTMLButtonElement>('button', 'ghost', 'Change character', this.plate);
     ch.type = 'button';
     ch.onclick = () => (g.snd.play('ui'), (this.shelf = 'skin'), this.go('locker'));
   }
@@ -142,8 +142,8 @@ export class Menu {
     pg.innerHTML = '';
     const box = el('div', 'card lock', '', pg), rail = el('div', 'rail', '', box), fresh = (k: Shelf) => p.s.fresh.some((q) => q.startsWith(k + ':'));
     const all: Record<Shelf, [string, number, number]> = {
-      skin: ['Sailors', g.cast.skins.filter((q) => p.has('skin', q)).length, g.cast.skins.length], emote: ['Dances', g.dances.length, EMOTES.length],
-      kite: ['Kites', KITES.filter((_, n) => p.has('kite', String(n))).length, KITES.length], trail: ['Trails', TRAILS.filter((_, n) => p.has('trail', String(n))).length, TRAILS.length],
+      skin: ['Characters', g.cast.skins.filter((q) => p.has('skin', q)).length, g.cast.skins.length], emote: ['Dances', g.dances.length, EMOTES.length],
+      kite: ['Gliders', KITES.filter((_, n) => p.has('kite', String(n))).length, KITES.length], trail: ['Trails', TRAILS.filter((_, n) => p.has('trail', String(n))).length, TRAILS.length],
     };
     for (const k of Object.keys(all) as Shelf[]) {
       const b = el<HTMLButtonElement>('button', k === this.shelf ? 'on' : '', `${all[k][0]}<small>${all[k][1]} of ${all[k][2]}</small>${fresh(k) ? '<i></i>' : ''}`, rail);
@@ -161,7 +161,7 @@ export class Menu {
       if (t) return `Pass tier ${t.tier}`;
       const f = FEATS.find((q) => kind === 'skin' && q.skin === id);
       if (f) return `${f.t} (${Math.min(f.n, Math.floor(p.s.life[f.k] ?? 0))} of ${f.n})`;
-      if (kind === 'skin') return RARE.includes(id) || /~(gilt|night)$/.test(id) ? 'Win a match, or beat a captain' : 'Hidden in sea chests and supply crates';
+      if (kind === 'skin') return RARE.includes(id) || /~(gilt|night)$/.test(id) ? 'Win a match, or beat a boss' : 'Hidden in chests and supply drops';
       const q = (kind === 'kite' ? KITES : TRAILS)[+id];
       return q ? `Level ${q.at}` : '';
     };
@@ -176,14 +176,14 @@ export class Menu {
     if (this.shelf === 'skin') {
       const look = this.tried || prefs.skin;
       // a different sailor every time: one of your own, chosen for you each match
-      const rnd = this.seg('A different sailor every match', [['On', true], ['Off', false]], !!prefs.shuffle, (v: boolean) => { prefs.shuffle = v; if (v) g.roll(), (this.tried = ''), (this.sculpt = skinOf(prefs.skin).id), g.setStand(prefs.skin), g.net?.hello(); setTimeout(() => this.locker(), 0); });
+      const rnd = this.seg('A different character every match', [['On', true], ['Off', false]], !!prefs.shuffle, (v: boolean) => { prefs.shuffle = v; if (v) g.roll(), (this.tried = ''), (this.sculpt = skinOf(prefs.skin).id), g.setStand(prefs.skin), g.net?.hello(); setTimeout(() => this.locker(), 0); });
       rnd.className = 'shuffle';
       sh.append(rnd);
-      el('h3', '', 'Sailors', sh);
+      el('h3', '', 'Characters', sh);
       const row = el('div', 'grid faces', '', sh);
       for (const id of g.cast.ids) {
         const own = p.has('skin', id), m = g.cast.meta(id);
-        tile(row, 'face', `<img src="${g.face(id)}" alt=""><span>${esc(m.name.replace(/^(Old|Dame|King|Bosun|Admiral|Barnaby|Mercy) /, '').split(' ')[0])}</span>`, m.name, own, id === this.sculpt, p.s.fresh.some((q) => q === 'skin:' + id || q.startsWith(`skin:${id}~`)), () => {
+        tile(row, 'face', `<img src="${g.face(id)}" alt=""><span>${esc(m.name.replace(/^(Old|King|Sir|Colonel) /, '').split(' ')[0])}</span>`, m.name, own, id === this.sculpt, p.s.fresh.some((q) => q === 'skin:' + id || q.startsWith(`skin:${id}~`)), () => {
           this.sculpt = id;
           if (own) { if (skinOf(prefs.skin).id !== id) this.wear(id); (prefs.shuffle = false), savePrefs(); this.locker(); }
           // (somebody not yet won can still be tried on, once their sculpt has come down the wire)
@@ -213,7 +213,7 @@ export class Menu {
       say('Dances', `${g.dances.length} of ${EMOTES.length} on your wheel`);
     } else {
       const kite = this.shelf === 'kite', list = kite ? KITES : TRAILS, now = kite ? p.s.kite : p.s.trail;
-      el('h3', '', kite ? 'The kite you come down under' : 'What your kite leaves behind it', sh);
+      el('h3', '', kite ? 'The glider you come down on' : 'What your glider leaves behind it', sh);
       const row = el('div', 'grid sw', '', sh);
       list.forEach((k, n) => {
         const own = p.has(this.shelf, String(n));
@@ -231,7 +231,7 @@ export class Menu {
   private pass() {
     const g = this.g, p = g.prog, ps = p.pass, pg = this.pg.pass;
     pg.innerHTML = '';
-    el('div', 'card head', `<span class="eye">Season ${SEASON.n}</span><h2>${SEASON.name}</h2><div class="row"><b>${ps.tier}</b><div><em>Tier ${ps.tier} of ${SEASON.tiers}</em><div class="bar"><i style="transform:scaleX(${(ps.into / ps.need).toFixed(3)})"></i></div><small>${ps.tier < SEASON.tiers ? `${ps.into} / ${ps.need} to tier ${ps.tier + 1}` : 'Every tier reached'}</small></div></div><p>Everything on the pass is won by playing: matches, eliminations, chests and the day's errands all move it along. Nothing is for sale.</p><p class="more">${g.cast.skins.length - PASS.filter((r) => r.kind === 'skin').length - FIRST.length} more sailors and outfits are out on the island: in chests, on captains, and for feats. The Locker says where.</p>`, pg);
+    el('div', 'card head', `<span class="eye">Season ${SEASON.n}</span><h2>${SEASON.name}</h2><div class="row"><b>${ps.tier}</b><div><em>Tier ${ps.tier} of ${SEASON.tiers}</em><div class="bar"><i style="transform:scaleX(${(ps.into / ps.need).toFixed(3)})"></i></div><small>${ps.tier < SEASON.tiers ? `${ps.into} / ${ps.need} to tier ${ps.tier + 1}` : 'Every tier reached'}</small></div></div><p>Everything on the pass is won by playing: matches, eliminations, chests and the day's quests all move it along. Nothing is for sale.</p><p class="more">${g.cast.skins.length - PASS.filter((r) => r.kind === 'skin').length - FIRST.length} more sailors and outfits are out on the island: in chests, on captains, and for feats. The Locker says where.</p>`, pg);
     const say = el('div', 'tell sh', '', pg), tr = el('div', 'track', '', pg);
     for (const r of PASS) {
       const got = r.tier! <= ps.tier, b = el<HTMLButtonElement>('button', `tier ${r.kind}${got ? ' got' : ''}${r.tier === ps.tier + 1 ? ' due' : ''}`, `<b>${r.tier}</b><div class="art">${this.art(r)}</div><span>${esc(g.nameOf(r))}</span><small>${got ? 'Won' : this.kindOf(r)}</small>`, tr);
@@ -253,15 +253,15 @@ export class Menu {
   }
   private building = () => this.seg('Building', [['On', 0], ['Off', 1]], prefs.bare ? 1 : 0, (v: number) => (prefs.bare = !!v));
   private level = () => this.seg('Bots play like', [['New to it', 0], ['Regulars', 1], ['Experts', 2], ['A mix', 3]], prefs.level, (v) => (prefs.level = v));
-  private count = () => this.seg('How many on the ferry', [['40', 40], ['60', 60], ['100', 100]], [40, 60, 100].includes(this.g.crowd()) ? this.g.crowd() : 100, (v) => (prefs.ferry = v));
+  private count = () => this.seg('Players in the match', [['40', 40], ['60', 60], ['100', 100]], [40, 60, 100].includes(this.g.crowd()) ? this.g.crowd() : 100, (v) => (prefs.ferry = v));
   private naming(o: HTMLElement) {
     el('label', '', 'Your name', o);
     const nm = el<HTMLInputElement>('input', '', '', o);
     nm.value = prefs.name;
     nm.maxLength = 14;
-    nm.placeholder = 'Sailor';
+    nm.placeholder = 'Player';
     nm.setAttribute('aria-label', 'Your name');
-    nm.oninput = () => ((prefs.name = nm.value.trim()), savePrefs(), ((this.chip.querySelector('span') as HTMLElement).firstChild!.textContent = prefs.name || 'Sailor'));
+    nm.oninput = () => ((prefs.name = nm.value.trim()), savePrefs(), ((this.chip.querySelector('span') as HTMLElement).firstChild!.textContent = prefs.name || 'Player'));
     nm.onchange = () => this.g.net?.hello();
   }
   /** the right-hand side: alone, or the crew gathering on the quay */
@@ -278,12 +278,12 @@ export class Menu {
     const o = el('div', 'opts', '', s);
     if (n) this.crewed(n, o, s);
     else {
-      o.append(this.seg('Sail as', [['Alone', 0], ['A pair', 1], ['A crew of four', 2]], prefs.mode, (v) => (prefs.mode = v)));
+      o.append(this.seg('Mode', [['Solo', 0], ['Duo', 1], ['Squad', 2]], prefs.mode, (v) => (prefs.mode = v)));
       o.append(this.building());
       o.append(this.level());
       o.append(this.count());
       this.naming(o);
-      const b = el<HTMLButtonElement>('button', 'cta', 'Set sail', s);
+      const b = el<HTMLButtonElement>('button', 'cta', 'Play', s);
       b.type = 'button';
       b.onclick = () => (g.snd.start(), g.solo());
       const f = el<HTMLButtonElement>('button', 'cta two', 'Play with friends', s);
@@ -297,7 +297,7 @@ export class Menu {
     this.close();
     const g = this.g, p = (this.panel = el('div', 'panel', '', g.hud.root)), b = el('div', 'in', '<h2>Play with friends</h2>', p);
     b.style.width = '34em';
-    const go = el<HTMLButtonElement>('button', 'cta', 'Start a crew', b);
+    const go = el<HTMLButtonElement>('button', 'cta', 'Create a squad', b);
     go.onclick = () => (this.close(), g.host());
     el('p', '', 'You get a link and a four-letter code to send them. Up to eight of you, on any computers.', b).style.cssText = 'font-size:1.2em;line-height:1.35;margin:.9em 0 1.4em';
     el('label', '', 'Got a code from a friend?', b).style.cssText = 'display:block;font-size:1.2em;margin-bottom:.4em';
@@ -307,7 +307,7 @@ export class Menu {
     i.placeholder = 'CODE';
     i.maxLength = 4;
     i.style.cssText = 'flex:1;min-width:0;text-transform:uppercase;text-align:center;font-size:1.8em;letter-spacing:.2em';
-    i.setAttribute('aria-label', 'Crew code');
+    i.setAttribute('aria-label', 'Squad code');
     const j = el<HTMLButtonElement>('button', 'alt', 'Join', r);
     j.style.cssText = 'width:7em;margin:0;font-size:1.3em';
     const join = () => i.value.trim().length === 4 && (this.close(), g.join(i.value.trim().toUpperCase()));
@@ -326,7 +326,7 @@ export class Menu {
       l.style.margin = '0';
       return void (l.onclick = () => g.leave());
     }
-    el('label', '', n.host ? 'Send friends this code, or the link' : 'Crew', o);
+    el('label', '', n.host ? 'Send friends this code, or the link' : 'Squad', o);
     el('div', 'code', [...n.code].map((c) => `<span>${c}</span>`).join(''), o);
     if (n.host) {
       const c = el<HTMLButtonElement>('button', 'wide', 'Copy the link', o);
@@ -340,7 +340,7 @@ export class Menu {
     if (n.status) el('div', 'note', esc(n.status), o);
     const l = el('ul', 'ship', '', o), apart = !n.opts.together;
     for (const c of n.crew) {
-      const li = el('li', '', `<i></i>${esc(c.name)}${c.id === n.you ? ' (you)' : ''}${c.id === 1 ? '<em>Skipper</em>' : ''}`, l);
+      const li = el('li', '', `<i></i>${esc(c.name)}${c.id === n.you ? ' (you)' : ''}${c.id === 1 ? '<em>Host</em>' : ''}`, l);
       (li.querySelector('i') as HTMLElement).style.backgroundImage = `url(${g.face(c.skin)})`;
     }
     if (n.crew.length < 2) el('li', 'none', '<i></i>Waiting for friends', l);
@@ -348,13 +348,13 @@ export class Menu {
     const w = el('div', 'seg', '', o);
     for (const [t, f] of [['Wave', () => g.greet(0)], ['Dance', () => g.greet(1)], ['Leave', () => g.leave()]] as [string, () => void][]) { const b = el<HTMLButtonElement>('button', '', t, w); b.type = 'button'; b.onclick = f; }
     if (n.host) {
-      o.append(this.seg('Friends are', [['On my crew', 1], ['Against me', 0]], prefs.together ? 1 : 0, (v: number) => ((prefs.together = !!v), n.hello())));
+      o.append(this.seg('Friends are', [['On my team', 1], ['Against me', 0]], prefs.together ? 1 : 0, (v: number) => ((prefs.together = !!v), n.hello())));
       o.append(this.building());
       o.append(this.seg('Bots', [['New', 0], ['Regular', 1], ['Expert', 2], ['Mix', 3]], prefs.level, (v) => (prefs.level = v)));
-      o.append(this.seg('On the ferry', [['Just us', 0], ['40', 40], ['60', 60], ['100', 100]], [0, 40, 60, 100].includes(this.g.crowd()) ? this.g.crowd() : 100, (v) => (prefs.ferry = v)));
-    } else el('div', 'note', apart ? 'Every sailor for themselves. The skipper sets sail.' : 'You are all on one crew. The skipper sets sail.', o);
+      o.append(this.seg('Players', [['Just us', 0], ['40', 40], ['60', 60], ['100', 100]], [0, 40, 60, 100].includes(this.g.crowd()) ? this.g.crowd() : 100, (v) => (prefs.ferry = v)));
+    } else el('div', 'note', apart ? 'Everyone for themselves. The host starts the match.' : 'You are all on one team. The host starts the match.', o);
     this.naming(o);
-    const b = el<HTMLButtonElement>('button', 'cta', n.host ? 'Set sail' : 'Waiting', s);
+    const b = el<HTMLButtonElement>('button', 'cta', n.host ? 'Start' : 'Waiting for host', s);
     b.type = 'button';
     b.disabled = !n.host;
     b.onclick = () => (g.snd.start(), n.launch());
@@ -372,7 +372,7 @@ export class Menu {
   }
   private settings(done: () => void, label: string, leave = false) {
     this.close();
-    const g = this.g, p = (this.panel = el('div', 'panel', '', g.hud.root)), b = el('div', 'in', `<h2>${leave ? 'Becalmed' : 'Controls'}</h2>`, p);
+    const g = this.g, p = (this.panel = el('div', 'panel', '', g.hud.root)), b = el('div', 'in', `<h2>${leave ? 'Paused' : 'Controls'}</h2>`, p);
     b.classList.add('wide');
     const cols = el('div', 'cols', '', b), ks = el('div', 'keys', '', cols), sc = el('div', 'set', '', cols);
     const list = (ask: Do | '' = '') => {
@@ -429,22 +429,22 @@ export class Menu {
     const d = el<HTMLButtonElement>('button', 'cta', label, sc);
     d.onclick = () => (this.close(), done());
     if (leave) {
-      const l = el<HTMLButtonElement>('button', 'alt', 'Back to the quay', sc);
+      const l = el<HTMLButtonElement>('button', 'alt', 'Back to the lobby', sc);
       l.onclick = () => (this.close(), g.quit());
     }
     d.focus({ preventScroll: true });
     b.scrollTop = 0;
   }
   pause(on: boolean) {
-    if (on) this.settings(() => this.g.pause(false), 'Carry on', true);
+    if (on) this.settings(() => this.g.pause(false), 'Resume', true);
     else this.close();
   }
   end(me: Actor, of: number, won: boolean, online: boolean) {
     this.close();
     const g = this.g, p = (this.panel = el('div', 'end sh', '', g.hud.root));
-    el('h2', '', won ? 'Last kite flying' : `${me.place}${['th', 'st', 'nd', 'rd'][me.place % 100 > 10 && me.place % 100 < 14 ? 0 : me.place % 10 < 4 ? me.place % 10 : 0]} of ${of}`, p);
-    el('p', '', won ? (g.m && g.m.size > 1 ? 'Your crew has the island until the next ferry.' : 'The island is yours until the next ferry.') : 'Your kite has carried you safely home.', p);
-    el('div', 'st', `<div><b>${me.kills}</b><span>sent home</span></div><div><b>${Math.round(me.dealt)}</b><span>damage</span></div><div><b>${Math.floor((g.m?.t ?? 0) / 60)}:${String(Math.floor((g.m?.t ?? 0) % 60)).padStart(2, '0')}</b><span>ashore</span></div>`, p);
+    el('h2', '', won ? 'Victory!' : `${me.place}${['th', 'st', 'nd', 'rd'][me.place % 100 > 10 && me.place % 100 < 14 ? 0 : me.place % 10 < 4 ? me.place % 10 : 0]} of ${of}`, p);
+    el('p', '', won ? (g.m && g.m.size > 1 ? 'Your squad is the last one standing.' : 'You are the last one standing.') : 'Good run. Drop in again?', p);
+    el('div', 'st', `<div><b>${me.kills}</b><span>eliminations</span></div><div><b>${Math.round(me.dealt)}</b><span>damage</span></div><div><b>${Math.floor((g.m?.t ?? 0) / 60)}:${String(Math.floor((g.m?.t ?? 0) % 60)).padStart(2, '0')}</b><span>survived</span></div>`, p);
     const L = g.prog, lv = L.level, was = levelOf(Math.max(0, Math.floor(L.s.xp - L.got)));
     const x = el('div', 'xp', `<b>${lv.level}</b><div><i></i></div><span>+${Math.round(L.got)}</span>`, p), got = [...KITES, ...TRAILS].filter((k) => k.at > was.level && k.at <= lv.level);
     requestAnimationFrame(() => requestAnimationFrame(() => ((x.querySelector('i') as HTMLElement).style.transform = `scaleX(${lv.into / lv.need})`)));
@@ -452,10 +452,10 @@ export class Menu {
     const ps = L.pass;
     el('div', 'xp pass', `<b>${ps.tier}</b><div><i style="transform:scaleX(${(ps.into / ps.need).toFixed(3)})"></i></div><span>Pass tier ${ps.tier}</span>`, p);
     if (g.won.length) el('div', 'won', g.won.slice(-5).map((q) => `<div><div class="art">${this.art(q)}</div><span>${esc(g.nameOf(q))}</span><small>${q.tier ? `Pass tier ${q.tier}` : esc(q.how ?? 'Found')}</small></div>`).join(''), p);
-    const b = el<HTMLButtonElement>('button', 'cta', online ? 'To the quay' : 'Sail again', p);
+    const b = el<HTMLButtonElement>('button', 'cta', online ? 'To the lobby' : 'Play again', p);
     b.onclick = () => (this.close(), online ? g.quit() : g.solo());
     if (!online) {
-      const q = el<HTMLButtonElement>('button', 'alt', 'Back to the quay', p);
+      const q = el<HTMLButtonElement>('button', 'alt', 'Back to the lobby', p);
       q.onclick = () => (this.close(), g.quit());
     }
     void this.faces;

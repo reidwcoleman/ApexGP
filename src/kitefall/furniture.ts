@@ -184,10 +184,10 @@ export const FURNITURE: Record<string, PropDef> = {
   })),
 
   // ------------------------------------------------------------------------------- out of doors
-  ...Object.fromEntries(['chimney', 'chimney1', 'chimney2'].map((n, i) => [n, { make: (g: Geo, lod: number) => void kit(g, 'chim' + i, lod), col: [[0, 0, -1, 0, 0.44, 2.6, 0.38]], hp: 160, mat: 'stone', give: 24, far: 420, r: 2.2 } as PropDef])),
+  ...Object.fromEntries(['chimney', 'chimney1', 'chimney2'].map((n) => [n, { make: (g: Geo, lod: number) => void kit(g, n === 'chimney2' ? 'chim2' : 'm_chim', lod), col: [[0, 0, -1, 0, 0.44, 2.6, 0.38]], hp: 160, mat: 'stone', give: 24, far: 420, r: 2.2 } as PropDef])),
   // what's hung on the houses (island.ts, dressUp): looks only, and it goes when the wall does
-  ...Object.fromEntries((Object.entries({ cor_timber: 420, cor_brick: 420, cor_stone: 420, cor_board: 420, cor_steel: 420, cor_log: 420, cor_adobe: 420, cor_fort: 420, cor_panel: 420, cor_court: 420, drain: 160, sign_loaf: 130, sign_anchor: 130, sign_boot: 130, vane: 220, finial: 160 }) as [string, number][]).map(([n, far]) => [n, { make: (g: Geo, lod: number) => void kit(g, n, lod), col: [], hp: 90, mat: null, give: 0, far, r: 2 } as PropDef])),
-  dormer: { make: (g, lod) => void kit(g, 'dormer', lod), col: [[0, 0, -0.3, 0.8, 0.8, 1.7, 0.85]], hp: 150, mat: 'wood', give: 16, far: 420, r: 2.4 },
+  ...Object.fromEntries((Object.entries({ m_cor: 420, m_corp: 420, m_corb: 420, cor_steel: 420, cor_log: 420, cor_adobe: 420, cor_fort: 420, cor_panel: 420, cor_court: 420, m_drain: 160 }) as [string, number][]).map(([n, far]) => [n, { make: (g: Geo, lod: number) => void kit(g, n, lod), col: [], hp: 90, mat: null, give: 0, far, r: 2 } as PropDef])),
+  dormer: { make: (g, lod) => void kit(g, 'm_dormer', lod), col: [[0, 0, -0.3, 0.8, 0.8, 1.7, 0.85]], hp: 150, mat: 'wood', give: 16, far: 420, r: 2.4 },
   cupola: { make: (g, lod) => void kit(g, 'cupola', lod), col: [[0, 0, -0.4, 0, 0.6, 2.2, 0.6]], hp: 150, mat: 'wood', give: 16, far: 500, r: 2 },
   dry: {
     make(g, lod) {

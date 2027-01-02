@@ -98,13 +98,13 @@ export function raise(I: Island, p: Poi, st: Style, r: Rng) {
       for (const [y, R] of [[7, 8], [13, 10.6], [30, 5.4]]) for (const s of [-1, 1]) (s > 0 ? chest : loot)(X + R * 0.7 * s, c.y + y, Z + R * 0.7);
       stock(c, 0.1, 9, ['trunk', 'armour', 'wrack', 'bench'], 1);
       round(8, (a) => stock(fit('igloo', a, 44), 0.06, 2.6, ['trunk', 'sacks'], 0.55), 0.3);
-      round(5, (a) => stock(fit('igloo', a, 72, 1.35), 0.08, 3.4, ['trunk', 'crates', 'casks'], 0.55), 0.1);
+      round(5, (a) => stock(fit('igloo', a, 72, 1.35), 0.08, 3.4, ['trunk', 'crates', 'crate'], 0.55), 0.1);
       for (const [x, z, t] of [[0, 34, 0], [34, 0, 1], [0, -36, 0]] as [number, number, number][]) put('icearch', x, z, t, 0.8, 0xffffff, 8);
       break;
     }
     case 'tree': {
       const c = put('elder', 0, 0, 0, 1, 0xffffff, 12);
-      stock(c, 0.1, 5, ['trunk', 'bookc', 'workbench', 'casks'], 1);
+      stock(c, 0.1, 5, ['trunk', 'bookc', 'workbench', 'crates'], 1);
       lift(X + 7.6, Z + 12.4, c.y, c.y + 18, 1.6); lift(X, Z - 12.2, c.y + 15, c.y + 32, 1.4); lift(X, Z + 10.9, c.y + 29, c.y + 46, 1.4);
       for (const [y, R, n] of [[15, 9.7, 4], [29, 8.2, 3], [43, 7, 2]] as [number, number, number][]) { round(n, (a, i) => { if (i % 2 === 0) on('pod', X + Math.cos(a) * (R + 0.4), c.y + y - 0.5, Z + Math.sin(a) * (R + 0.4), Math.round(-a / Q + 1) * Q, 0.82, pick(r, [0xe0893a, 0xd9573f, 0x4f9a6a])); else chest(X + Math.cos(a) * R, c.y + y, Z + Math.sin(a) * R); }, 0.79); loot(X + R, c.y + y, Z); loot(X - R, c.y + y, Z); }
       round(6, (a, i) => {
@@ -162,16 +162,6 @@ export function raise(I: Island, p: Poi, st: Style, r: Rng) {
       for (const a of [0.9, 3.0, 5.0]) { const x = X + Math.cos(a) * 62, z = Z + Math.sin(a) * 62, y = I.heightAt(x, z); lift(x, z, y, y + 44, 2.2); }
       break;
     }
-    case 'levi': {
-      const at = I.claimAt(X, Z, 7, 25), y = at.j * H - 0.06;
-      on('levi', X, y, Z);
-      for (const [x, h, z] of [[-5, 0.15, -30], [5, 0.15, 24], [-4, 0.15, 6], [0, 9, 32], [0, 13.8, -36], [4, 9, -33], [-5, 9, 12]]) chest(X + x, y + h, Z + z);
-      for (const [x, h, z] of [[4, 0.15, -14], [-5, 0.15, 30], [5, 9, 6], [-5, 13.8, -40], [5, 13.8, -40], [0, 12.8, 34], [0, 9, -12]]) loot(X + x, y + h, Z + z);
-      for (const [t, x, h, z] of [['casks', -6, 0.15, -22], ['crates', 6, 0.15, 30], ['crates', -6, 0.15, 14], ['casks', 5.5, 0.15, -28], ['sacks', -5, 0.15, 22], ['cannon', 8, 9, -8], ['cannon', -8, 9, -8], ['cannon', 8.2, 9, 14], ['cannon', -8.2, 9, 14]] as [string, number, number, number][]) on(t, X + x, y + h, Z + z, t === 'cannon' ? (x > 0 ? -Q : Q) : 0, 1, 0xb98653);
-      for (const [z, h] of [[-20, 32.3], [7, 39.5], [26, 29.4]]) loot(X + 1.7, y + h, Z + z), lift(X - 3.1, Z + z, y + 9, y + h + 2.6, 1.3);
-      for (const [x, z, t] of [[32, -26, 3], [34, 22, 3], [-34, 0, 1]] as [number, number, number][]) { const q = put('crane', x, z, t, 1, 0xffffff, 5); lift(q.x + 6, q.z + 6, q.y, q.y + 19, 1.5); loot(q.x + 3, q.y + 16.6, q.z); }
-      break;
-    }
     case 'fair': {
       const w = put('bigwheel', -8, -34, 0, 1, 0xffffff, 14); on('wheelspin', w.x, w.y + 32, w.z); chest(w.x, w.y + 0.5, w.z + 4.6);
       const s = put('sundae', 6, 26, 0, 1, 0xffffff, 10); lift(s.x + 13.4, s.z, s.y, s.y + 12, 1.7); chest(s.x - 8.6, s.y + 9, s.z); stock(s, 0.1, 5, ['till', 'dispc', 'fridge', 'dispc'], 1);
@@ -182,11 +172,6 @@ export function raise(I: Island, p: Poi, st: Style, r: Rng) {
       round(12, (a) => fit('lolly', a, 24 + r() * 50, 0.8 + r() * 0.5, pick(r, [0xff5a9a, 0x3fd0c0, 0xffb020, 0x9a6aff]), undefined, 1), 0.1);
       for (const [x, z] of [[-18, 6], [18, 4], [-20, 30], [24, -28]]) { const q = I.claimAt(X + x, Z + z, 1, 1); on('bouncer', X + x, q.j * H - 0.06, Z + z); }
       for (let q = 0; q < 10; q++) I.scatterProp(p, 'balloons', 12, 60, [0xffffff]);
-      break;
-    }
-    case 'light': {
-      const c = put('pharos', 6, -4, 0, 1, 0xffffff, 8); I.beams.push({ x: c.x, y: c.y + 57.4, z: c.z });
-      chest(c.x + 6.6, c.y + 54, c.z); chest(c.x - 4.9, c.y + 0.1, c.z + 2.6); loot(c.x - 6.6, c.y + 54, c.z);
       break;
     }
     case 'colossus': {

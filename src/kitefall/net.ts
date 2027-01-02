@@ -11,7 +11,7 @@ import type { Skiff } from './ways.ts';
  * hit); everyone moves themselves and says where they are. One reliable line per guest: what happened,
  * in order, and a dozen times a second where everybody is.
  */
-const PREFIX = 'kitefall-v20-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
+const PREFIX = 'kitefall-v21-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
 const HELD = ['axe', ...Object.keys(WEAPONS), ...Object.keys(ITEMS)];
 export interface CrewOpts { together: boolean }
 interface Bag { s: Actor['slots']; a: Actor['ammo']; m: Actor['mats']; g?: number }
@@ -58,7 +58,7 @@ export class Net {
     else this.call();
   }
   private open(tries = 0) {
-    this.crew = [{ ...this.g.self(), id: 1, name: prefs.name || 'Skipper' }];
+    this.crew = [{ ...this.g.self(), id: 1, name: prefs.name || 'Host' }];
     this.opts = { together: prefs.together };
     const p = (this.peer = new Peer(PREFIX + this.code, {}));
     p.on('connection', (c: DataConnection) => {
@@ -76,7 +76,7 @@ export class Net {
     this.redraw();
   }
   private call() {
-    this.status = 'Hailing the crew';
+    this.status = 'Connecting';
     this.redraw();
     const p = (this.peer = new Peer(undefined as never, {}));
     const fail = (s: string) => {
@@ -90,7 +90,7 @@ export class Net {
       c.on('data', (d) => this.fromHost(d as Msg));
       c.on('close', () => this.gone());
     });
-    p.on('error', () => fail('No crew answers to that code'));
+    p.on('error', () => fail('No squad has that code'));
     setTimeout(() => fail('No answer yet. Check the code with your friend'), 40000);
   }
   private hi(): Msg {
@@ -109,7 +109,7 @@ export class Net {
   /** the crew list changed, or somebody changed coats */
   hello() {
     if (this.host) {
-      Object.assign(this.crew[0], this.g.self(), { id: 1, name: prefs.name || 'Skipper' });
+      Object.assign(this.crew[0], this.g.self(), { id: 1, name: prefs.name || 'Host' });
       this.opts = { together: prefs.together };
       this.roll();
     } else if (this.up) this.send(this.up, this.hi());
@@ -123,7 +123,7 @@ export class Net {
   private fromGuest(c: DataConnection, m: Msg) {
     const g = this.g, who = this.lines.get(c);
     if (m.t === 'hi') {
-      const name = String(m.name).slice(0, 14) || 'Sailor', skin = typeof m.skin === 'string' && g.cast.ids.includes(m.skin.split('~')[0]) ? m.skin : 'reed', kite = Math.max(0, Math.floor(+m.kite || 0)) % 12, trail = Math.max(0, Math.floor(+m.trail || 0)) % 6;
+      const name = String(m.name).slice(0, 14) || 'Player', skin = typeof m.skin === 'string' && g.cast.ids.includes(m.skin.split('~')[0]) ? m.skin : 'reed', kite = Math.max(0, Math.floor(+m.kite || 0)) % 12, trail = Math.max(0, Math.floor(+m.trail || 0)) % 6;
       if (who) Object.assign(who, { name, skin, kite, trail });
       else {
         if (this.crew.length >= MAX) return this.send(c, { t: 'full' });
@@ -197,10 +197,10 @@ export class Net {
       this.you = m.you;
       this.opts = m.o ?? this.opts;
       this.status = '';
-      if (m.busy && g.state === 'menu') this.status = 'They are ashore already. You sail with the next ferry';
+      if (m.busy && g.state === 'menu') this.status = 'They are in a match. You join the next one';
       this.redraw();
     } else if (m.t === 'full') {
-      this.status = 'That crew is full';
+      this.status = 'That squad is full';
       this.redraw();
     } else if (m.t === 'go') {
       g.begin(m.seed, m.crew, this.you, false, m.size, m.n, m.join, m.bare);
@@ -226,9 +226,9 @@ export class Net {
   }
   private gone() {
     if (this.done) return;
-    this.status = 'The crew has broken up';
+    this.status = 'The squad has closed';
     this.crew = [];
-    if (this.g.state !== 'menu') this.g.hud.say('Lost the host', 'Back to the quay');
+    if (this.g.state !== 'menu') this.g.hud.say('Lost the host', 'Back to the lobby');
     setTimeout(() => this.g.leave(), 2600);
   }
 
