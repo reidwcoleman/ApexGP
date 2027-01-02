@@ -26,7 +26,7 @@ class Kit:
         s.of(m).from_mesh(me); bpy.data.meshes.remove(me)
 K = Kit(); AT = Matrix(); TO = K
 WHITE, CREAM, OXIDE, DARK, STEEL, YEL, ORANGE, NAVY, RED, WOOD, GREEN, BLACK = (.52, .51, .48), (.46, .45, .37), (.16, .05, .033), (.035, .037, .04), (.23, .235, .24), (.62, .38, .03), (.72, .16, .02), (.018, .032, .06), (.33, .025, .02), (.25, .16, .085), (.05, .12, .07), (.012, .012, .013)
-BOXC = [(.02, .07, .17), (.30, .035, .022), (.42, .41, .38), (.47, .13, .02), (.03, .13, .08), (.045, .16, .22), (.17, .055, .035), (.36, .26, .05), (.10, .11, .125)]
+BOXC = [(.018, .075, .2), (.36, .03, .022), (.5, .5, .48), (.56, .15, .02), (.02, .135, .085), (.035, .19, .27), (.2, .05, .035), (.5, .36, .05), (.1, .112, .13)]
 def put(m, bm, c=DARK, rust=.15, mat=None): TO.add(m, bm, AT @ mat if mat else AT, c, rust)
 def cube(m, a, b, c=DARK, rust=.15, bev=.01, seg=1, skip=(), rot=None):
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); d = [max(1e-4, b[i] - a[i]) for i in range(3)]
@@ -77,20 +77,34 @@ def lamp(p, c, w, r=.08): LAMPS.append((AT @ Vector(p), TONE[c] if isinstance(c,
 
 # ---------------------------------------------------------------- what stands about (at the origin, facing +z)
 def woodbox(w, h, d, c):
-    for i in range(3): cube('gear', (-w / 2 + .03, .08 + i * (h - .1) / 3 + .004, -d / 2 + .03), (w / 2 - .03, .08 + (i + 1) * (h - .1) / 3 - .004, d / 2 - .03), WOOD, 0, .005)
+    n = max(4, round((h - .1) / .135)); q = (h - .1) / n; T = (.31, .205, .115)
+    for i in range(n): k = random.uniform(.84, 1.1); cube('wood', (-w / 2 + .03, .07 + i * q + .004, -d / 2 + .028), (w / 2 - .03, .07 + (i + 1) * q - .004, d / 2 - .028), [x * k for x in T], 0, .005)
+    P = (.37, .25, .145)
     for x in (-1, 1):
-        for z in (-1, 1): box('gear', x * (w / 2 - .06), 0, z * (d / 2 - .015), .11, h, .03, (.2, .125, .065), 0, .004); box('gear', x * (w / 2 - .015), 0, z * (d / 2 - .06), .03, h, .11, (.2, .125, .065), 0, .004)
-    for y in (.02, h - .12):
-        for s in (-1, 1): box('gear', 0, y, s * (d / 2 - .012), w - .2, .1, .03, (.21, .13, .07), 0, .004); box('gear', s * (w / 2 - .012), y, 0, .03, .1, d - .2, (.21, .13, .07), 0, .004)
-    box('gear', 0, h - .03, 0, w, .03, d, (.24, .155, .08), 0, .004); sign('THIS WAY UP', .1, (0, h * .5, d / 2 - .025), '+z', (.03, .03, .03))
+        for z in (-1, 1): box('wood', x * (w / 2 - .055), 0, z * (d / 2 - .014), .1, h, .03, P, 0, .005); box('wood', x * (w / 2 - .014), 0, z * (d / 2 - .055), .03, h, .1, P, 0, .005); [box('gear', x * (w / 2 - .055), y, z * (d / 2 + .001), .05, .05, .004, STEEL, .2, 0) for y in (.05, h - .1)]
+    for y in (.02, h - .115):
+        for s in (-1, 1): box('wood', 0, y, s * (d / 2 - .012), w - .2, .1, .03, P, 0, .005); box('wood', s * (w / 2 - .012), y, 0, .03, .1, d - .2, P, 0, .005)
+    for s in (-1, 1): cube('wood', (-.05, .1, -.016), (.05, math.hypot(w - .24, h - .24) + .02, .014), P, 0, .004, rot=None) if False else None
+    m = max(4, round(w / .15)); [box('wood', -w / 2 + w * (i + .5) / m, h - .028, 0, w / m - .008, .028, d, [x * random.uniform(.9, 1.1) for x in T], 0, .004) for i in range(m)]
+    sign('FRAGILE', .11, (0, h * .56, d / 2 - .024), '+z', (.03, .03, .03), font=STENCIL); sign(f'NET {random.randint(18, 64) * 10} KG', .07, (0, h * .4, d / 2 - .024), '+z', (.03, .03, .03), font=STENCIL); sign('FRAGILE', .11, (0, h * .5, -d / 2 + .024), '-z', (.03, .03, .03), font=STENCIL)
+def carton(x, y, z, w, h, d):
+    k = random.uniform(.88, 1.1); C = [v * k for v in (.43, .295, .175)]; box('gear', x, y, z, w, h, d, C, 0, .006); box('gear', x, y + h - .001, z, w * .11, .003, d + .003, (.52, .4, .25), 0, 0); [box('gear', x, y + h * .72, z + s * (d / 2 + .0008), w * .11, h * .28, .002, (.52, .4, .25), 0, 0) for s in (-1, 1)]
+    for s in (-1, 1): box('gear', x + w * .24, y + h * .3, z + s * (d / 2 + .0012), w * .26, h * .3, .002, (.6, .59, .55), 0, 0); [box('mark', x + w * (.15 + i * .035), y + h * .34, z + s * (d / 2 + .0035), w * .012 * (1 + i % 2), h * .1, .001, (.02, .02, .02), 0, 0) for i in range(6)]
+def hardcase(x, y, z, w, h, d, c):
+    box('gear', x, y, z, w, h * .62, d, c, 0, .016, 2); box('gear', x, y + h * .63, z, w, h * .36, d, c, 0, .016, 2); [box('gear', x + q * w, y + h * .06, z + s * (d / 2 + .004), .028, h * .9, .014, [v * .8 for v in c], 0, .004) for q in (-.4, -.13, .13, .4) for s in (-1, 1)]; [box('gear', x + q * w, y + h * .5, z + s * (d / 2 + .012), .05, h * .2, .014, BLACK, 0, .003) for q in (-.27, .27) for s in (-1, 1)]; box('gear', x, y + h * .3, z + d / 2 + .014, w * .22, .022, .02, BLACK, 0, .004); [box('gear', x + s * (w / 2 + .003), y + h * .1, z + q * d, .012, h * .8, .026, [v * .8 for v in c], 0, .003) for s in (-1, 1) for q in (-.3, .3)]
 def pallet(w, h, d, c):
-    for z in (-1, 0, 1): box('gear', 0, .02, z * (d / 2 - .06), w, .09, .1, WOOD, 0, .004)
-    for i in range(6): box('gear', -w / 2 + .09 + i * (w - .18) / 5, .11, 0, .14, .022, d, WOOD, 0, .003)
-    col = [(.33, .30, .24), (.05, .12, .06), (.28, .22, .13), (.12, .14, .17)][c or 0]; n = 3
-    for y in range(n):
-        for x in range(2):
-            for z in range(2): q = (h - .15) / n; box('gear', (x - .5) * w * .48 + random.uniform(-.01, .01), .14 + y * q, (z - .5) * d * .48 + random.uniform(-.01, .01), w * .465, q - .012, d * .465, [k * random.uniform(.85, 1.12) for k in col], 0, .02, 2)
-    for x in (-.25, .25): box('gear', x * w, .13, 0, .03, h - .12, d + .012, (.5, .48, .1), 0, .002)
+    for z in (-1, 0, 1): box('wood', 0, .0, z * (d / 2 - .06), w, .1, .1, (.33, .22, .13), 0, .005)
+    for i in range(7): box('wood', -w / 2 + .07 + i * (w - .14) / 6, .1, 0, .12, .022, d, (.36, .245, .145), 0, .004)
+    c = c or 0
+    if c % 2 == 0:
+        n = 3; q = (h - .13) / n
+        for y in range(n):
+            for x in range(2):
+                for z in range(2): carton((x - .5) * w * .485 + random.uniform(-.006, .006), .124 + y * q, (z - .5) * d * .485 + random.uniform(-.006, .006), w * .47, q - .006, d * .47)
+    else:
+        n = 3; q = (h - .13) / n; col = (.055, .075, .05) if c == 1 else (.075, .08, .085)
+        for y in range(n): hardcase(0, .124 + y * q, 0, w * .93, q - .008, d * .9, col)
+    for x in (-.27, .27): box('gear', x * w, .12, 0, .022, h - .105, d * .985 + .012, BLACK, 0, .002)
 def barrels(w, h, d, c):
     for i, (x, z) in enumerate(((-.32, -.32), (.32, -.3), (-.3, .32), (.33, .33))):
         q = [(.03, .09, .2), RED, (.03, .09, .2), YEL][i]; h2 = .88 if i != 2 else .88; cyl('gear', x, 0, z, .29, h2, q, .55, n=18, bev=.012)
@@ -220,15 +234,15 @@ def container(c, open_, ln, seed):
         for s in (-1, 1): sign(name, 1.15, (s * (w / 2 - .028), h * .52, 0), '+x' if s > 0 else '-x', fg, font=STENCIL if seed % 2 else FONT)
 
 # ---------------------------------------------------------------- the ship: what the list says is there
-PAINT = {'white': (WHITE, .5), 'lining': (CREAM, .12), 'holdw': ((.2, .06, .04), .85), 'hatch': ((.17, .055, .036), .6), 'coam': ((.17, .055, .036), .8), 'steel': ((.4, .41, .42), .1)}
-DEEP = {'deck': ('deck', (.115, .043, .031), .5), 'floor': ('lino', (.1, .125, .12), .1), 'holdf': ('tread', (.105, .09, .08), .8), 'hatch': ('deck', (.125, .046, .032), .6)}
+PAINT = {'white': ((.6, .6, .575), .3), 'lining': (CREAM, .08), 'holdw': ((.2, .06, .04), .8), 'hatch': ((.215, .042, .03), .35), 'coam': ((.215, .042, .03), .45), 'steel': ((.4, .41, .42), .1)}
+DEEP = {'deck': ('deck', (.088, .104, .11), .3), 'floor': ('lino', (.1, .125, .12), .08), 'holdf': ('tread', (.105, .1, .095), .6), 'hatch': ('deck', (.07, .08, .084), .3)}
 for b in L['BOXES']:
     if b.get('only') == 'feel': continue
     a, c, m = b['a'], b['b'], b['m']
     if m == 'grate': cube('grate', (a[0], c[1] - .04, a[2]), (c[0], c[1], c[2]), STEEL, .3, 0, skip=[(0, 1), (0, -1), (2, 1), (2, -1), (1, -1)]); [cube('gear', *q, STEEL, .6, 0) for q in (((a[0], a[1], a[2]), (c[0], c[1], a[2] + .06)), ((a[0], a[1], c[2] - .06), (c[0], c[1], c[2])), ((a[0], a[1], a[2]), (a[0] + .06, c[1], c[2])), ((c[0] - .06, a[1], a[2]), (c[0], c[1], c[2])))]; continue
     if m in DEEP:
         t, col, rs = DEEP[m]; cube(t, (a[0], c[1] - .02, a[2]), c, col, rs, 0, skip=[(1, -1)]); under = (.43, .43, .4) if m != 'holdf' else OXIDE
-        cube('paint', a, (c[0], c[1] - .02, c[2]), (.17, .055, .036) if m == 'hatch' else under, .5, 0, skip=[(1, 1)]); continue
+        cube('paint', a, (c[0], c[1] - .02, c[2]), (.215, .042, .03) if m == 'hatch' else under, .5, 0, skip=[(1, 1)]); continue
     col, rs = PAINT[m]; cube('paint', a, c, col, rs, .012)
 # stairs: two sides, and treads of chequer plate one can see through between
 for f in L['FLIGHTS']:
@@ -302,7 +316,7 @@ for s in (-1, 1):
 V = [(x, y, 86) for x, y in ((-hb(86, 0), 1.1), (-hb(86, 0), 0), (-hb(86, -6), -6), (hb(86, -6), -6), (hb(86, 0), 0), (hb(86, 0), 1.1))]; quad('hull', V, NAVY, .5); cube('hull', (-13.3, -.3, 85.86), (13.3, 1.1, 85.96), (.42, .42, .39), .5, 0); tube('gear', [(-13.4, 1.12, 86), (13.4, 1.12, 86)], .06, (.42, .42, .39), .5); sign('MERIDIAN STAR', 1.5, (0, -1.6, 86.03), '+z'); sign('MONROVIA', .8, (0, -3.1, 86.03), '+z'); cube('hull', (-12, -6.2, 82), (12, -6, 86), NAVY, .5, 0)
 cube('hull', (-14.8, -12.5, -41.6), (14.8, -12.3, 82), NAVY, .5, 0)
 ball('hull', 0, -11, -98, 2.2, (.17, .022, .018), .4, (1, 1, 2), 18)
-quad('deck', [(-hb(-78, 0), 2.24, -78), (hb(-78, 0), 2.24, -78), (.1, 2.24, -100), (-.1, 2.24, -100)], (.115, .043, .031), .5)
+quad('deck', [(-hb(-78, 0), 2.24, -78), (hb(-78, 0), 2.24, -78), (.1, 2.24, -100), (-.1, 2.24, -100)], (.088, .104, .11), .3)
 # ---- the cranes
 def jib(x, y, z, yaw, lift, n=15, ln=27):
     g = globals(); k = g['AT']; g['AT'] = Matrix.Translation((x, y, z)) @ Matrix.Rotation(yaw, 4, 'Y') @ Matrix.Rotation(-lift, 4, 'X'); w0, w1 = .85, .32
@@ -459,6 +473,23 @@ part('ammo', ammo)
 def intel(): box('gear', 0, 0, 0, .34, .03, .26, (.02, .05, .11), 0, .008); box('gear', 0, .03, 0, .24, .006, .18, (.55, .53, .46), 0, 0); sign('SECRET', .06, (0, .038, 0), '+y', RED)
 part('intel', intel)
 
+# ---------------------------------------------------------------- lines, stripes and words
+def stripe(x0, x1, z0, z1, y, w=.16):
+    """a hazard edge: yellow and black, slanted"""
+    L_ = max(x1 - x0, z1 - z0); n = max(1, round(L_ / w)); al = x1 - x0 > z1 - z0
+    for i in range(n):
+        a, b = i / n, (i + 1) / n; k = .5 * (z1 - z0 if al else x1 - x0) / L_
+        v = lambda t, s: (x0 + (x1 - x0) * min(1, max(0, t + (k if s else -k) * 1)), y, z0 if not s else z1) if al else (x0 if not s else x1, y, z0 + (z1 - z0) * min(1, max(0, t + (k if s else -k))))
+        q = [v(a, 0), v(a, 1), v(b, 1), v(b, 0)]; quad('deck', q if al else q[::-1], (.66, .42, .02) if i % 2 == 0 else (.02, .02, .02), .15)
+AT = Matrix(); HZ = [(-68, -42), (-36, -10), (-4, 8.5)]
+for n, (a, b) in enumerate(HZ):
+    stripe(-12.28, 12.28, a + .02, a + .2, 1.607); stripe(-12.28, 12.28, b - .2, b - .02, 1.607); stripe(-12.28, -12.1, a + .2, b - .2, 1.607); stripe(12.1, 12.28, a + .2, b - .2, 1.607)
+    for s_ in (-1, 1): sign(f'HATCH {n + 1}', .85, (s_ * 12.315, .78, (a + b) / 2), '+x' if s_ > 0 else '-x', (.6, .59, .55), font=STENCIL)
+for z0, z1 in ((-41.2, -36.8), (-9.2, -4.8)):   # the ways across
+    for z in (z0, z1): cube('deck', (-12.2, 0, z - .05), (12.2, .005, z + .05), (.66, .42, .02), .15, 0, skip=[(1, -1)])
+    for x in (-9, 9): sign('KEEP CLEAR', .5, (x, .008, (z0 + z1) / 2), '+y', (.62, .6, .55), font=STENCIL)
+for s_ in (-1, 1): sign('MUSTER STATION  >', .42, (s_ * 13.55, .008, -20), '+y', (.62, .6, .55), turn=-math.pi / 2, font=STENCIL)
+
 # ---------------------------------------------------------------- meshes, with room for the light
 LITM = ['paint', 'deck', 'tread', 'lino']; GLOW = {'lampo': (TONE['sodium'], 9), 'lampw': (TONE['white'], 9), 'lampr': (TONE['red'], 6), 'lampc': (TONE['cold'], 9), 'screen': ((.2, .6, .5), .8), 'ledg': ((.1, 1, .3), 1), 'ledr': ((1, .1, .05), 1)}
 def chunk(m, z): return int(min(5, max(0, (z + 100) // 31))) if m not in GLOW else 0
@@ -547,7 +578,7 @@ def fewer(o, kind, v):
 full = {}
 for (m, k), o in OBJ.items():
     if m == 'paint': full[(m, k)] = fewer(o, 'COLLAPSE', .5)
-    elif m in ('gear', 'mark', 'rail', 'ledg', 'ledr', 'glassd'): full[(m, k)] = fewer(o, 'COLLAPSE', .36 if m == 'gear' else .5)
+    elif m in ('gear', 'wood', 'mark', 'rail', 'ledg', 'ledr', 'glassd'): full[(m, k)] = fewer(o, 'COLLAPSE', .36 if m == 'gear' else .5)
 write('ship_low')
 for k, me in full.items(): OBJ[k].data = me
 for o in PART.values(): bpy.data.objects.remove(o)

@@ -10,18 +10,19 @@ import type { Space, V3 } from './space.ts';
  * where they look, and both arms reach for the gun. (The limbs and the way a body falls are Kickplate's.) Bodies are made
  * before they are needed and used again.
  */
-const LEFT: Record<GunId, [number, number]> = { ar: [0.045, 0.3], ak: [0.04, 0.25], smg: [0.02, 0.2], shotgun: [0.03, 0.32], sniper: [0.03, 0.3], pistol: [-0.03, 0.02] };
+const LEFT: Record<GunId, [number, number]> = { ar: [0.045, 0.3], ak: [0.04, 0.25], smg: [0.02, 0.2], shotgun: [0.03, 0.32], sniper: [0.03, 0.3], pistol: [-0.03, 0.02], dmr: [0.035, 0.3], lmg: [0.025, 0.27] };
 const J = ['Head', 'neck_01', 'pelvis', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r'] as const;
 const TIES: [number, number, number?][] = [[0, 1], [1, 3], [1, 4], [3, 4], [1, 2], [3, 2], [4, 2], [3, 5], [5, 7], [4, 6], [6, 8], [2, 9], [2, 10], [9, 10], [9, 11], [11, 13], [10, 12], [12, 14], [3, 9], [4, 10], [3, 10], [4, 9], [0, 3, 0.8], [0, 4, 0.8]];
 /** who is who: the plain crew in black or olive, those who rush in grey; the heavy with a helmet and more to him; the captain in a shirt */
-const WEAR: Record<Kind, { bodies: string[]; helmet?: number; build?: number; tone?: [number, number, number] }> = {
-  rifle: { bodies: ['Military_Male_04', 'Military_Male_03'] }, rusher: { bodies: ['Military_Male_03'], tone: [1.25, 1.2, 1.15] }, breacher: { bodies: ['Military_Male_01'], helmet: 0x2c2f33 }, sniper: { bodies: ['Military_Male_04'], tone: [0.9, 1, 0.85] }, heavy: { bodies: ['Military_Male_01'], helmet: 0x1d1f22, build: 1.13, tone: [0.8, 0.82, 0.9] }, captain: { bodies: ['Military_Male_03'], build: 1.04, tone: [1.7, 1.5, 1.2] },
+const WEAR: Record<Kind, { bodies: string[]; helmet?: number; vest?: number; build?: number; tone?: [number, number, number] }> = {
+  rifle: { bodies: ['Military_Male_04', 'Military_Male_03'], vest: 0x39322a }, rusher: { bodies: ['Military_Male_03'], tone: [0.62, 0.64, 0.7] }, breacher: { bodies: ['Military_Male_01'], helmet: 0x3a3d36, vest: 0x2b2f27 }, sniper: { bodies: ['Military_Male_04'], tone: [0.85, 0.95, 0.78] }, heavy: { bodies: ['Military_Male_01'], helmet: 0x1d1f22, vest: 0x1e2023, build: 1.13, tone: [0.55, 0.57, 0.64] }, captain: { bodies: ['Military_Male_03'], build: 1.04, tone: [1.7, 1.5, 1.2] },
 };
 export const CAST = [...new Set(Object.values(WEAR).flatMap((w) => w.bodies))];
 const F = new THREE.Frustum(), M4 = new THREE.Matrix4(), S1 = new THREE.Sphere(new THREE.Vector3(), 1.7);
 const v = new THREE.Vector3(), v2 = new THREE.Vector3(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
 const dist = (a: V3, b: V3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 let made = 0;
+/** how high a chest the vest was cut for */ const VESTY = 1.3;
 /** steps a second for a falling body, and what the air leaves of its speed in one */
 const RATE = 180, DRAG = 0.994, DOWN = 0.47;
 
@@ -30,11 +31,12 @@ export class Body {
   /** whose it is just now (0: nobody's) */ id = 0; private held: string | null = null;
   limp: { a: V3; b: V3 }[] | null = null; private rest: number[] = []; limpT = 0; private clip = ''; private kick = 0; private hitK = 0; private readonly hitD = new THREE.Vector3(); private readonly at = new THREE.Vector3(); private fresh = true; private low = 0; private owed = 0; private skip = 0; private calmK = 0;
   private blob: THREE.Mesh | null = null; private readonly size: number; private readonly skin: THREE.MeshStandardMaterial; private readonly guns: Map<string, THREE.BufferGeometry>; private readonly mat: THREE.Material; private readonly s: Space;
-  constructor(kit: PeopleKit, kind: Kind, size: number, guns: Map<string, THREE.BufferGeometry>, mat: THREE.Material, helmet: THREE.BufferGeometry | null, s: Space, scene: THREE.Object3D, wear: (c: number) => THREE.Material) {
+  constructor(kit: PeopleKit, kind: Kind, size: number, guns: Map<string, THREE.BufferGeometry>, mat: THREE.Material, gear: { helmet?: THREE.BufferGeometry; vest?: THREE.BufferGeometry }, s: Space, scene: THREE.Object3D, wear: (c: number) => THREE.Material) {
     this.kind = kind; this.size = size; this.guns = guns; this.mat = mat; this.s = s; const w = WEAR[kind], body = w.bodies[made++ % w.bodies.length];
     this.p = new Person(kit, { female: false, tone: 0.4, hair: 'none', hairColor: 0x1a1512, top: 'none', topColor: 0x222222, bottom: 'none', bottomColor: 0x222222, tint: 0, body, head: body, build: w.build ?? 1 } as Look, true); this.p.root.scale.setScalar(size);
     const lm = this.p.asset.lm, sk = lm.skull, R = lm.skullR;
-    if (w.helmet !== undefined && helmet) this.p.attachProp(helmet.clone().translate(0, -1.72, -0.028).scale(Math.max(1.04, R.x / 0.092), Math.max(1.04, R.y / 0.081), Math.max(1.04, R.z / 0.116)).translate(sk.x, sk.y, sk.z), 'Head', wear(w.helmet));
+    const helmet = gear.helmet, odd = made % 3; if (w.helmet !== undefined && helmet) this.p.attachProp(helmet.clone().translate(0, -1.72, -0.028).scale(Math.max(1.04, R.x / 0.092), Math.max(1.04, R.y / 0.081), Math.max(1.04, R.z / 0.116)).translate(sk.x, sk.y, sk.z), 'Head', wear(w.helmet));
+    if (w.vest !== undefined && gear.vest && !(kind === 'rifle' && odd === 2)) { const c = new THREE.Vector3(0, 1.3, -0.02); this.p.attachProp(gear.vest.clone().translate(-c.x, -c.y, -c.z).scale(1.07, 1.03, 1.14).translate(c.x, c.y + lm.pos.spine_03.y - VESTY, c.z), 'spine_03', wear(w.vest)); }
     this.p.root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const x of Array.isArray(m.material) ? m.material : [m.material]) if (!(x as THREE.ShaderMaterial).isShaderMaterial) relight(x, 0.5); });
     if (LOW.on) { this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), blob()); this.blob.renderOrder = 1; scene.add(this.blob); }
     this.skin = this.p.body.material as THREE.MeshStandardMaterial; this.skin.color.setRGB(...(w.tone ?? [1.1, 1.1, 1.1]) as [number, number, number]); scene.add(this.p.root, this.gun); this.hide();
@@ -73,7 +75,7 @@ export class Body {
     this.gun.position.set(v.x + rx + f.x * reach, v.y + up + f.y * reach - low * 0.06, v.z + rz + f.z * reach); this.gun.rotation.set(-pitch - this.kick * 0.06, a.yaw + Math.PI + this.calmK * 0.5, 0, 'YXZ'); this.gun.updateMatrixWorld(true);
     const L = LEFT[id]; this.reach('r', v.set(0, -0.035, -0.075).applyMatrix4(this.gun.matrixWorld), { x: cos * 0.6 + sin * 0.2, y: -1, z: -sin * 0.6 + cos * 0.2 }); this.reach('l', v.set(0.02, L[0] - 0.03, L[1] - 0.05).applyMatrix4(this.gun.matrixWorld), { x: -cos * 0.5, y: -1, z: sin * 0.5 }); root.updateMatrixWorld(true);
   }
-  private arm(g: GunId) { if (g === this.held) return; this.held = g; this.gun.clear(); for (const [k, geo] of this.guns) if (k.split('_')[0] === g || (k === 's_dot' && (g === 'ak' || g === 'ar' || g === 'smg')) || (k === 's_scope' && g === 'sniper')) { const o = new THREE.Mesh(geo, this.mat); o.castShadow = !LOW.on; if (k.startsWith('s_')) o.position.set(0, g === 'sniper' ? 0.1065 : 0.1, 0.02); this.gun.add(o); } }
+  private arm(g: GunId) { if (g === this.held) return; this.held = g; this.gun.clear(); for (const [k, geo] of this.guns) if (k.split('_')[0] === g || (k === 's_dot' && (g === 'ak' || g === 'ar' || g === 'smg' || g === 'lmg')) || (k === 's_scope' && g === 'sniper')) { const o = new THREE.Mesh(geo, this.mat); o.castShadow = !LOW.on; if (k.startsWith('s_')) o.position.set(0, g === 'sniper' ? 0.1065 : g === 'lmg' ? 0.1215 : 0.1, 0.02); this.gun.add(o); } }
 
   /** turn a bone about the way the person faces: round (yaw), forward (pitch) and to the side (roll) */
   private twist(n: string, y: number, x: number, z: number, yaw: number) {

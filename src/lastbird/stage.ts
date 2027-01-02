@@ -21,8 +21,29 @@ class Glow extends Pass {
     go(this.pick, input.texture, 0, 1 / input.width, 1 / input.height); go(this.blur, this.t[0].texture, 1, 1 / a.width, 0); go(this.blur, this.t[1].texture, 2, 0, 1 / a.height); go(this.blur, this.t[2].texture, 3, 1.3 / b.width, 0); go(this.blur, this.t[3].texture, 4, 0, 1.3 / b.height);
   }
 }
+/** the dark where things meet: how much of the sky each point loses to what is within half a metre of it. Worked out at half the size from the distances alone, then smoothed without crossing an edge */
+class Touch extends Pass {
+  private readonly t: THREE.WebGLRenderTarget[]; private readonly ao: THREE.ShaderMaterial; private readonly soft: THREE.ShaderMaterial; private readonly eye: THREE.PerspectiveCamera;
+  constructor(cam: THREE.PerspectiveCamera) {
+    super('Touch'); this.needsSwap = false; this.needsDepthTexture = true; this.eye = cam; this.t = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
+    const vs = 'varying vec2 vU; void main() { vU = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 1.0, 1.0 ); }', m = (u: Record<string, THREE.IUniform>, fs: string) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: vs, fragmentShader: 'varying vec2 vU; ' + fs, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending });
+    this.ao = m({ depth: { value: null }, lens: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2() }, px: { value: new THREE.Vector2() } }, `uniform sampler2D depth; uniform vec2 lens, nf, px; float far( vec2 u ) { float d = texture2D( depth, u ).r; return nf.x * nf.y / ( nf.y - d * ( nf.y - nf.x ) ); } vec3 at( vec2 u ) { float z = far( u ); return vec3( ( u * 2.0 - 1.0 ) * lens * z, - z ); }
+      void main() { vec3 p = at( vU ); float z = - p.z; if ( z < 0.4 || z > 70.0 ) { gl_FragColor = vec4( 1.0, z, 0.0, 1.0 ); return; }
+        vec3 a = at( vU + vec2( px.x, 0.0 ) ) - p, b = p - at( vU - vec2( px.x, 0.0 ) ), c = at( vU + vec2( 0.0, px.y ) ) - p, d = p - at( vU - vec2( 0.0, px.y ) ); vec3 n = normalize( cross( abs( a.z ) < abs( b.z ) ? a : b, abs( c.z ) < abs( d.z ) ? c : d ) );
+        float turn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ), sum = 0.0; vec2 r = min( vec2( 0.16 ), 0.6 / ( z * lens * 2.0 ) ); if ( r.x < px.x * 1.5 ) { gl_FragColor = vec4( 1.0, z, 0.0, 1.0 ); return; }
+        for ( int i = 0; i < 11; i ++ ) { float k = ( float( i ) + turn ) / 11.0, t = float( i ) * 2.39996 + turn * 6.2832; vec3 v = at( vU + vec2( cos( t ), sin( t ) ) * r * ( 0.06 + 0.94 * k * k ) ) - p; float l = length( v ) + 1e-4; sum += max( 0.0, dot( n, v ) / l - 0.1 - 0.012 * z / 10.0 ) * smoothstep( 0.95, 0.2, l ); }
+        gl_FragColor = vec4( clamp( 1.0 - sum / 11.0 * 2.5, 0.0, 1.0 ), z, 0.0, 1.0 ); }`);
+    this.soft = m({ map: { value: null }, d: { value: new THREE.Vector2() } }, 'uniform sampler2D map; uniform vec2 d; void main() { vec2 c = texture2D( map, vU ).rg; float s = c.x, w = 1.0; for ( int i = - 3; i <= 3; i ++ ) { if ( i == 0 ) continue; vec2 q = texture2D( map, vU + d * float( i ) * 1.4 ).rg; float k = exp( - abs( q.y - c.y ) * 9.0 / ( 0.4 + c.y * 0.12 ) ); s += q.x * k; w += k; } gl_FragColor = vec4( s / w, c.y, 0.0, 1.0 ); }');
+  }
+  get texture() { return this.t[0].texture; } override setDepthTexture(t: THREE.Texture) { this.ao.uniforms.depth.value = t; }
+  override setSize(w: number, h: number) { for (const t of this.t) t.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
+  override render(r: THREE.WebGLRenderer) {
+    const go = (m: THREE.ShaderMaterial, to: number) => { this.fullscreenMaterial = m; r.setRenderTarget(this.t[to]); r.render(this.scene, this.camera); }, u = this.ao.uniforms, c = this.eye, k = Math.tan(THREE.MathUtils.degToRad(c.fov / 2)), a = this.t[0]; (u.lens.value as THREE.Vector2).set(k * c.aspect, k); (u.nf.value as THREE.Vector2).set(c.near, c.far); (u.px.value as THREE.Vector2).set(1 / a.width, 1 / a.height);
+    go(this.ao, 0); this.soft.uniforms.map.value = this.t[0].texture; (this.soft.uniforms.d.value as THREE.Vector2).set(1 / a.width, 0); go(this.soft, 1); this.soft.uniforms.map.value = this.t[1].texture; (this.soft.uniforms.d.value as THREE.Vector2).set(0, 1 / a.height); go(this.soft, 0);
+  }
+}
 /** the glow put on the picture, while it is still light and not yet colours */
-class Spill extends Effect { constructor(g: Glow) { super('Spill', 'uniform sampler2D near, wide; void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) { outputColor = vec4( inputColor.rgb + texture2D( near, uv ).rgb * 0.16 + texture2D( wide, uv ).rgb * 0.13, inputColor.a ); }', { uniforms: new Map([['near', new THREE.Uniform(g.near)], ['wide', new THREE.Uniform(g.wide)]]) }); } }
+class Spill extends Effect { constructor(g: Glow, t: Touch) { super('Spill', 'uniform sampler2D near, wide, touch; void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) { float lit = dot( inputColor.rgb, vec3( 0.33 ) ), ao = texture2D( touch, uv ).r; outputColor = vec4( inputColor.rgb * mix( ao, 1.0, smoothstep( 0.5, 2.2, lit ) * 0.7 ) + texture2D( near, uv ).rgb * 0.16 + texture2D( wide, uv ).rgb * 0.13, inputColor.a ); }', { uniforms: new Map([['near', new THREE.Uniform(g.near)], ['wide', new THREE.Uniform(g.wide)], ['touch', new THREE.Uniform(t.texture)]]) }); } }
 class Film extends Effect {
   constructor() {
     super('Film', /* glsl */ `
@@ -67,8 +88,8 @@ export class Stage {
     this.panes(); const s = this.sun;
     if (!LOW.on) {
       s.castShadow = true; Object.assign(s.shadow.camera, { left: -NEAR, right: NEAR, top: NEAR, bottom: -NEAR, near: 5, far: 210 }); s.shadow.camera.updateProjectionMatrix(); s.shadow.bias = -0.0006; s.shadow.normalBias = 0.035; s.shadow.radius = 1.3;
-      this.composer = new EffectComposer(this.r, { frameBufferType: THREE.HalfFloatType }); this.composer.addPass(new RenderPass(this.scene, this.cam)); const glow = new Glow(); this.composer.addPass(glow);
-      this.composer.addPass(new EffectPass(this.cam, new Spill(glow), new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC })));
+      this.composer = new EffectComposer(this.r, { frameBufferType: THREE.HalfFloatType }); this.composer.addPass(new RenderPass(this.scene, this.cam)); const touch = new Touch(this.cam), glow = new Glow(); this.composer.addPass(touch); this.composer.addPass(glow);
+      this.composer.addPass(new EffectPass(this.cam, new Spill(glow, touch), new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC })));
       this.composer.addPass(new EffectPass(this.cam, new SMAAEffect())); this.composer.addPass(new EffectPass(this.cam, this.film));
     } else s.intensity = 0;
     this.quality(); addEventListener('resize', () => this.resize());
@@ -101,7 +122,7 @@ export class Stage {
   }
   render(menu = false) {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000), p = this.cam.position; this.sea.update(this.t, p);
-    const e = this.cam.matrixWorld.elements, l = level(p) * 0.5 + level({ x: p.x - e[8] * 5, y: p.y - e[9] * 5, z: p.z - e[10] * 5 }) * 0.5, out = Math.abs(p.x) > 16 || p.y > 15 ? 0.42 : l, want = Math.min(2.6, Math.max(0.78, (0.5 / (out + 0.05)) ** 0.5)) * (1 - 0.42 * Math.max(0, -(e[8] * SUN.x + e[9] * SUN.y + e[10] * SUN.z)) ** 3 * Math.min(1, out * 2.5)); this.eyes += (want - this.eyes) * (menu ? 1 : 1 - Math.exp(-dt * 2.2)); this.r.toneMappingExposure = this.eyes * (LOW.on ? 0.88 : 1.0);
+    const e = this.cam.matrixWorld.elements, l = level(p) * 0.5 + level({ x: p.x - e[8] * 5, y: p.y - e[9] * 5, z: p.z - e[10] * 5 }) * 0.5, out = Math.abs(p.x) > 16 || p.y > 15 ? 0.42 : l, want = Math.min(2.6, Math.max(0.78, (0.6 / (out + 0.05)) ** 0.5)) * (1 - 0.42 * Math.max(0, -(e[8] * SUN.x + e[9] * SUN.y + e[10] * SUN.z)) ** 3 * Math.min(1, out * 2.5)); this.eyes += (want - this.eyes) * (menu ? 1 : 1 - Math.exp(-dt * 2.2)); this.r.toneMappingExposure = this.eyes * (LOW.on ? 0.88 : 1.0);
     if (!LOW.on) { this.shade(); if (this.tick++ % 2 === 0) this.r.shadowMap.needsUpdate = true; this.film.set('tick', (now / 1000) % 7); }
     if (this.scoping) { const was = this.unseen.map((o) => o.visible), tm = this.r.toneMapping; this.unseen.forEach((o) => (o.visible = false)); this.r.toneMapping = THREE.NoToneMapping; this.r.setRenderTarget(this.scope); this.r.clear(); this.r.render(this.scene, this.scam); this.r.setRenderTarget(null); this.r.toneMapping = tm; this.unseen.forEach((o, i) => (o.visible = was[i])); this.r.shadowMap.needsUpdate = false; }
     if (LOW.on) { this.r.render(this.scene, this.cam); this.pace(now); } else { this.composer.render(dt); this.pace(now); }
