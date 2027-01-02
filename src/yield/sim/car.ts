@@ -31,7 +31,7 @@ export class Car {
       if (!o.off && X[J['armL' + k]] && X[J['armU' + k]]) { o.off = true; this.strutOff[k] = true }
     }
     // ---- steering
-    this.steer += Math.max(-6 * DT, Math.min(6 * DT, q.steer - this.steer)); const rk = .078 * s.steer * this.steer; for (let k = 0; k < 2; k++) { const e = this.tieE[k], t = this.rest[k] + (k ? -rk : rk) + (b.L[e] - this.rest[k] - this.bent[k]); b.L[e] = t; this.bent[k] = k ? -rk : rk }
+    this.steer += Math.max(-6 * DT, Math.min(6 * DT, q.steer - this.steer)); const rk = .078 * s.steer * this.steer; for (let k = 0; k < 2; k++) { const e = this.tieE[k], t = this.rest[k] + (k ? -rk : rk) + (b.Q[e * 4] - this.rest[k] - this.bent[k]); b.Q[e * 4] = t; this.bent[k] = k ? -rk : rk }
     // ---- speed along the car
     const fr = (W.steps & 7) === 0 || !this.fr ? (this.fr = b.frame()) : this.fr, sp = this.speed = v0(v, b) * fr.f[0] + v1 * fr.f[1] + v2 * fr.f[2]
     // ---- engine and gearbox

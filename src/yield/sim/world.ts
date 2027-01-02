@@ -14,7 +14,7 @@ export class World {
   }
   /** solids that stand still, by 16 m squares */
   index() { this.cell.clear(); for (const s of this.solids) if (!s.moving) { const r = s.rad; for (let i = Math.floor((s.x - r) / 16); i <= Math.floor((s.x + r) / 16); i++) for (let j = Math.floor((s.z - r) / 16); j <= Math.floor((s.z + r) / 16); j++) { const k = i * 4096 + j, l = this.cell.get(k); if (l) l.push(s.id); else this.cell.set(k, [s.id]) } } }
-  add(b: Body) { this.bodies.push(b); return b }
+  add(b: Body) { b.onYield = (e, fe) => { this.yield_(b, e, fe); return b.X[e] === 1 }; this.bodies.push(b); return b }
   drop(b: Body) { this.bodies = this.bodies.filter(o => o !== b); this.pairs = this.pairs.filter(p => p.a !== b && p.b !== b) }
   step(n: number) { for (let k = 0; k < n; k++) this.one() }
   private one() {
@@ -26,29 +26,34 @@ export class World {
   }
   // ------------------------------------------------------------ beams
   private beams(b: Body) {
-    const B = b.b, I = B.I, J = B.J, K = B.K, D = b.D, FL = B.F, L = b.L, Y = b.Y, X = b.X, p = b.p, v = b.v, f = b.f, nb = B.nb
-    for (let e = 0; e < nb; e++) {
-      if (X[e]) continue
-      const i = I[e] * 3, j = J[e] * 3, dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], dz = p[i + 2] - p[j + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz), s = l - L[e]
-      if (FL[e] & 1 && s > 0) continue
-      const q = 1 / (l + 1e-9), fe = K[e] * s; let F = (fe + D[e] * ((v[i] - v[j]) * dx + (v[i + 1] - v[j + 1]) * dy + (v[i + 2] - v[j + 2]) * dz) * q) * q
-      if (fe > Y[e] || fe < -Y[e]) { this.yield_(b, e, fe); if (X[e]) continue }
+    if (b.fast) { b.fast(); return }
+    const Q = b.Q, IJ = b.IJ, p = b.p, v = b.v, f = b.f, two = b.b.two, nb = b.b.nb
+    for (let e = 0, q = 0, k = 0; e < two; e++, q += 2, k += 4) {
+      const K = Q[k + 1]; if (K === 0) continue      // (torn)
+      const i = IJ[q] >> 3, j = IJ[q + 1] >> 3, dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], dz = p[i + 2] - p[j + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz), r = 1 / (l + 1e-9), fe = K * (l - Q[k])
+      const F = (fe + Q[k + 2] * ((v[i] - v[j]) * dx + (v[i + 1] - v[j + 1]) * dy + (v[i + 2] - v[j + 2]) * dz) * r) * r
+      if (Math.abs(fe) > Q[k + 3]) { this.yield_(b, e, fe); if (Q[k + 1] === 0) continue }
+      const fx = dx * F, fy = dy * F, fz = dz * F; f[i] -= fx; f[i + 1] -= fy; f[i + 2] -= fz; f[j] += fx; f[j + 1] += fy; f[j + 2] += fz
+    }
+    for (let e = two; e < nb; e++) {
+      const i = IJ[e * 2] >> 3, j = IJ[e * 2 + 1] >> 3, k = e * 4, dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], dz = p[i + 2] - p[j + 2], d = dx * dx + dy * dy + dz * dz, L = Q[k]; if (d >= L * L) continue
+      const l = Math.sqrt(d) + 1e-9, r = 1 / l, fe = Q[k + 1] * (l - L), F = (fe + Q[k + 2] * ((v[i] - v[j]) * dx + (v[i + 1] - v[j + 1]) * dy + (v[i + 2] - v[j + 2]) * dz) * r) * r; if (-fe > Q[k + 3]) this.yield_(b, e, fe)
       const fx = dx * F, fy = dy * F, fz = dz * F; f[i] -= fx; f[i + 1] -= fy; f[i + 2] -= fz; f[j] += fx; f[j + 1] += fy; f[j + 2] += fz
     }
   }
   private yield_(b: Body, e: number, fe: number) {
-    const B = b.b, L0 = B.L[e], y = b.Y[e], over = (Math.abs(fe) - y) / B.K[e], sg = fe > 0 ? 1 : -1; let nl = b.L[e] + sg * over
-    if (B.F[e] & 1) { if (nl < L0 * .35) nl = L0 * .35; b.T[e] += over / L0; b.L[e] = nl; return }
+    const B = b.b, L0 = B.L[e], Q = b.Q, k = e * 4, y = Q[k + 3], over = (Math.abs(fe) - y) / B.K[e], sg = fe > 0 ? 1 : -1; let nl = Q[k] + sg * over
+    if (B.F[e] & 1) { if (nl < L0 * .35) nl = L0 * .35; b.T[e] += over / L0; Q[k] = nl; return }
     if (nl < L0 * .16) { nl = L0 * .16 }      // folded flat
-    if (b.T[e] > .004 && b.D[e] === B.D[e]) b.D[e] = B.E[e]      // folded metal does not ring
-    const dl = Math.abs(nl - b.L[e]); b.L[e] = nl; b.T[e] += dl / L0; b.Y[e] = y * (1 + B.H[e] * dl / L0); const w = y * dl; b.work += w; const i = B.I[e], j = B.J[e], a = b.workAt, k = Math.min(1, w / (b.work + 1e-9) * 1.5); a[0] += (b.p[i * 3] - a[0]) * k; a[1] += (b.p[i * 3 + 1] - a[1]) * k; a[2] += (b.p[i * 3 + 2] - a[2]) * k
+    if (b.T[e] > .004) Q[k + 2] = B.E[e]      // folded metal does not ring
+    const dl = Math.abs(nl - Q[k]); Q[k] = nl; b.T[e] += dl / L0; Q[k + 3] = y * (1 + B.H[e] * dl / L0); const w = y * dl; b.work += w; const i = B.I[e], j = B.J[e], a = b.workAt, h = Math.min(1, w / (b.work + 1e-9) * 1.5); a[0] += (b.p[i * 3] - a[0]) * h; a[1] += (b.p[i * 3 + 1] - a[1]) * h; a[2] += (b.p[i * 3 + 2] - a[2]) * h
     b.hurt[i] += dl; b.hurt[j] += dl; const st = (nl - L0) / L0, g = B.joint[e]
-    if (g >= 0) { if (Math.abs(st) > B.S[e] || b.T[e] > B.S[e] * 2.2) this.tear(b, g) } else if (st > B.S[e]) { b.X[e] = 1; b.brokenBeams++ }
+    if (g >= 0) { if (Math.abs(st) > B.S[e] || b.T[e] > B.S[e] * 2.2) this.tear(b, g) } else if (st > B.S[e]) { b.X[e] = 1; Q[k + 1] = 0; b.brokenBeams++ }
   }
   /** a joint lets go: all of it at once */
   tear(b: Body, g: number) {
     if (b.broken[g]) return
-    b.broken[g] = 1; const B = b.b, [s, t] = B.jointRange[g]; for (let e = s; e < t; e++) b.X[e] = 1
+    b.broken[g] = 1; const B = b.b, [s, t] = B.jointRange[g]; for (let e = s; e < t; e++) { b.X[e] = 1; b.Q[e * 4 + 1] = 0 }
     const i = B.I[s] * 3; this.events.push({ t: EV.break, body: b.id, x: b.p[i], y: b.p[i + 1], z: b.p[i + 2], e: B.Y[s], name: B.jointNames[g] })
   }
   // ------------------------------------------------------------ nodes against the world

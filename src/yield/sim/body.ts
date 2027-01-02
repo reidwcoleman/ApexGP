@@ -1,5 +1,6 @@
 import { build, DT, type Built } from './build.ts'
 import type { BodyDef, WheelDef } from './types.ts'
+import { kernel } from './kernel.ts'
 /** one wheel on its four hub nodes */
 export class Wheel {
   def: WheelDef; i: number; w = 0; ang = 0; ux = 0; uy = 0; load = 0; slip = 0; surf = 0; flat = false; off = false; hot = 0; inertia: number; r: number; hw: number; rim: number
@@ -16,19 +17,22 @@ export class Wheel {
 function inv3(e: number[][]) { const [a, b, c] = e, d = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); return [[(b[1] * c[2] - b[2] * c[1]) / d, (a[2] * c[1] - a[1] * c[2]) / d, (a[1] * b[2] - a[2] * b[1]) / d], [(b[2] * c[0] - b[0] * c[2]) / d, (a[0] * c[2] - a[2] * c[0]) / d, (a[2] * b[0] - a[0] * b[2]) / d], [(b[0] * c[1] - b[1] * c[0]) / d, (a[1] * c[0] - a[0] * c[1]) / d, (a[0] * b[1] - a[1] * b[0]) / d]] }
 
 export class Body {
-  b: Built; id: number; n: number; p: Float64Array; v: Float64Array; f: Float64Array; im: Float64Array; L: Float64Array; Y: Float64Array; D: Float64Array; T: Float64Array; X: Uint8Array; hurt: Float64Array; wheels: Wheel[]; mass = 0; kind: 'car' | 'prop'
+  b: Built; id: number; n: number; p: Float64Array; v: Float64Array; f: Float64Array; im: Float64Array; /** per beam: rest length, stiffness, damping, yield force */ Q: Float64Array; /** byte offsets of its two nodes */ IJ: Int32Array; /** the beam loop in WebAssembly, where there is one */ fast: (() => void) | null = null; T: Float64Array; X: Uint8Array; hurt: Float64Array; wheels: Wheel[]; mass = 0; kind: 'car' | 'prop'
   lo = [0, 0, 0]; hi = [0, 0, 0]; asleep = false; still = 0; near: number[] = []; solids: number[] = []; broken: Uint8Array; work = 0; workAt = [0, 0, 0]; scrape = 0; scrapeAt = [0, 0, 0]; scrapeN = [0, 1, 0]; glass: Record<string, number>; glassL: Record<string, number[]>; maxV = 0; vel = [0, 0, 0]; com = [0, 0, 0]; car: any = null; muNode = .42; peakG = 0; drag = 0; gone = false; brokenBeams = 0
   constructor(def: BodyDef | Built, id: number, kind: 'car' | 'prop') {
-    const b = this.b = 'nb' in def ? def : build(def); this.id = id; this.kind = kind; this.n = b.n; this.p = b.P.slice(); this.v = new Float64Array(b.n * 3); this.f = new Float64Array(b.n * 3); this.im = b.M.map(m => 1 / m); this.L = b.L.slice(); this.Y = b.Y.slice(); this.D = b.D.slice(); this.T = new Float64Array(b.nb); this.X = new Uint8Array(b.nb); this.hurt = new Float64Array(b.n); this.broken = new Uint8Array(b.jointNames.length); this.wheels = b.def.wheels.map((w, i) => new Wheel(w, i, b.P)); for (const m of b.M) this.mass += m
+    const b = this.b = 'nb' in def ? def : build(def); this.id = id; this.kind = kind; this.n = b.n; const sz = [b.n * 24, b.n * 24, b.n * 24, b.nb * 32, b.nb * 8], kn = kernel(sz, (e, fe) => this.onYield(e, fe)), M_ = kn?.buf ?? new ArrayBuffer(sz.reduce((a, c) => a + c, 0)); let o = 0; const F6 = (k: number) => { const a = new Float64Array(M_, o, sz[k] / 8); o += sz[k]; return a }; this.p = F6(0); this.p.set(b.P); this.v = F6(1); this.f = F6(2); this.im = b.M.map(m => 1 / m); this.Q = F6(3); this.IJ = new Int32Array(M_, o, b.nb * 2); for (let e = 0; e < b.nb; e++) { this.IJ[e * 2] = b.I[e] * 24; this.IJ[e * 2 + 1] = b.J[e] * 24 } if (kn) this.fast = () => kn.run(b.two, b.nb); this.whole(); this.T = new Float64Array(b.nb); this.X = new Uint8Array(b.nb); this.hurt = new Float64Array(b.n); this.broken = new Uint8Array(b.jointNames.length); this.wheels = b.def.wheels.map((w, i) => new Wheel(w, i, b.P)); for (const m of b.M) this.mass += m
     this.glass = {}; this.glassL = {}; for (const k in b.def.glass) { this.glass[k] = 0; this.glassL[k] = quad(b.P, b.def.glass[k]) }
   }
   peakStill() { for (const w of this.wheels) if (Math.abs(w.w) > .3) return false; return true }
+  /** set by the world: a beam is past its limit. True if it tore */
+  onYield: (e: number, fe: number) => boolean = () => false
+  private whole() { const b = this.b, Q = this.Q; for (let e = 0, k = 0; e < b.nb; e++, k += 4) { Q[k] = b.L[e]; Q[k + 1] = b.K[e]; Q[k + 2] = b.D[e]; Q[k + 3] = b.Y[e] } }
   joint(name: string) { return this.b.jointNames.indexOf(name) }
   /** as new, standing at x, y, z and looking along yaw (0 = +z); up to the metre where its lowest point was at 0 */
   place(x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0) {
     const b = this.b, P = b.P, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll)
     for (let i = 0; i < this.n; i++) { let a = P[i * 3], c = P[i * 3 + 1], d = P[i * 3 + 2], t = a * cr - c * sr; c = a * sr + c * cr; a = t; t = c * cp - d * sp; d = c * sp + d * cp; c = t; this.p[i * 3] = x + a * cy + d * sy; this.p[i * 3 + 1] = y + c; this.p[i * 3 + 2] = z - a * sy + d * cy }
-    this.v.fill(0); this.L.set(b.L); this.Y.set(b.Y); this.D.set(b.D); this.T.fill(0); this.X.fill(0); this.hurt.fill(0); this.broken.fill(0); this.brokenBeams = 0; for (const k in this.glass) this.glass[k] = 0; this.asleep = false; this.still = 0; this.work = this.scrape = 0; this.peakG = 0; this.gone = false
+    this.v.fill(0); this.whole(); this.T.fill(0); this.X.fill(0); this.hurt.fill(0); this.broken.fill(0); this.brokenBeams = 0; for (const k in this.glass) this.glass[k] = 0; this.asleep = false; this.still = 0; this.work = this.scrape = 0; this.peakG = 0; this.gone = false
     for (const w of this.wheels) { w.w = w.ux = w.uy = w.load = w.slip = 0; w.flat = w.off = false; w.hot = 0 }
     this.bounds()
   }

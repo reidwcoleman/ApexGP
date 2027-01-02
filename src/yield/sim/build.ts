@@ -13,7 +13,7 @@ export const CLASS: Record<string, Cls> = {
   crate: C(7e5, .10, 9e3, 1, .5), steel: C(1.2e6, .10, 7e3, 1.4, 1.2), soft: C(4e4, .20, 3e2, .5, 1.5), bale: C(6e4, .35, 5e2, .8, .6), cone: C(9e3, .18, 1e9, 0, 3),
 }
 export interface Built {
-  n: number; nb: number; I: Uint16Array; J: Uint16Array; L: Float64Array; K: Float64Array; D: Float64Array; E: Float64Array; Y: Float64Array; H: Float64Array; S: Float64Array; F: Uint8Array; joint: Int16Array
+  n: number; nb: number; two: number; I: Uint16Array; J: Uint16Array; L: Float64Array; K: Float64Array; D: Float64Array; E: Float64Array; Y: Float64Array; H: Float64Array; S: Float64Array; F: Uint8Array; joint: Int16Array
   jointNames: string[]; jointRange: [number, number][]; M: Float64Array; P: Float64Array; tris: Uint16Array; edges: Uint16Array; group: Uint8Array; groupNames: string[]; def: BodyDef
 }
 /** F: 1 only pushes, 2 belongs to a joint, 4 a steering rod */
@@ -27,7 +27,10 @@ export function build(def: BodyDef): Built {
     const c = CLASS[q.cls]; if (!c) throw new Error('no class ' + q.cls)
     const g = jointNames.length, a = list.length; jointNames.push(q.name); for (const [i, j] of q.beams) list.push({ i, j, c, g, k: q.k, f: (c.one ? 1 : 2) | (q.cls === 'tierod' ? 4 : 0) }); jointRange.push([a, list.length])
   }
-  const nb = list.length, B: Built = { n, nb, I: new Uint16Array(nb), J: new Uint16Array(nb), L: new Float64Array(nb), K: new Float64Array(nb), D: new Float64Array(nb), E: new Float64Array(nb), Y: new Float64Array(nb), H: new Float64Array(nb), S: new Float64Array(nb), F: new Uint8Array(nb), joint: new Int16Array(nb), jointNames, jointRange, M, P, tris: Uint16Array.from(def.tris.flat()), edges: new Uint16Array(0), group: new Uint8Array(n), groupNames: [], def }
+  // pushing-only beams last: they have a loop of their own
+  { const a = list.map((b, i) => ({ b, i })).sort((p, q) => (p.b.f & 1) - (q.b.f & 1) || p.i - q.i), at = new Map(a.map((p, i) => [p.i, i])), old = list.slice(); a.forEach((p, i) => list[i] = old[p.i]); void at; jointRange.forEach((_, g) => { let s = 1e9, t = -1; list.forEach((b, i) => { if (b.g === g) { if (i < s) s = i; if (i > t) t = i } }); jointRange[g] = [s, t + 1] }) }
+  const two = list.filter(b => !(b.f & 1)).length
+  const nb = list.length, B: Built = { n, nb, two, I: new Uint16Array(nb), J: new Uint16Array(nb), L: new Float64Array(nb), K: new Float64Array(nb), D: new Float64Array(nb), E: new Float64Array(nb), Y: new Float64Array(nb), H: new Float64Array(nb), S: new Float64Array(nb), F: new Uint8Array(nb), joint: new Int16Array(nb), jointNames, jointRange, M, P, tris: Uint16Array.from(def.tris.flat()), edges: new Uint16Array(0), group: new Uint8Array(n), groupNames: [], def }
   // no node may be held so stiffly that one step overshoots: the sum of what pulls at it is limited by its mass
   // (what counts is the stiffest direction at each node: the largest eigenvalue of sum(k d d'))
   const A = new Float64Array(n * 6); for (const b of list) { const d = [0, 1, 2].map(c => P[b.i * 3 + c] - P[b.j * 3 + c]), l = Math.hypot(d[0], d[1], d[2]), k = b.c.k / l / l; for (const q of [b.i, b.j]) { A[q * 6] += k * d[0] * d[0]; A[q * 6 + 1] += k * d[1] * d[1]; A[q * 6 + 2] += k * d[2] * d[2]; A[q * 6 + 3] += k * d[0] * d[1]; A[q * 6 + 4] += k * d[0] * d[2]; A[q * 6 + 5] += k * d[1] * d[2] } }

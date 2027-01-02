@@ -94,7 +94,7 @@ def build(S):
     xs = ed[-1, 0]; half = [tuple(p) for p in ed] + [(x, cz(x)) for x in np.linspace(xs, 0, 14)]; hood = lambda x, z: np.stack([x, H(x, z) + S['bonnet'](x, z) if 'bonnet' in S else H(x, z), z], -1)
     panel('hood', hood, both(half)[:-1] if False else both(half), 'paint', out=(0, -9, 0), lip=.025, back='inner', thick=.018)
     for s in (1, -1):    # the pressed frame under it
-        tube('hood', [(s * xs * .25, H(0, 0) * 0 + H(.2, cz(.2) + .1) - .035, cz(.2) + .08), (s * xs * .55, H(.5, 1.5) - .035, (cz(0) + ed[0, 1]) / 2), (s * xs * .25, H(.2, ed[0, 1] - .12) - .035, ed[0, 1] - .1)], .014, 'inner', 6)
+        tube('hood', [(s * xs * .25, float(H(.2, cz(.2) + .1)) - .05, cz(.2) + .08), (s * xs * .55, float(H(xs * .55, (cz(0) + ed[0, 1]) / 2)) - .055, (cz(0) + ed[0, 1]) / 2), (s * xs * .25, float(H(.2, ed[0, 1] - .14)) - .06, ed[0, 1] - .14)], .014, 'inner', 6)
     INFO['hood'] = (hood, ed, cz)
     # the black tray in front of the glass, with the wipers
     tray = both([(0, float(cz(0)) + .004), *[(x, float(cz(x)) + .004) for x in np.linspace(.1, xs * .99, 10)], (xs * .99, float(cz(xs * .99)) - .05), *[(x, float(cz(x)) - ck - .03) for x in np.linspace(xs * .97, 0, 10)]]); panel('body', lambda x, z: np.stack([x, H(x, z) - .012, z], -1), tray, 'plastic', out=(0, -9, 0), back=None, gap=0)
@@ -102,7 +102,7 @@ def build(S):
         p0 = A([x0, float(H(x0, cz(x0))) + .002, float(cz(x0)) - .02]); u0, u1 = np.sign(x1) * hs.lo.a[np.searchsorted(hs.lo.x[:400], min(abs(x1), .7))] / hs.lo.len * HL if x1 else 0, 0; us = np.linspace(x1, x1 + .55, 8); p, n = K.surf(G2, np.stack([us, np.linspace(.035, .05, 8)], 1)); n *= np.sign(n[:, 2])[:, None]; tube('body', p + n * .012, .006, 'plastic', 6, False); tube('body', [p0, p[4] + n[4] * .03, p[4] + n[4] * .016], .007, 'plastic', 6)
 
     # ============================================================ doors
-    h = hs.h; G = S['glass']; vt, vb = h - G.get('top', .075), G.get('low', .012); frm = G.get('frame', .032); uA = G['uA']; nD = len(D); ue = [uA] + [hs.mark(d[1]) for d in D[:-1]] + [G['uC']]; dpoly = []
+    h = hs.h; G = S['glass']; vt, vb = h - G.get('top', .075), G.get('low', .012); frm = G.get('frame', .032); uA = G['uA']; nD = len(D); G.setdefault('uC', hs.mark(G['uCz']) if 'uCz' in G else 0); ue = [uA] + [hs.mark(d[1]) for d in D[:-1]] + [G['uC']]; dpoly = []
     for i, (z0, z1) in enumerate(D):
         rear_line = S['rearLine'] if i == nD - 1 else None; names = ('doorFL', 'doorFR') if i == 0 else ('doorRL', 'doorRR')
         fr = drop if i == 0 else vline([(z0, y) for y in np.linspace(1.0, bt, 9)]); rr = vline(rear_line) if rear_line else vline([(z1, y) for y in np.linspace(1.0, bt, 9)]); s0 = S.get('sillY', .30)
@@ -134,7 +134,7 @@ def build(S):
     pane(rounded(both([(0, .004), *[(u, .004) for u in np.linspace(.15, gw[0] - .006, 6)], *[(np.interp(t, [0, 1], [gw[0], gw[1]]) - .006, .004 + (vw - .008) * t) for t in np.linspace(0, 1, 5)[1:]], *[(u, vw - .004) for u in np.linspace(gw[1] - .006, 0, 6)[1:]]]), .0), 'glassF')
     roofp = hs.edge(np.linspace(0, HL, 120))[:, [0, 2]]; rf = lambda x, z: np.stack([x, R(x, z) + (S['roofRib'](x, z) if 'roofRib' in S else 0), z], -1); panel('body', rf, both(roofp[1:-1]), S.get('roofMat', 'paint'), out=(0, -9, 0), back='white', thick=.035, gap=.0005, edge=True, lip=.03)
     # quarter panel, tail
-    tail(S, INFO, dict(tub=tub, T2=T2, hs=hs, G2=G2, TL=TL, HL=HL, C=C, az=az, ax=ax, top_=top_, arch=arch, H=H, W=W, ZR=ZR, YW=YW, RA=RA, bt=bt, rr=vline(S['rearLine']), pane=pane, ue=ue, h=h, lo=lo, R=R, RW=RW))
+    tail(S, INFO, dict(tub=tub, T2=T2, hs=hs, G2=G2, TL=TL, HL=HL, C=C, az=az, ax=ax, top_=top_, arch=arch, H=H, W=W, ZR=ZR, YW=YW, RA=RA, bt=bt, rr=vline(S['rearLine'] if kind != 'pickup' else [(S['bedZ'], y) for y in np.linspace(1.1, .30, 8)]), pane=pane, ue=ue, h=h, lo=lo, R=R, RW=RW))
     # sills
     s0 = S.get('sillY', .30); sa = [(drop[-1][0], s0 - .003)] + [(arch(ZR)[0][0], s0 - .003)]
     aR = arch(ZR, lo=bt); aF2 = arch(ZF, lo=bt); sil = [(aF2[0][0] + .004, bt + .012), (aF2[0][0] + .03, s0 - .002), (aR[-1][0] - .03, s0 - .002), (aR[-1][0] - .004, bt + .012), (aR[-1][0] - .01, bt - .03), (aF2[0][0] + .01, bt - .03)]
@@ -173,14 +173,15 @@ def tail(S, INFO, E):
     back_arch = [p for p in archr if p[0] > az(ZR, .6) and p[1] < yB]; over = [p for p in archr if p not in back_arch]
     if boxy: q = topq + [(back(aL_), yB)] + below[1:]; lampP = A([(back(RL['x0']) if RL['x0'] is not None else back(aL_), y0), (back(lf) - 0, y0), (back(lf), y1), (back(RL['x0']) if RL['x0'] is not None else back(aL_), y1)]); lampP = rounded(lampP, RL.get('r', .03)); holes = [lampP]
     else: q = topq + [(back(aL_), y1)] + [(back(lf) + RL.get('slant', .03), y1), (back(lf), y0)] + [(back(aL_), y0)] + below; lampP = A([(back(aL_), y0), (back(lf), y0), (back(lf) + RL.get('slant', .03), y1), (back(aL_), y1)]); holes = []
-    q = q + over + [(az(rr_z(S), .3), bt + .02)][:0] + [tuple(p) for p in rr[::-1] if p[1] > S.get('sillY', .3)][:-1]
+    s0_ = S.get('sillY', .30); ft_ = [p for p in over if p[0] < az(ZR, .6) and p[1] < s0_]; over = [p for p in over if p not in ft_] + ([(ft_[0][0], s0_)] if ft_ else [])
+    q = q + over + [(az(rr_z(S), .3), bt + .02)][:0] + [tuple(p) for p in rr[::-1] if p[1] > S.get('sillY', .3) + .01][:-1]
     bed = kind == 'pickup'; 
     for sg in (1, -1): panel('body' if not bed else 'bed', T2, A(q) * [sg, 1], 'paint', [p_ * [sg, 1] for p_ in holes], out=C, lip=.03)
     for sg in (1, -1): liner('body' if not bed else 'bed', sg, ZR, YW, RA, W, S)
     for sg, pn in ((1, 'tailL'), (-1, 'tailR')):
         l = (lampP) * [sg, 1]; panel(pn, T2, l, 'red', gap=.002, back=None, out=C, lip=.03, rim='gloss'); cA = l.mean(0); inn = K.inset(l, .016); panel(pn, T2, inn, 'red', off=.004, back=None, out=C, lip=.006)
         hgt = y1 - y0
-        for m_, fy, fw in (('amber', .74, .22), ('rev', .26, .20)): lx = np.sort([back(aL_) if not boxy else l[:, 0].max() * sg, back(lf)]); d = lx[1] - lx[0]; z0_ = lx[0] + d * .22; z1_ = lx[1] - d * .12; yy = y0 + hgt * fy; panel(pn, T2, A([(z0_, yy - hgt * fw / 2), (z1_, yy - hgt * fw / 2), (z1_, yy + hgt * fw / 2), (z0_, yy + hgt * fw / 2)]) * [sg, 1], m_, off=.0055, back=None, out=C, lip=.004)
+        for m_, fy, fw in (('amber', .74, .22), ('rev', .26, .20)): lx = np.sort([back(aL_) if not boxy else lampP[:, 0].max(), back(lf)]); d = lx[1] - lx[0]; z0_ = lx[0] + d * .22; z1_ = lx[1] - d * .12; yy = y0 + hgt * fy; panel(pn, T2, A([(z0_, yy - hgt * fw / 2), (z1_, yy - hgt * fw / 2), (z1_, yy + hgt * fw / 2), (z0_, yy + hgt * fw / 2)]) * [sg, 1], m_, off=.0055, back=None, out=C, lip=.004)
     # bumper
     half = [(0, B['low'])] + [(d, B['low']) for d in np.linspace(.15, TL - aR[0][0] - .1, 8)] + [(TL - p[0], p[1]) for p in back_arch[::-1][::-1]] + [(TL - a, yB) for a, _ in below[::-1]] + [(d, yB) for d in np.linspace(aL_, 0, 8)[1:]]
     fb = lambda d, y: T2(TL - np.asarray(d), y); hl = []; PL = B.get('plate')
@@ -228,11 +229,13 @@ def pickup_bed(S, INFO, E, T2, fb, aL_, yB):
     for i in range(int(xi * 2 / .11)): x = -xi + .055 + i * .11; box('bed', (x, yf, (zf + zb) / 2), (.07, .022, zf - zb - .01), 'inner', .006)
     box('bed', (0, yf - .015, (zf + zb) / 2), (2 * xi, .02, zf - zb), 'inner', .002)
     for s in (1, -1):
-        box('bed', (s * (xi + .012), (yf + yt) / 2 - .01, (zf + zb) / 2), (.024, yt - yf, zf - zb), 'inner', .006); box('bed', (s * (xi + .055), yt - .012, (zf + zb) / 2), (.13, .03, zf - zb), 'plastic', .01)
+        box('bed', (s * (xi + .012), (yf + yt) / 2 - .01, (zf + zb) / 2), (.024, yt - yf, zf - zb), 'inner', .006); box('bed', (s * (xi + .055), yt - .012, (zf + zb) / 2 + .08), (.13, .03, zf - zb - .16), 'plastic', .01)
         box('bed', (s * (xi - .10), yf + .10, ZR), (.22, .20, RA * 1.9), 'inner', .05, taper=(.9, .72))
     box('bed', (0, (yf + yt) / 2, zf - .015), (2 * xi, yt - yf + .02, .03), 'inner', .008)
     panel('bed', T2, [(tub.mark(z=zf, y=.6), .40), (tub.mark(z=zf - .01, y=.6), .40), (tub.mark(z=zf - .01, y=.6), .9), (tub.mark(z=zf, y=.6), .9)], 'paint', out=C) if False else None
     vbk = h - G.get('headerR', .05); back3 = lambda d, v: G2(HL - np.asarray(d), v); g = rounded(both([(0, .05), (gb[0] - .006, .05), (gb[1] - .006, vbk - .004), (0, vbk - .004)]), .03); panel('glassR', back3, g, 'glass', off=-.005, back=None, edge=False, out=(0, 1.1, 0), h=.07); panel('body', back3, K.inset(g, -.03), 'gloss', [K.inset(g, .025)], off=-.007, back='gloss', thick=.003, edge=False, out=(0, 1.1, 0), h=.05)
+    rl = S['rearLine']; az_ = lambda z, y: tub.mark(z=z, y=y); s0 = S.get('sillY', .3); zk = zf + .03
+    for sg in (1, -1): panel('body', T2, A([(az_(z, min(y, .8)), y if k else float(top_(az_(z, .8)))) for k, (z, y) in enumerate(rl) if y > s0] + [(az_(zk, .5), s0 - .05), (az_(zk, .8), float(top_(az_(zk, .8))))]) * [sg, 1], 'paint', out=C, lip=.03)
     zc = float(hs.lo.z[-1]) + .0; box('body', (0, .66, zc + .02), (2 * W - .18, .70, .04), 'paint', .015)
     INFO['deck'] = (None, None, None, fb, aL_)
 
@@ -248,9 +251,9 @@ def cabin(S, INFO, W, H, R, ZF, ZR, hs):
     sheet('body', lambda x, y: np.stack([x, y, zf + .02 * np.cos(x * 9)], -1), np.linspace(-wi, wi, 10), np.linspace(fy + .28, float(H(.0, zf)) - .03, 6), 'dash', flip=True, two='inner')
     for s in (1, -1):
         box('body', (s * (W - .115), fy + .05, (zf + zr) / 2), (.11, .15, zf - zr), 'inner', .03)      # sill
-        box('body', (s * (W - .115), .60, c['hinge']), (.085, .66, .11), 'inner', .02)                 # hinge pillar
+        yt_ = float(H(.82, c['hinge'])) - .075; box('body', (s * (W - .115), (yt_ + .28) / 2, c['hinge']), (.085, yt_ - .28, .11), 'inner', .02)                 # hinge pillar
         if 'bpillar' in c:
-            z = c['bpillar']; box('body', (s * (W - .125), .60, z), (.07, .68, .15), 'dash', .025); u = hs.mark(z); p = A([hs(u, v) for v in np.linspace(.0, hs.h - .07, 5)]); p = p * [s, 1, 1] - [s * .045, 0, 0]; tube('body', p, .032, 'dash', 8, False); tube('body', [p[3], p[1] - [s * .03, 0, -.02], (s * (W - .2), .55, z + .06), (s * (W - .2), .36, z + .05)], .012, 'belt', 4)
+            z = c['bpillar']; yt_ = float(H(.82, z)) - .07; box('body', (s * (W - .135), (yt_ + .26) / 2, z), (.07, yt_ - .26, .15), 'dash', .025); u = hs.mark(z); p = A([hs(u, v) for v in np.linspace(.0, hs.h - .07, 5)]); p = p * [s, 1, 1] - [s * .045, 0, 0]; tube('body', p, .032, 'dash', 8, False); tube('body', [p[3], p[1] - [s * .03, 0, -.02], (s * (W - .2), .55, z + .06), (s * (W - .2), .36, z + .05)], .012, 'belt', 4)
     # dashboard
     yd = float(H(0, zd)) - .035; prof = bsp([(0, .16), (.02, -.02), (-.04, -.16), (.02, -.24), (.10, -.34), (.16, -.40)])      # (height, towards the driver)
     def dash(x, t): i = t * (len(prof) - 1); py = np.interp(i, np.arange(len(prof)), prof[:, 0]); pz = np.interp(i, np.arange(len(prof)), prof[:, 1]); hood = .035 * np.exp(-((x - xs) / .17) ** 4) * sstep(.25, .45, t) * sstep(.75, .55, t); return np.stack([x, yd - py * .0 - DY(t) + hood, zd + DZ(t) + hood * -.6], -1)
@@ -284,7 +287,7 @@ def cabin(S, INFO, W, H, R, ZF, ZR, hs):
     pillow('diff', (0, .29, ZR), (.30, .24, .30), 'alloy' if S.get('drive') != 'fwd' else 'steel', k=2.6, n=10)
 def bsp(p): return K.bspline(p, 40)
 def bay(S, INFO, W, H, ZF, RW, tub):
-    c = S['cabin']; zf = c['firewall']; E = S['engine']; zn = S['noseZ']; zr = zn - .30; top = float(H(0, ZF)); xr = .44
+    c = S['cabin']; zf = c['firewall']; E = S['engine']; zn = S['noseZ']; zr = zn - .30; top = float(H(.60, ZF)) - .03; xr = .44
     for s in (1, -1):
         box('rail' + 'RL'[s > 0], (s * xr, .43, (zf + zn - .20) / 2), (.085, .13, zn - .20 - zf), 'inner', .012); sheet('body', lambda z, y: np.stack([s * (.56 + .05 * sstep(.45, .75, y)), y, z], -1), np.linspace(zf, zr + .02, 10), np.linspace(.44, float(H(.6, zr)) - .11, 6), 'inner', flip=s > 0, two='under')
         cyl('body', (s * .575, .52, ZF - .02), (s * .575, top - .09, ZF - .02), .105, 'inner', 22, r2=.095); cyl('body', (s * .575, top - .095, ZF - .02), (s * .575, top - .078, ZF - .02), .05, 'steel', 16); [cyl('body', (s * .575 + .065 * math.cos(t), top - .09, ZF - .02 + .065 * math.sin(t)), (s * .575 + .065 * math.cos(t), top - .074, ZF - .02 + .065 * math.sin(t)), .009, 'steel', 6) for t in (.5, 2.6, 4.7)]

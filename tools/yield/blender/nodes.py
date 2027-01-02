@@ -49,7 +49,7 @@ def nodes(S, I, E):
     bp = []
     for s in (1, -1): q = hs(hs.mark(zb, .1), .08) * [s, 1, 1]; bp.append([N.add(f'bp0{"LR"[s < 0]}', (s * (W - .10), .56, zb), 1, 'b', 'cell'), N.add(f'bp1{"LR"[s < 0]}', q - [s * .03, .03, 0], 1, 'b', 'cell')])
     ap = [N.add(f'ap{"LR"[s < 0]}', hs(ue[0] - .03, hs.h * .5) * [s, 1, 1] - [s * .015, 0, 0], 1, 'b', 'roof') for s in (1, -1)]
-    zg = float(hs.lo.z[-1]); cb = [N.add(f'cb{"LR"[s < 0]}', hs(min(ue[-1] + .05, HL - .2), .03) * [s, 1, 1] - [s * .03, .02, 0], 1, 'b', 'cell') for s in (1, -1)]
+    zg = float(hs.lo.z[-1]); cb = [N.add(f'cb{"LR"[s < 0]}', hs(hs.mark(S['cbZ'], .03) if 'cbZ' in S else min(ue[-1] + .05, HL - .2), .03) * [s, 1, 1] - [s * .03, .02, 0], 1, 'b', 'cell') for s in (1, -1)]
     shelf = [N.add(f'sh{j}', (x, float(H(x, zg)) - .035, zg + .02), 1, 'b', 'cell' if kind != 'sedan' else 'tail') for j, x in enumerate((.50, 0, -.50))]; sb = [N.add(f'sb{j}', (x, .58, zr), 1, 'b', 'cell') for j, x in enumerate((wi, 0, -wi))]
     xr = .44; rails = []; zc = zn - .30
     for s in (1, -1): rails.append([N.add(f'ra{k}{"LR"[s < 0]}', (s * xr, .43, z), 1, 'b', 'rail') for k, z in enumerate((zf + .12, ZF - .02, (ZF + zc) / 2 + .02, zc + .06))])
@@ -191,8 +191,11 @@ def nodes(S, I, E):
         if g.startswith('hub'): M[i] = A(N.M)[i]; continue
         w_ = A([heavy.get(N.Z[k], 1.) for k in i]); M[i] = MS[g if g in MS else g[0] + g[1:] if g in MS else {'dFL': 'doorF', 'dFR': 'doorF', 'dRL': 'doorR', 'dRR': 'doorR', 'fL': 'fender', 'fR': 'fender'}.get(g, 'nose')] * w_ / w_.sum()
     for n_, m_ in S.get('ballast', {}).items(): M[N.nm[n_]] += m_
+    up = S.get('lift', 0)
+    for p in N.P: p[1] += up
+    for w in INF['wheels']: w['c'][1] += up
     INF.update(groups=N.G, zones=N.Z, pos=[[round(v, 4) for v in p] for p in N.P], mass=[round(float(m), 3) for m in M], names=list(N.nm), beams=N.B, joints=N.att, tris=N.T, steer=dict(rack=S.get('rack', .075)),
-        glass=dict(glassF=[cow[0], cow[3], roof[0][0], roof[0][3]], glassR=([shelf[0], shelf[2], roof[-1][0], roof[-1][3]] if kind in ('sedan', 'coupe', 'pickup') else [N.nm['tr20'], N.nm['tr23'], N.nm['tr30'], N.nm['tr33']]), **{'glass_door' + p: [N.nm[f'd{p}00'], N.nm[f'd{p}02'], N.nm[f'd{p}f0'], N.nm[f'd{p}f1']] for p in (('FL', 'FR', 'RL', 'RR')[:2 * nD])}), eye=[c.get('seatX', .37), fy + .22 + .74, c['seat'] - .02], engine=eg, rad=co, tank=[gf[4][1], gf[4][2], rear[0][0], rear[1][0]])
+        glass=dict(glassF=[cow[0], cow[3], roof[0][0], roof[0][3]], glassR=([shelf[0], shelf[2], roof[-1][0], roof[-1][3]] if kind in ('sedan', 'coupe', 'pickup') else [N.nm['tr20'], N.nm['tr23'], N.nm['tr30'], N.nm['tr33']]), **{'glass_door' + p: [N.nm[f'd{p}00'], N.nm[f'd{p}02'], N.nm[f'd{p}f0'], N.nm[f'd{p}f1']] for p in (('FL', 'FR', 'RL', 'RR')[:2 * nD])}), eye=[c.get('seatX', .37), fy + .22 + .74 + up, c['seat'] - .02], engine=eg, rad=co, tank=[gf[4][1], gf[4][2], rear[0][0], rear[1][0]])
     return INF
 def tri(N, a, b, c, out): p = A([N.P[i] for i in (a, b, c)]); return [a, b, c] if np.cross(p[1] - p[0], p[2] - p[0]) @ (p.mean(0) - A(out)) > 0 else [a, c, b]
 def rz(S, y): p = A(S['rearLine']); return float(np.interp(-y, -p[:, 1], p[:, 0]))
