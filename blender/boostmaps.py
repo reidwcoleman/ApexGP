@@ -2,7 +2,7 @@
 # (blue's goal at -y, orange's at +y; the walls at x = +-40.96, y = +-51.2, the goals back to 60).
 # Each thing is modelled once and set out as linked duplicates, so the file holds one mesh and many
 # places; the game draws every mesh instanced.
-#   blender -b --python blender/boostmaps.py -- park|tokyo|miami|temple|jungle|reef [low]  ->  blender/out/<map>.glb, <map>_low.glb
+#   blender -b --python blender/boostmaps.py -- park|tokyo|miami|temple|coliseum|jungle|reef [low]  ->  blender/out/<map>.glb, <map>_low.glb
 #   node tools/boost/pack.mjs park park_low tokyo tokyo_low        ->  public/boost/*.bin (what ships)
 # `low` is Chromebook mode's: the same place, fewer sides to round things, hair-thin things and d_* left out.
 # The material's NAME says how the game shades it (src/boost/render/world.ts):
@@ -15,7 +15,7 @@
 #   video  the big city screens, uv 0..1                    people the crowd (alpha 1 = shirt)
 #   holo   holograms                                        hedge  clipped hedges
 #   weed   kelp, fronds: swaying (alpha = how far up it)    fall   falling water, uv in metres, red = across it
-# Objects named d_* are left out in Chromebook mode. The jungle and the reef are in boostfar.py, the temple in the mist in boosttemple.py, Miami Keys in boostmiami.py.
+# Objects named d_* are left out in Chromebook mode. The jungle and the reef are in boostfar.py, the temple in the mist in boosttemple.py, the coliseum in boostcoliseum.py, Miami Keys in boostmiami.py.
 import bpy, sys, os, math, random
 from mathutils import Vector, Matrix
 
@@ -1471,9 +1471,9 @@ def dragon(plumed=False):
     put(nm, 0, 0, -500)
 
 
-for f in ('boostfar.py', 'boosttemple.py', 'boostmiami.py'):
+for f in ('boostfar.py', 'boosttemple.py', 'boostmiami.py', 'boostcoliseum.py'):
     exec(compile(open(os.path.join(ROOT, 'blender', f)).read(), f, 'exec'))
-{'park': park, 'tokyo': tokyo, 'miami': miami, 'temple': temple, 'jungle': jungle, 'reef': reef}[WHICH]()
+{'park': park, 'tokyo': tokyo, 'miami': miami, 'temple': temple, 'coliseum': coliseum, 'jungle': jungle, 'reef': reef}[WHICH]()
 tris = {n: sum(len(p.vertices) - 2 for p in m.polygons) for n, m in MESH.items()}
 tot = 0
 for o in SC.objects:

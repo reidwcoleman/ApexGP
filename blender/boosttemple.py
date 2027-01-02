@@ -157,6 +157,8 @@ def hall(nm, w, d, n, h=5.6, tc=None, col=TILE, shrink=3.6, over=3.0, base=5.0):
         nx = max(3, round(W / 4.2))
         ny = max(3, round(D / 4.2))
         for s in range(4):
+            if LOW and s == 2:      # (its back, which no one sees)
+                continue
             L, q, m = (W, D, nx) if s % 2 == 0 else (D, W, ny)
             for i in range(m + 1):
                 u = (i / m - 0.5) * L
@@ -202,6 +204,8 @@ def pagoda(nm, w, n, h=4.6, col=TILE):
         g.box(0, 0, z, W * 0.8, W * 0.8, h, col=PLAS)
         g.box(0, 0, z, W + 1.0, W + 1.0, 0.35, col=VERM2, bottom=True)
         for s in range(4):
+            if LOW and s == 2:
+                continue
             c, d = math.cos(s * math.pi / 2), math.sin(s * math.pi / 2)
             T = lambda u, v: (u * c - v * d, u * d + v * c)
             for u in (-0.48, -0.17, 0.17, 0.48):
@@ -591,7 +595,7 @@ def temple():
     # boulders: five of them, mossed on top
     for j, (sz, sd) in enumerate((((3.4, 2.7, 2.5), 3), ((4.6, 3.0, 3.1), 8), ((2.2, 2.0, 1.7), 21), ((6.2, 4.6, 5.4), 33), ((9.0, 7.0, 8.0), 47))):
         g = G()
-        rock(g, (0, 0, 0), sz, sd, 3, RKB, RKT, 0.55, flat=-sz[2] * 0.45, top=MSS, soft=0.55)
+        rock(g, (0, 0, 0), sz, sd, 2 if LOW and j < 3 else 3, RKB, RKT, 0.55, flat=-sz[2] * 0.45, top=MSS, soft=0.55)
         mesh(f'rock{j}', g)
     def boulder(j, x, y, z, s=1.0):
         put(f'rock{j}', x, y, z, r.random() * TAU, (s * r.uniform(0.85, 1.2), s * r.uniform(0.85, 1.2), s * r.uniform(0.8, 1.15)))
@@ -687,7 +691,7 @@ def temple():
         z = BK(a, k).z if abs(a) < 42 else -0.2 if x > -70 and x < 0 else 2.6 if x > 0 else max(0, (-x - 80) * 0.27)
         put(f'ch{j}', x, y, z - 0.2, r.random() * TAU, s)
     g = G()
-    rock(g, (0, 0, 0.6), (2.0, 1.7, 1.25), 71, 3, lin(0x22331a, LEAFY), lin(0x62803a, LEAFY), 0.35, flat=-0.5, soft=0.9)
+    rock(g, (0, 0, 0.6), (2.0, 1.7, 1.25), 71, 2 if LOW else 3, lin(0x22331a, LEAFY), lin(0x62803a, LEAFY), 0.35, flat=-0.5, soft=0.9)
     sprays(g, r, (0, 0, 0.5), 1.9, 1.3, 'broad', lin(0x2c4420), lin(0x6c8a3c), 12, 1.6)
     mesh('bush', g)
     for k in range(60):

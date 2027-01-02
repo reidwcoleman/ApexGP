@@ -1,6 +1,6 @@
 /**
- * Arenas and times of day. Six arenas, the same pitch, walls and goals in all of them (the real game's
- * measurements, sim/arena.ts): the park, Neo Tokyo, Miami Keys, Jade Falls in the jungle, Mist Temple on its lake at sundown, Coral Deep under the sea. The arena decides everything round the pitch and
+ * Arenas and times of day. Seven arenas, the same pitch, walls and goals in all of them (the real game's
+ * measurements, sim/arena.ts): the park, Neo Tokyo, Miami Keys, Jade Falls in the jungle, Mist Temple on its lake at sundown, Sunstone Coliseum in its garden by the sea, Coral Deep under the sea. The arena decides everything round the pitch and
  * how the pitch is dressed; the time decides the light (sun or floodlights, sky, fog, the image light,
  * bloom). It's always night in Neo Tokyo; it never snows in the jungle or on the island; under the sea there's one light and no weather.
  *
@@ -10,7 +10,7 @@
 import { underSky, type SkyPick } from './skies.ts';
 
 export type TimeId = 'morning' | 'day' | 'sunset' | 'night';
-export type MapId = 'park' | 'tokyo' | 'miami' | 'temple' | 'jungle' | 'reef';
+export type MapId = 'park' | 'tokyo' | 'miami' | 'temple' | 'coliseum' | 'jungle' | 'reef';
 export type WeatherId = 'clear' | 'cloudy' | 'fog' | 'rain' | 'storm' | 'snow' | 'blizzard';
 /** what a player picks: a weather, or a fresh roll of the dice every match */
 export type WeatherPick = WeatherId | 'random';
@@ -68,6 +68,8 @@ export interface MapLook {
   warm?: boolean;
   /** 1 under the sea: its own sky, ground and air (see places.ts) */
   place?: 1;
+  /** a seal of its own at the centre spot, in place of our name */
+  seal?: 1;
   /** a neon city by night */
   city?: 1;
   /** the deck mirrors what stands round it */
@@ -85,7 +87,7 @@ export interface ArenaTheme {
   /** the pitch's two mowing colours */
   pitchA: C3;
   pitchB: C3;
-  /** how it's mown: 0 bands, 1 checks (with the park's painted markings), 2 diamonds (with the jungle's), 3 the temple's (its own: lanes, a key pattern round the middle), 4 swells (with the island's); 5: no
+  /** how it's mown: 0 the coliseum's tartan (and its paths), 1 checks (with the park's painted markings), 2 diamonds (with the jungle's), 3 the temple's (its own: lanes, a key pattern round the middle), 4 swells (with the island's); 5: no
    * grass at all, the city's tarmac deck; 6 the drowned temple's tiles */
   pattern: number;
   /** the painted lines, and how much they glow (0 paint … 1 neon) */
@@ -298,6 +300,7 @@ export const MAPS: Record<MapId, MapLook> = {
     blurb: 'A stone island on a dark lake: pagodas, a gorge of waterfalls, peaks standing in pink mist',
     always: 'sunset',
     hours: 'Always sundown here',
+    seal: 1,
     still: 'Still air: only the mist moves',
     snow: 0,
     theme: {
@@ -312,6 +315,27 @@ export const MAPS: Record<MapId, MapLook> = {
       frost: 0,
       trim: [0.42, 0.34, 0.42],
       css: '#a3568f url(./boost/map_temple.webp) center / cover',
+    },
+  },
+  coliseum: {
+    id: 'coliseum',
+    name: 'Sunstone Coliseum',
+    blurb: 'A garden by the sea: tiers of arches under striped sails, red domes, fountains, stone paths across the grass',
+    seal: 1,
+    snow: 0,
+    theme: {
+      // (the second the pale one: the cut's own sheen falls on it)
+      pitchA: [0.017, 0.08, 0.024],
+      pitchB: [0.034, 0.138, 0.032],
+      pattern: 0,
+      line: [0.95, 0.92, 0.84],
+      lineGlow: 0,
+      wall: [0.95, 0.8, 0.63],
+      glass: [0.06, 0.11, 0.15],
+      seat: [0.2, 0.18, 0.16],
+      frost: 0,
+      trim: [0.74, 0.68, 0.58],
+      css: '#7fb4d8 url(./boost/map_coliseum.webp) center / cover',
     },
   },
   jungle: {
@@ -425,6 +449,22 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
       fogDensity: t.fogDensity * 1.25,
       horizon: mix3(t.horizon, mist, 0.35),
       cloud: Math.min(1, t.cloud * 1.08),
+    };
+  }
+  if (map.id === 'coliseum') {
+    // the sun over the stands' blue shoulder: it falls full on the villa and the paths, and the seats look out of the shade
+    const lit = t.day > 0.7, dusk = t.id === 'sunset';
+    return {
+      ...t,
+      keyDir: t.id === 'day' ? n3(-0.5, 0.74, 0.44) : t.id === 'morning' ? n3(-0.74, 0.4, 0.5) : dusk ? n3(-0.5, 0.2, 0.86) : t.keyDir,
+      keyCol: t.id === 'day' ? [1.0, 0.88, 0.7] : t.keyCol,
+      keyI: t.keyI,
+      hemiSky: lit ? [0.58, 0.74, 1.05] : t.hemiSky,
+      hemiGround: mix3(t.hemiGround, lit ? [0.5, 0.4, 0.32] : dusk ? [0.42, 0.24, 0.2] : [0.14, 0.15, 0.2], 0.6),
+      hemiI: t.hemiI * (lit ? 1.25 : 1),
+      zenith: t.id === 'day' ? [0.05, 0.22, 0.74] : t.zenith,
+      horizon: lit ? mix3(t.horizon, [0.62, 0.84, 0.98], 0.6) : t.horizon,
+      fog: lit ? mix3(t.fog, [0.5, 0.74, 0.95], 0.75) : t.fog,
     };
   }
   if (map.id === 'temple') {

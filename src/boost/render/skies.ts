@@ -44,7 +44,7 @@ export function skyFor(t: TimeLook, map: MapLook): SkyPick | null {
   if (dusk) return map.id === 'miami' ? { id: 'sunset', gain: g(0.34) } : { id: 'gold', gain: g(0.27, [1.1, 0.98, 0.94]) };
   if (dawn) return { id: 'morning', gain: g(0.4) };
   // (the Keys under fair-weather cloud too: a bare sky left half the picture empty)
-  return { id: 'day', gain: map.id === 'miami' ? g(0.52, [0.97, 1, 1.05]) : g(0.5) };
+  return { id: 'day', gain: map.id === 'coliseum' ? g(0.52, [0.84, 1.0, 1.12]) : map.id === 'miami' ? g(0.52, [0.97, 1, 1.05]) : g(0.5) };
 }
 
 const mix = (a: C3, b: C3, k: number): C3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];

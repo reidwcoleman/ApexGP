@@ -923,7 +923,9 @@ body > .cb-note { top: 84px !important; bottom: auto !important; left: 50% !impo
 #ui .pcol { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 #ui #s-play .arenas { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 6px; }
 #ui #s-play .acard { padding: 0; border-radius: 12px; overflow: hidden; background: #10141d; box-shadow: none; }
-#ui #s-play .acard .art { height: clamp(150px, 27vh, 250px); margin: 0; background-position: center !important; }
+/* (the one left over in the last row takes the whole of it) */
+#ui #s-play .acard:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+#ui #s-play .acard .art { height: clamp(104px, 20.4vh, 250px); margin: 0; background-position: center !important; }
 #ui .acard .art::after { background: linear-gradient(0deg, rgba(8, 10, 16, 0.92) 0, rgba(8, 10, 16, 0.1) 52%, rgba(8, 10, 16, 0)); }
 #ui #s-play .acard b { position: absolute; left: 14px; bottom: 12px; padding: 0; font: 800 27px/1 var(--display); text-transform: uppercase; }
 #ui #s-play .acard small { display: none; }
@@ -1057,7 +1059,7 @@ body > .cb-note { top: 84px !important; bottom: auto !important; left: 50% !impo
 #ui .team.o { background: rgba(236, 100, 19, 0.2); box-shadow: none; }
 #ui .team h3 { font: 800 30px/1 var(--display); text-transform: uppercase; }
 #ui .pl.me { box-shadow: none; background: rgba(255, 255, 255, 0.14); }
-#ui .lobby .arenas.small { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#ui .lobby .arenas.small { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 #ui .lobby .acard { border-radius: 10px; box-shadow: none; }
 #ui .lobby .acard.on { box-shadow: 0 0 0 3px var(--volt); }
 #ui .lobby .acard b { font: 700 15px var(--text); }

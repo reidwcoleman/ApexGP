@@ -4,7 +4,7 @@ import { chromebook } from '../../core/chromebook';
 import { GRADE_U } from './grade.ts';
 import type { MapId, MapLook, TimeLook } from './looks.ts';
 import { crossing, dolphins, GROUND_MIAMI, MIAMI_GLSL, rounds } from './miami.ts';
-import { bubbles, CAUSTIC_GLSL, GROUND_JUNGLE, GROUND_REEF, GROUND_TEMPLE, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
+import { bubbles, CAUSTIC_GLSL, GROUND_COLISEUM, GROUND_JUNGLE, GROUND_REEF, GROUND_TEMPLE, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
 import { spirits, type Spirit } from './spirits.ts';
 import { loadRange } from './surround.ts';
 
@@ -202,7 +202,7 @@ let floorNow: MapId = 'park';
 export function useFloor(id: MapId): void {
   floorNow = id;
   // (grass is the park's, wherever it grows)
-  const t = FLOORS.get(id === 'jungle' || id === 'temple' ? 'park' : id);
+  const t = FLOORS.get(id === 'jungle' || id === 'temple' || id === 'coliseum' ? 'park' : id);
   if (t) WORLD_U.uTurf.value = t;
   if (t || id !== 'reef') return;
   void new THREE.TextureLoader().loadAsync(`${FLOOR_BASE}deck_${id}.webp`).then((x) => {
@@ -256,7 +256,7 @@ export async function fetchWorld(id: MapId): Promise<void> {
 }
 /** the other arenas brought into the browser's own store while nothing much is happening, not unpacked: picking one is quick, and none costs anything until then */
 export function fetchRest(): void {
-  const list = (['tokyo', 'miami', 'temple', 'jungle', 'reef', 'park'] as MapId[]).filter((m) => !HERE.has(m)).flatMap(filesOf);
+  const list = (['tokyo', 'miami', 'coliseum', 'temple', 'jungle', 'reef', 'park'] as MapId[]).filter((m) => !HERE.has(m)).flatMap(filesOf);
   const next = (): void => {
     const f = list.shift();
     if (f) void fetch(FLOOR_BASE + f, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => 0).then(() => setTimeout(next, 250));
@@ -299,6 +299,8 @@ const U = {
   uHaze: { value: 0.0002 },
   /** mist lying low in the distance (the temple's) */
   uMist: { value: 0 },
+  /** how far each end is lit in its team's colour (the coliseum's) */
+  uSplit: { value: 0 },
   /** 0 by day … 1 in the dark */
   uNight: { value: 0 },
   /** the floodlights: how much spills off the pitch */
@@ -330,6 +332,11 @@ function usePics(id: MapId): void {
 }
 export const setScreenTexture = (t: THREE.Texture) => (U.uScreen.value = t);
 
+/** the coliseum's: each end stands in its team's light, blue and gold */
+const SPLIT_GLSL = /* glsl */ `
+uniform float uSplit;
+vec3 splitAt(vec3 w){ return mix(vec3(1.0), w.z > 0.0 ? vec3(0.62, 0.9, 1.6) : vec3(1.2, 0.96, 0.72), uSplit * smoothstep(2.0, 80.0, abs(w.z))); }`;
+
 const VERT = /* glsl */ `
 attribute vec4 aCol;
 varying vec4 vCol; varying vec3 vN; varying vec3 vW; varying vec2 vUv2; varying float vId;
@@ -341,6 +348,7 @@ attribute float aId;
 // (Chromebook mode: the light and the haze at the corners)
 uniform vec3 uSunDir, uSunCol, uSky, uGnd, uFogCol;
 uniform float uHaze, uNight, uFlood, uNeon, uSnow, uScorer, uMist;
+${SPLIT_GLSL}
 varying vec3 vL; varying vec4 vF; varying float vKind;
 const vec3 CYAN = vec3(0.08, 0.62, 1.0);
 const vec3 MAGE = vec3(1.0, 0.1, 0.52);
@@ -351,7 +359,7 @@ vec3 lightAt(vec3 w, vec3 n, float ao){
   float d = length(tp), q = d / 58.0;
   L += vec3(1.0, 0.97, 0.9) * uFlood * (0.3 + 0.7 * max(dot(n, tp / d), 0.0)) / (1.0 + q * q * q) * ao;
   vec3 ne = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(w.x * 0.03 + 1.0) * 0.6 + n.x * 0.7 + n.z * 0.4));
-  return L + ne * uNeon * (0.22 + 0.62 * exp(-max(w.y, 0.0) / 26.0)) * ao;
+  return (L + ne * uNeon * (0.22 + 0.62 * exp(-max(w.y, 0.0) / 26.0)) * ao) * splitAt(w);
 }
 ${MIST_GLSL}
 vec3 mistAt(vec3 v){ return mistIn(v, uSunDir); }
@@ -491,6 +499,9 @@ uniform vec3 uSunDir, uSunCol, uSky, uGnd, uFogCol, uZen;
 uniform float uHaze, uNight, uFlood, uNeon, uSnow, uWet, uT, uEx, uScorer, uCityOn, uMist;
 uniform sampler2D uLeaves, uSigns, uScreen, uShade, uRoad, uNoise, uTurf;
 uniform float uSea;
+#ifndef W_LEAN
+${SPLIT_GLSL}
+#endif
 ${CAUSTIC_GLSL}
 uniform sampler2DArray uWalls, uRooms;
 uniform samplerCube uCity;
@@ -523,6 +534,9 @@ vec3 lit(vec3 alb, vec3 n, float gloss, float ao){
   // the city's neon: magenta down one side of the street, cyan down the other, strongest low down
   vec3 ne = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(vW.x * 0.03 + 1.0) * 0.6 + n.x * 0.7 + n.z * 0.4));
   L += alb * ne * uNeon * (0.35 + 1.5 * exp(-max(vW.y, 0.0) / 26.0)) * ao;
+  #ifndef W_LEAN
+  L *= splitAt(vW);
+  #endif
   vec3 v = normalize(vW - cameraPosition);
   vec3 r = reflect(v, n);
   float f = 0.04 + 0.96 * pow(1.0 - min(abs(dot(v, n)), 1.0), 5.0);
@@ -580,10 +594,10 @@ float stoneAt(float gl, vec3 w, vec3 n){
   float e = min(f.x * 2.08, f.y), w_ = max(fw.x, fw.y);
   return mix(mix(0.42, 0.78 + 0.45 * h2(vec2(floor(p.x), r)), smoothstep(0.02, 0.07 + w_, e)), 0.93, smoothstep(0.3, 0.9, w_));
 }
-/** wild things, by their gloss: 0.04 bare rock (beds of it, cracks down it, moss where it's damp or level), 0.03 a far
+/** wild things, by their gloss: 0.043 dry rock, 0.04 bare rock (beds of it, cracks down it, moss where it's damp or level), 0.03 a far
  * roof of leaves (crowns on crowns, lit on the sun's side). What to multiply the colour by */
 vec3 wildAt(float gl, vec3 w, vec3 n){
-  if (abs(gl - 0.0355) > 0.0075) return vec3(1.0);
+  if (abs(gl - 0.0355) > 0.0085) return vec3(1.0);
   float al = abs(n.x) > abs(n.z) ? w.z : w.x;
   vec2 s = (abs(n.x) > abs(n.z) ? uSunDir.zy : uSunDir.xy) * 0.9;
   if (gl > 0.0355) {
@@ -602,7 +616,7 @@ vec3 wildAt(float gl, vec3 w, vec3 n){
     #endif
     k *= 1.0 - 0.55 * smoothstep(0.1, 0.0, abs(c0 - 0.5)) + clamp((c0 - c1) * 2.2 + (g0 - g1) * 1.3, -0.45, 0.5);
     k *= 0.8 + 0.4 * g0;
-    float moss = smoothstep(0.42, 0.72, a.b * 0.55 + g0 * 0.25 + 0.3 * smoothstep(0.55, 0.9, f) + 0.5 * max(n.y, 0.0));
+    float moss = smoothstep(0.42, 0.72, a.b * 0.55 + g0 * 0.25 + 0.3 * smoothstep(0.55, 0.9, f) + 0.5 * max(n.y, 0.0)) * step(gl, 0.0412);
     return k * mix(mix(vec3(1.08, 1.0, 0.88), vec3(0.9, 0.98, 1.06), bed), vec3(0.34, 0.66, 0.16), moss * 0.75);
   }
   vec2 p = vec2(al, w.y * 1.25 + (abs(n.x) > abs(n.z) ? w.x : w.z) * 0.6);
@@ -876,7 +890,7 @@ const FRAG: Record<string, string> = {
     vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
     // (the temple's are eggs, in the team's colour, white, and something between)
     bool egg = vCol.a > 0.6 && vCol.a < 0.8;
-    if (egg) sh = r < 0.56 ? team : r < 0.84 ? vec3(0.7, 0.55, 0.62) : mix(team, vec3(0.6), 0.5);
+    if (egg) sh = r < 0.56 ? team : r < 0.84 ? (uMist > 0.0 ? vec3(0.7, 0.55, 0.62) : vec3(0.78, 0.76, 0.78)) : uMist > 0.0 ? mix(team, vec3(0.6), 0.5) : mix(team, vec3(0.5, 0.7, 0.75), 0.6);
     vec3 alb = mix(vCol.rgb * mix(0.4, 1.15, r2), sh, step(0.5, vCol.a));
     vec3 c = lit(alb, n, egg ? 0.3 : 0.03, 0.9) + (egg ? sh * 0.16 : vec3(0.0));
     if (vCol.a > 0.2 && vCol.a < 0.4) {
@@ -1064,7 +1078,7 @@ function shader(name: string, defs: Record<string, string> = {}, extra: THREE.Sh
     defines.W_LEAN = '';
     defines.W_AIR = ['sign', 'flow', 'video'].includes(name) ? '0.6' : '1.0';
   }
-  const body = name === 'ground_miami' ? GROUND_MIAMI.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_jungle' || name === 'ground_temple' ? (name === 'ground_temple' ? GROUND_TEMPLE : GROUND_JUNGLE).replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_reef' ? GROUND_REEF.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)) : name === 'ground_park' ? (lean ? GROUND_PARK_LEAN : GROUND_PARK) : name === 'ground_tokyo' ? (lean ? GROUND_TOKYO_LEAN : GROUND_TOKYO) : ((lean && FRAG_LEAN[name]) || FRAG[name]);
+  const body = name === 'ground_miami' ? GROUND_MIAMI.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_jungle' || name === 'ground_temple' || name === 'ground_coliseum' ? (name === 'ground_temple' ? GROUND_TEMPLE : name === 'ground_coliseum' ? GROUND_COLISEUM : GROUND_JUNGLE).replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_reef' ? GROUND_REEF.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)) : name === 'ground_park' ? (lean ? GROUND_PARK_LEAN : GROUND_PARK) : name === 'ground_tokyo' ? (lean ? GROUND_TOKYO_LEAN : GROUND_TOKYO) : ((lean && FRAG_LEAN[name]) || FRAG[name]);
   return new THREE.ShaderMaterial({ name: 'world-' + name, uniforms: U, defines, vertexShader: VERT, fragmentShader: `${COMMON}${ground ? GLSL_OCT : ''}${name === 'ground_jungle' ? RIVER_GLSL : name === 'ground_miami' ? MIAMI_GLSL : ''}\nvoid main(){ ${body} ${TAIL} }`, ...extra });
 }
 
@@ -1230,7 +1244,7 @@ function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matr
         vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
         vL = lightAt(w.xyz, normalize(to + vec3(0.0, 0.6, 0.0)), 0.95);
         #ifdef EGGS
-        sh = r < 0.56 ? team : r < 0.84 ? vec3(0.7, 0.55, 0.62) : mix(team, vec3(0.6), 0.5);
+        sh = r < 0.56 ? team : r < 0.84 ? (uMist > 0.0 ? vec3(0.7, 0.55, 0.62) : vec3(0.78, 0.76, 0.78)) : uMist > 0.0 ? mix(team, vec3(0.6), 0.5) : mix(team, vec3(0.5, 0.7, 0.75), 0.6);
         vL += 0.16;
         #endif
         vS = sh * vL;
@@ -1295,11 +1309,22 @@ function rng(seed: number): () => number {
   };
 }
 
+/** a ground that lies above the pitch: everything but the walls' octagon and the goals behind it, out to R */
+function sunk(R: number): THREE.BufferGeometry {
+  const o = new THREE.Shape().absarc(0, 0, R, 0, Math.PI * 2, false), e = 0.9, X = 40.96 + e, Y = 51.2 + e, K = 80.64 + e * Math.SQRT2, gx = 10.2, gy = 61.2;
+  const half: [number, number][] = [[X, X - K], [X, K - X], [K - Y, Y], [gx, Y], [gx, gy], [-gx, gy], [-gx, Y], [Y - K, Y]];
+  const hole = new THREE.Path([...half, ...half.map(([x, y]) => [-x, -y] as [number, number])].map(([x, y]) => new THREE.Vector2(x, y)));
+  o.holes.push(hole);
+  return new THREE.ShapeGeometry(o, 36);
+}
+
 /** built once per map, in metres with z up (the arena's root turns and scales it) */
 export function buildWorld(id: MapId): WorldView {
   const lean = chromebook();
   /** under the open sky: what stands here throws a shade */
-  const open = id === 'park' || id === 'jungle' || id === 'temple' || id === 'miami';
+  const open = id === 'park' || id === 'jungle' || id === 'temple' || id === 'miami' || id === 'coliseum';
+  /** the fans are eggs */
+  const eggs = id === 'temple' || id === 'coliseum';
   const group = new THREE.Group();
   group.name = 'world-' + id;
   // (the root is in centimetres)
@@ -1426,16 +1451,16 @@ export function buildWorld(id: MapId): WorldView {
     const v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), turn = new THREE.Quaternion();
     for (const m of rows) {
       m.decompose(v, q, s);
-      const gap = id === 'temple' ? 1.12 : 0.62, n = Math.floor(s.x / gap);
+      const gap = id === 'coliseum' ? 1.0 : eggs ? 1.12 : 0.62, n = Math.floor(s.x / gap);
       for (let k = 0; k < n; k++) {
-        if (r() > 0.84) continue;
+        if (r() > (id === 'coliseum' ? 0.95 : 0.84)) continue;
         const p = new THREE.Vector3((k + 0.5) * gap - s.x / 2 + (r() - 0.5) * 0.1, 0, 0).applyQuaternion(q).add(v);
         const up = r() < 0.2 ? 1 : 0;
         const z = 0.92 + r() * 0.16;
         at[up].push(new THREE.Matrix4().compose(p, turn.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (r() - 0.5) * 0.5).multiply(q), new THREE.Vector3(z, z, z)));
       }
     }
-    if (lean) takeFans = fans(group, people, at, id === 'temple');
+    if (lean) takeFans = fans(group, people, at, eggs);
     else at.forEach((list, k) => {
       for (const part of people[k] ?? []) {
         if (!list.length) continue;
@@ -1450,13 +1475,13 @@ export function buildWorld(id: MapId): WorldView {
   // the ground, out to where the hills (or the haze) take over
   {
     // (none under the pitch, where it would only be drawn over)
-    const g = new THREE.RingGeometry(40, id === 'park' || id === 'miami' ? 2600 : id === 'temple' ? 2600 : id === 'reef' ? 430 : 620, 72, 1);
+    const g = id === 'coliseum' ? sunk(2600) : new THREE.RingGeometry(40, id === 'park' || id === 'miami' || id === 'temple' ? 2600 : id === 'reef' ? 430 : 620, 72, 1);
     const n = g.attributes.position.count;
     g.setAttribute('aCol', new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
     g.setAttribute('aId', new THREE.BufferAttribute(new Float32Array(n), 1));
     const m = new THREE.Mesh(g, shader('ground_' + id));
-    // (the temple's lake lies below its island)
-    m.position.z = id === 'temple' ? -2.6 : -0.07;
+    // (the temple's lake lies below its island, the coliseum's plaza above its pitch)
+    m.position.z = id === 'temple' ? -2.6 : id === 'coliseum' ? 1.6 : -0.07;
     m.name = 'ground';
     m.renderOrder = 8;
     group.add(m);
@@ -1502,13 +1527,24 @@ export function buildWorld(id: MapId): WorldView {
     for (const m of movers) m(0);
   }
 
-  if (id === 'jungle' || id === 'reef' || id === 'temple') {
+  if (id === 'jungle' || id === 'reef' || eggs) {
     const run = new THREE.Group();
     run.name = 'movers';
     group.add(run);
     const r = rng(21), I = new THREE.Matrix4();
     const whole = (n: string) => bakeAll((kit.get(n) ?? []).map((q) => ({ geo: q.geo, at: I, id: q.mat === 'glow' ? 1024 : 0 })));
     const any = () => r() * Math.PI * 2;
+    if (id === 'coliseum') {
+      // doves, round and round over the sails; and what the fountains throw up
+      if (kit.has('crane')) {
+        const ways = [];
+        for (const [rx, z, w, ph] of [[58, 34, 0.13, 0.6], [92, 47, -0.085, 2.9]]) for (let i = 0; i < (lean ? 5 : 11); i++) ways.push({ rx, ry: rx + 8, z, ph: ph - Math.sign(w) * i * 0.03, w, size: 1.35, dr: (r() - 0.5) * 9, dz: (r() - 0.5) * 5, col: [1, 1, 1] as [number, number, number], flex: -1 });
+        swimmers(run, whole('crane'), U, ways);
+      }
+      const at: number[][] = [];
+      for (const [x, y, z, s, n] of [[-55, 5, 2.6, 2.6, 2], [-55, -5, 2.6, 2.6, 2], [70, 0, 3.4, 2.2, 2], [75.5, 65, 2.8, 1.8, 1], [75.5, -65, 2.8, 1.8, 1]]) for (let i = 0; i < (lean ? 1 : n); i++) at.push([x + (r() - 0.5) * 2, y + (r() - 0.5) * 2, z + r(), s * (0.8 + r() * 0.5)]);
+      spray(run, U, at);
+    }
     if (id === 'temple') {
       movers.push(petals(run, lean ? 300 : 900, new THREE.Color(1.0, 0.36, 0.62)));
       motes(run, U, lean ? 60 : 200, r);
@@ -1616,12 +1652,20 @@ export function buildWorld(id: MapId): WorldView {
       U.uSky.value.setRGB(...t.hemiSky).multiplyScalar(t.hemiI / PI + (lit ? env : env * 0.06));
       U.uGnd.value.setRGB(...t.hemiGround).multiplyScalar(t.hemiI / PI + (lit ? env * 0.8 : env * 0.05));
       if (!lit) U.uSky.value.multiplyScalar(id === 'jungle' ? 2.3 : id === 'temple' || id === 'miami' ? 1.5 : 0.42);
+      // (pale stone in full sun: held under where it bleaches)
+      if (id === 'coliseum' && lit) {
+        U.uSunCol.value.multiplyScalar(0.8);
+        U.uSky.value.multiplyScalar(0.72);
+        U.uGnd.value.multiplyScalar(0.72);
+      }
       U.uFogCol.value.setRGB(...t.fog);
       U.uZen.value.setRGB(...t.zenith);
       const thick = ({ fog: 22, blizzard: 20, storm: 8, rain: 5, snow: 3, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1;
       U.uHaze.value = id === 'reef' ? 0.0046 : id === 'jungle' ? (lit ? 0.0011 : 0.0014) * (1 + (thick - 1) * 0.4) : id === 'miami' ? (lit ? 0.00038 + (1 - t.day) * 0.0003 : 0.0006) * thick : (map.city ? 0.0021 : lit ? 0.00022 + (1 - t.day) * 0.0003 : 0.0005) * (map.city ? Math.min(thick, 6) * 0.5 + 0.5 : thick);
+      U.uSplit.value = id === 'coliseum' ? 0.45 + 0.5 * t.day : 0;
       U.uMist.value = id === 'temple' ? 0.018 : 0;
       if (id === 'temple') U.uHaze.value = 0.00062;
+      if (id === 'coliseum') U.uHaze.value = (lit ? 0.001 : 0.0009) * (1 + (thick - 1) * 0.35);
       U.uNight.value = 1 - Math.min(1, Math.max(0, t.day * 1.5 - 0.25));
       U.uFlood.value = t.floods ? (map.city ? 0.34 : open ? (id === 'park' ? 0.62 : 1.0) * (1 - t.day * 0.85) : 0.3) : 0;
       U.uNeon.value = map.city ? 0.55 : 0;

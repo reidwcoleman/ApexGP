@@ -216,6 +216,74 @@ export const templePaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatte
     col *= 0.93 + 0.14 * ${nz}(P * 0.07);
   }`;
 
+/** how far into the coliseum's paths a point is (cm, negative on them), traced off the real thing's plan: one across the
+ * middle, two down the length of it that curve in round a lawn before each goal, diagonals out to the corner boosts, a
+ * crescent round each goal's mouth, a broad walk all the way round, a seal at the centre */
+export const PATH_GLSL = /* glsl */ `
+float bbPath(vec2 P){
+  vec2 a = abs(P);
+  float d = a.y - 125.0;
+  d = min(d, max(abs(a.x - 890.0) - 125.0, a.y - 2130.0));
+  vec2 u = vec2(2192.0, 2030.0), q = a - vec2(880.0, 2066.0);
+  d = min(d, length(q - u * clamp(dot(q, u) / dot(u, u), 0.0, 1.0)) - 122.0);
+  d = min(d, max(abs(length(vec2(a.x, a.y - 1960.0)) - 640.0) - 120.0, 1960.0 - a.y));
+  d = min(d, max(abs(a.x - 790.0) - 225.0, abs(a.y - 2035.0) - 120.0));
+  d = min(d, max(a.x - 125.0, abs(a.y - 3200.0) - 640.0));
+  d = min(d, max(abs(length(vec2(a.x, a.y - 4530.0)) - 690.0) - 125.0, a.y - 4530.0));
+  d = min(d, max(abs(a.x - 860.0) - 190.0, abs(a.y - 4410.0) - 150.0));
+  float rim = min(3370.0 - a.x, (7130.0 - a.x - a.y) * 0.7071);
+  d = min(d, min(rim, a.x < 620.0 ? 4960.0 - a.y : 4480.0 - a.y));
+  return min(d, length(P) - 520.0);
+}`;
+
+/** Sunstone Coliseum's pitch (pattern 0): a tartan of mown squares cut up by paths of pale setts, each kerbed, a low
+ * hedge in flower along it and a strip of its team's colour; a mosaic seal in the middle. Edits `col` (and `band`, `bbStone`) */
+export const villaPaintGLSL = (nz: string) => /* glsl */ `if (uPattern < 0.5) {
+    #define BB_V(d) (1.0 - smoothstep(-paa, paa, d))
+    float d = bbPath(P), r_ = length(P);
+    vec3 tm = P.y < 0.0 ? vec3(0.012, 0.1, 0.72) : vec3(0.74, 0.16, 0.008);
+    // (the grass: a deep blue-green on the blue half, a warmer one on the orange, its team's light creeping in from the edge)
+    col *= P.y < 0.0 ? mix(vec3(0.62, 0.95, 1.7), vec3(0.2, 0.72, 3.4), smoothstep(700.0, 4300.0, -P.y)) : vec3(1.05, 1.0, 0.72);
+    #ifndef BB_LEAN
+    col *= vec3(0.86, 0.94, P.y < 0.0 ? 1.3 : 0.9);
+    #endif
+    col += tm * exp(-max(d - 105.0, 0.0) / 85.0) * 0.13;
+    bbStone = BB_V(d - 104.0);
+    col = mix(col, tm, BB_V(abs(d - 79.0) - 25.0));
+    // the hedge: dark leaves, flowers in it
+    float lf = ${nz}(P * 0.09), fl = ${nz}(P * 0.043 + 9.0);
+    vec3 hg = vec3(0.03, 0.085, 0.022) * (0.5 + 1.2 * lf);
+    hg = mix(hg, mix(vec3(0.5, 0.12, 0.4), vec3(0.75, 0.62, 0.2), step(0.5, fract(floor(P.x / 700.0) * 0.5 + floor(P.y / 900.0) * 0.5))), smoothstep(0.66, 0.74, fl) * 0.8);
+    col = mix(col, hg, BB_V(d - 54.0));
+    // (each end stands in its team's light)
+    vec3 wash = mix(vec3(1.0), P.y < 0.0 ? vec3(0.42, 0.72, 1.45) : vec3(1.2, 0.9, 0.62), smoothstep(150.0, 2600.0, abs(P.y)) * 0.8);
+    // the setts, course on course, no two alike
+    vec2 g_ = P / vec2(58.0, 38.0);
+    g_.x += 0.5 * mod(floor(g_.y), 2.0);
+    vec2 f_ = 0.5 - abs(fract(g_) - 0.5);
+    float crisp = 1.0 - smoothstep(5.0, 22.0, paa);
+    float one = fract(sin(dot(floor(g_), vec2(12.99, 78.23))) * 437.5), jt = smoothstep(1.2, 4.0 + paa, min(f_.x * 58.0, f_.y * 38.0));
+    vec3 st = vec3(0.43, 0.365, 0.295) * mix(1.0, mix(0.55, 1.0, jt) * (0.78 + 0.42 * one), crisp) * (0.88 + 0.22 * ${nz}(P * 0.011));
+    st = mix(st, vec3(0.25, 0.25, 0.27) * (0.7 + 0.5 * one * crisp), BB_V(abs(d + 50.0) - 9.0) * 0.8);
+    col = mix(col, st * wash, BB_V(d));
+    col = mix(col, wash * vec3(0.52, 0.45, 0.36) * mix(1.0, 0.82, BB_V(abs(abs(fract((P.x + P.y) / 130.0) - 0.5) * 130.0 - 65.0) - 3.0)), BB_V(abs(d + 17.0) - 17.0));
+    // the seal: rings of mosaic, our bolt on dark slate
+    if (r_ < 560.0) {
+      float an = atan(P.y, P.x);
+      vec3 s_ = mix(vec3(0.52, 0.48, 0.41), vec3(0.2, 0.2, 0.22), step(0.5, fract(an * 48.0 / 6.2831853)) * BB_V(abs(r_ - 400.0) - 20.0));
+      s_ = mix(s_, vec3(0.12, 0.13, 0.15), BB_V(abs(r_ - 455.0) - 14.0) + BB_V(abs(r_ - 352.0) - 9.0));
+      s_ = mix(s_, vec3(0.07, 0.075, 0.09) * (0.8 + 0.5 * ${nz}(P * 0.05)), BB_V(r_ - 343.0));
+      float sh = abs(fract(an * 5.0 / 6.2831853) - 0.5) * r_ * 1.2566;
+      s_ = mix(s_, vec3(0.44, 0.43, 0.4), BB_V(max(sh - 62.0, abs(r_ - 285.0) - 38.0)));
+      vec2 b_ = P / 230.0;
+      float sk = b_.x + b_.y * -0.34;
+      float bolt = min(max(abs(sk - 0.1) - 0.24, abs(b_.y - 0.42) - 0.5), max(abs(sk + 0.1) - 0.24 * (1.0 + 0.9 * min(b_.y, 0.0)), abs(b_.y + 0.42) - 0.5)) * 230.0;
+      s_ = mix(s_, vec3(0.72, 0.66, 0.52), BB_V(bolt));
+      col = mix(col, s_, BB_V(r_ - 490.0));
+    }
+    band = mix(band, 0.5, bbStone);
+  }`;
+
 /** the river's course round the ground (metres; negative in the water): a ring, and the pool under the falls */
 export const RIVER_GLSL = /* glsl */ `
 float riverD(vec2 p){
@@ -316,16 +384,90 @@ export const GROUND_TEMPLE = /* glsl */ `
     c = mix(c, vec3(0.9, 0.86, 0.95) * L * 1.1, smoothstep(0.62, 0.95, (a.r * 0.5 + b.g * 0.5) * 0.7 + 0.6 * exp(-max(gf - 5.0, 0.0) * 0.14)) * step(gf, 32.0));
     // lily pads in the slack water by the shores, petals come down among them
     float sh_ = smoothstep(0.84, 0.99, e) + 0.8 * exp(-max(o - 7.4, 0.0) * 0.5);
-    vec2 g = P / 1.25, cell = floor(g), f = fract(g) - 0.5;
+    float raft = smoothstep(0.52, 0.66, texture2D(uNoise, P / 64.0).b + 0.14 * sh_) * min(sh_, 1.0);
+    vec2 g = P / 1.25;
+    float fg = fwidth(g.x);
+    // (only where there are any, and near enough to see)
+    if (raft > 0.0) {
+    vec2 cell = floor(g), f = fract(g) - 0.5;
     vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
     vec2 f2 = f - (h.xy - 0.5) * 0.36;
-    float pad = (1.0 - smoothstep(0.3 * h.z + 0.1, 0.3 * h.z + 0.13 + fwidth(g.x), length(f2))) * step(0.12, abs(atan(f2.y, f2.x) - 1.0 - h.x));
-    float raft = smoothstep(0.52, 0.66, texture2D(uNoise, P / 64.0).b + 0.14 * sh_) * min(sh_, 1.0);
-    c = mix(c, mix(vec3(0.09, 0.17, 0.05), vec3(0.62, 0.2, 0.36), step(0.86, h.x)) * L * (0.8 + 0.5 * h.y), pad * step(h.y, raft) * (1.0 - smoothstep(0.35, 1.1, fwidth(g.x))) + raft * 0.3 * smoothstep(0.35, 1.1, fwidth(g.x)));
+    float pad = (1.0 - smoothstep(0.3 * h.z + 0.1, 0.3 * h.z + 0.13 + fg, length(f2))) * step(0.12, abs(atan(f2.y, f2.x) - 1.0 - h.x));
+    c = mix(c, mix(vec3(0.09, 0.17, 0.05), vec3(0.62, 0.2, 0.36), step(0.86, h.x)) * L * (0.8 + 0.5 * h.y), pad * step(h.y, raft) * (1.0 - smoothstep(0.35, 1.1, fg)) + raft * 0.3 * smoothstep(0.35, 1.1, fg));
+    }
     c = mix(c, hazeC, min(1.0 - exp(-d_ * uHaze), 0.9));
     c = mix(cloud, c, wat);
   }
   OUT(c)`;
+
+/** Sunstone Coliseum's: the plaza's mosaic, the garden's lawn and beds inside the sweep of the stands, and the sea past
+ * the edge of it all. This plane lies PZ (1.6 m) above the pitch */
+export const GROUND_COLISEUM = /* glsl */ `
+  vec2 P = vec2(vW.x, -vW.z);
+  float o = octD(P), r = length(P), fw = max(fwidth(P.x), fwidth(P.y));
+  vec3 q_ = vW - cameraPosition;
+  float d_ = length(q_);
+  vec3 v = q_ / d_, c;
+  // how far out from the stands' inner wall (a half circle, then straight), and the edge of the land
+  float k = P.x < -1.0 ? length(P + vec2(1.0, 0.0)) - 77.0 : abs(P.y) - 77.0;
+  float land = P.x > 55.0 ? max(abs(P.y) - 126.0, P.x - 260.0) : k - 48.0;
+  vec3 ng = texture2D(uNoise, P / 21.0).rgb;
+  vec3 team = P.y < 0.0 ? vec3(0.42, 0.74, 1.6) : vec3(1.15, 0.98, 0.78);
+  if (land < 0.0) {
+    float near = 1.0 - smoothstep(0.1, 0.42, fw);
+    // small square tiles, cream and rose and grey, ribs of darker brick across them, broad ones in a great grid
+    vec3 a_ = vec3(0.46, 0.335, 0.24), b_ = vec3(0.3, 0.19, 0.15), e_ = vec3(0.34, 0.29, 0.27);
+    vec3 st = vec3(0.39, 0.285, 0.215);
+    if (near > 0.0) {
+      vec2 g = P / 0.42, f = 0.5 - abs(fract(g) - 0.5);
+      float h = h2(floor(g) + 0.5);
+      st = mix(st, mix(mix(a_, e_, step(0.55, h)), b_, step(0.8, h)) * mix(0.6, 1.0, smoothstep(0.02, 0.1, min(f.x, f.y))), near);
+    }
+    st *= 0.88 + 0.24 * ng.g;
+    float rib = (1.0 - smoothstep(0.1, 0.14 + fw, abs(fract(P.y / 2.4) - 0.5) * 2.4)) * 0.55;
+    vec2 G = abs(fract(P / vec2(23.0, 23.0) + 0.5) - 0.5) * 23.0;
+    rib = max(rib, 1.0 - smoothstep(0.42, 0.46 + fw, min(G.x, G.y)));
+    st = mix(st, vec3(0.25, 0.125, 0.085) * (0.85 + 0.3 * ng.r), rib * 0.72);
+    float dia = G.x + G.y;
+    st = mix(st, vec3(0.5, 0.42, 0.33), (1.0 - smoothstep(1.9, 1.95 + fw, dia)) * (1.0 - 0.5 * step(abs(dia - 1.45), 0.16)));
+    vec3 alb = st * mix(vec3(1.0), team, smoothstep(30.0, 62.0, abs(P.y)) * 0.6);
+    // the garden: a dark clipped lawn, a pale kerb in a sweep round it, beds behind that
+    float wedge = P.x + 29.0 + 0.78 * max(abs(P.y) - 48.0, 0.0);
+    float gd = max(wedge, k + 0.0);
+    if (gd < 0.5) {
+      vec3 lawn = mix(vec3(0.008, 0.042, 0.014), vec3(0.016, 0.066, 0.019), ng.r * 0.5 + 0.5 * step(0.5, fract((P.x + P.y) / 9.0)) * 0.5);
+      lawn *= 0.85 + 0.35 * mix(ng.b, 0.5, smoothstep(0.1, 0.6, fw));
+      float ay = abs(P.y), bed = max(-k - 10.2, 9.0 - ay);
+      lawn = mix(lawn, vec3(0.05, 0.075, 0.025) * (0.6 + 0.8 * ng.g), smoothstep(0.1, -0.1, bed));
+      lawn = mix(lawn, vec3(0.48, 0.41, 0.31), 1.0 - smoothstep(0.3, 0.34 + fw, abs(bed)));
+      alb = mix(alb, lawn, smoothstep(0.05 + fw, -0.05, gd));
+      alb = mix(alb, vec3(0.44, 0.37, 0.28), 1.0 - smoothstep(0.24, 0.28 + fw, abs(gd + 0.2)));
+    }
+    alb = mix(alb, vec3(0.74, 0.78, 0.84), uSnow * smoothstep(0.25, 0.6, ng.r + 0.35));
+    alb *= mix(1.0, 0.62, uWet);
+    // (the shade map is drawn on the pitch's own level: this floor is higher up the sun's rays)
+    vec2 S = P + uSunDir.xz * vec2(-1.0, 1.0) / max(uSunDir.y, 0.15) * 1.6;
+    float sh = max(abs(S.x), abs(S.y)) < SPAN1 ? texture2D(uShade, S / SPAN2 + 0.5).r : 0.0;
+    float r2 = r * r / 3844.0;
+    c = alb * (uSunCol * max(uSunDir.y, 0.0) * (1.0 - sh * 0.88) + uSky * (1.0 - 0.3 * sh) + uFlood * vec3(0.6, 0.58, 0.54) / (1.0 + r2 * r2));
+    // polished: the sky in it, low down
+    float up = 1.0 + min(v.y, 0.0);
+    up *= up;
+    c += mix(uFogCol, uZen, 0.3) * up * up * (0.1 + 0.34 * uWet) * step(0.0, gd);
+    c *= mix(0.6, 1.0, smoothstep(0.9, 3.0, o));
+  } else {
+    // the sea: blue over pale sand near the wall, a slow swell, the sun broken up on it
+    vec3 a = texture2D(uNoise, P / 61.0 + uT * vec2(0.006, 0.004)).rgb, b = texture2D(uNoise, P / 17.0 - uT * vec2(0.012, 0.007)).rgb;
+    vec3 n = normalize(vec3((a.r - 0.5) * 0.3 + (b.g - 0.5) * 0.22, 1.0, (a.g - 0.5) * 0.3 + (b.b - 0.5) * 0.22));
+    vec3 rr = reflect(v, n);
+    float fr = 0.04 + 0.96 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
+    vec3 L = uSunCol * max(uSunDir.y, 0.0) + uSky;
+    c = mix(vec3(0.07, 0.3, 0.36), vec3(0.018, 0.13, 0.24), smoothstep(0.0, 60.0, land)) * L * (0.8 + 0.4 * a.b);
+    c = mix(c, mix(uFogCol, uZen, smoothstep(0.0, 0.6, rr.y)), min(fr, 0.75));
+    c += uSunCol * pow(max(dot(rr, uSunDir), 0.0), 140.0) * 1.4;
+    c = mix(c, vec3(0.75, 0.82, 0.84) * L, smoothstep(0.62, 0.74, b.r * 0.5 + a.g * 0.5 + 0.35 * exp(-land * 0.4)) * 0.6);
+  }
+  OUT(mix(c, uFogCol, min(1.0 - exp(-d_ * uHaze), 0.96)))`;
 
 type Uni = Record<string, THREE.IUniform>;
 interface Way { rx: number; ry: number; z: number; ph: number; w: number; size: number; dr: number; dz: number; col: [number, number, number]; flex: number }
