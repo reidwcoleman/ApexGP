@@ -25,7 +25,7 @@ const SHOT: Record<SkyId, { el: number; az: number; top: number; hor: C3; zen: C
 };
 
 /** which sky, and how bright (the whole sky's mean, as the scene's light) */
-export interface SkyPick { id: SkyId; gain: C3 }
+export interface SkyPick { id: SkyId; gain: C3; dye?: boolean }
 
 /** the photograph over an arena in a light, if there is one for it */
 export function skyFor(t: TimeLook, map: MapLook): SkyPick | null {
@@ -40,7 +40,8 @@ export function skyFor(t: TimeLook, map: MapLook): SkyPick | null {
   if (wx === 'rain') return { id: 'rain', gain: g(0.44 * dim, [warm[0] * 0.97, warm[1], warm[2] * 1.06]) };
   if (wx === 'storm') return { id: 'rain', gain: g(0.19 * dim, [0.9, 0.98, 1.14]) };
   if (wx === 'snow' || wx === 'blizzard') return dusk ? { id: 'sunset', gain: g(0.5) } : { id: 'snow', gain: g(0.6 * dim, warm) };
-  if (dusk) return map.id === 'miami' || map.id === 'sakura' ? { id: 'sunset', gain: g(0.34) } : { id: 'gold', gain: g(0.27, [1.1, 0.98, 0.94]) };
+  if (map.id === 'temple') return { id: 'sunset', gain: [0.34, 0.34, 0.34], dye: true };
+  if (dusk) return map.id === 'miami' ? { id: 'sunset', gain: g(0.34) } : { id: 'gold', gain: g(0.27, [1.1, 0.98, 0.94]) };
   if (dawn) return { id: 'morning', gain: g(0.4) };
   // (the Keys under fair-weather cloud too: a bare sky left half the picture empty)
   return { id: 'day', gain: map.id === 'miami' ? g(0.52, [0.97, 1, 1.05]) : g(0.5) };
@@ -52,6 +53,8 @@ const mix = (a: C3, b: C3, k: number): C3 => [a[0] + (b[0] - a[0]) * k, a[1] + (
  * paint reflect takes the colour overhead */
 export function underSky(t: TimeLook, map: MapLook): TimeLook {
   const p = skyFor(t, map);
+  // (the temple's air is its own colour, and its sky is tinted to it)
+  if (p && map.id === 'temple') return { ...t, sky: p };
   if (!p) return { ...t, sky: undefined };
   const s = SHOT[p.id];
   const by = (c: C3): C3 => [c[0] * p.gain[0], c[1] * p.gain[1], c[2] * p.gain[2]];
@@ -68,20 +71,43 @@ export const PHOTO_U = {
   /** 1 with a photograph up */
   uPhoto: { value: 0 },
   uPhotoGain: { value: new THREE.Vector3(1, 1, 1) },
+  /** 1: its colours are the temple's (dyed, below) */
+  uPhotoDye: { value: 0 },
   /** where the sun is in the picture (turns, radians up) and in the game (turns, radians up) */
   uPhotoSun: { value: new THREE.Vector4() },
   /** how far the cloud drifts */
   uPhotoWind: { value: 0 },
 };
 
-export const PHOTO_GLSL = /* glsl */ `
+/** Mist Temple's air: violet, going to coral toward the sun (v where you look, s the sun) */
+export const MIST_GLSL = /* glsl */ `
+vec3 mistIn(vec3 v, vec3 s){
+  float k = clamp(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-4), normalize(vec3(s.x, 0.0, s.z))) * 0.5 + 0.5, 0.0, 1.0);
+  return mix(vec3(0.15, 0.09, 0.31), vec3(0.64, 0.2, 0.34), k * k * k) + vec3(0.2, 0.08, 0.06) * pow(k, 20.0);
+}`;
+/** a sky's clouds kept and its colours changed for the temple's: plum, rose and coral by how bright they are, duller
+ * away from the sun, going down into the mist */
+export const DYE_GLSL = /* glsl */ `
+uniform float uPhotoDye;
+vec3 dyed(vec3 c, vec3 d, float turn){
+  float l = dot(c, vec3(0.35, 0.45, 0.2));
+  vec3 s = vec3(cos(turn * 6.2831853), 0.0, sin(turn * 6.2831853));
+  float k = clamp(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), s) * 0.5 + 0.5, 0.0, 1.0);
+  vec3 q = mix(vec3(0.15, 0.07, 0.19), vec3(0.56, 0.185, 0.25), smoothstep(0.07, 0.36, l));
+  q = mix(q, vec3(0.78, 0.27, 0.32), smoothstep(0.3, 1.0, l));
+  q *= mix(vec3(0.62, 0.72, 1.05), vec3(1.0), smoothstep(0.05, 0.75, k)) * mix(vec3(1.0), vec3(0.66, 0.62, 0.9), smoothstep(0.2, 0.95, d.y));
+  return mix(mistIn(d, s) * 1.06, q, smoothstep(-0.01, 0.2, d.y));
+}`;
+
+export const PHOTO_GLSL = MIST_GLSL + DYE_GLSL + /* glsl */ `
 uniform sampler2D tPhoto; uniform float uPhoto; uniform vec3 uPhotoGain; uniform vec4 uPhotoSun; uniform float uPhotoWind;
 vec3 photoAt(vec3 d){
   float e = asin(clamp(d.y, -0.069, 1.0));
   // (the picture stretched up or down until its sun stands where the game's does)
   e = e < uPhotoSun.w ? e * uPhotoSun.y / uPhotoSun.w : uPhotoSun.y + (e - uPhotoSun.w) * (1.5708 - uPhotoSun.y) / (1.5708 - uPhotoSun.w);
   vec3 c = texture2D(tPhoto, vec2(atan(d.z, d.x) / 6.2831853 - uPhotoSun.z + uPhotoSun.x, 1.0 - (1.5708 - e) / 1.6406)).rgb;
-  return c * c * uPhotoGain;
+  c *= c * uPhotoGain;
+  return uPhotoDye > 0.5 ? dyed(c, d, uPhotoSun.z) : c;
 }
 vec3 photoSky(vec3 d, float t){
   #ifndef BB_CUBE
@@ -130,6 +156,7 @@ export function hangSky(t: TimeLook): boolean {
   if (!p || !tex) return false;
   const s = SHOT[p.id], k = s.top;
   PHOTO_U.tPhoto.value = tex;
+  PHOTO_U.uPhotoDye.value = p.dye ? 1 : 0;
   PHOTO_U.uPhotoGain.value.set(p.gain[0] * k, p.gain[1] * k, p.gain[2] * k);
   const [x, y, z] = t.keyDir;
   // (an overcast sky's sun is nowhere in particular: the picture isn't stretched for it)

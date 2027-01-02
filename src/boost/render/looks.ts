@@ -1,6 +1,6 @@
 /**
  * Arenas and times of day. Six arenas, the same pitch, walls and goals in all of them (the real game's
- * measurements, sim/arena.ts): the park, Neo Tokyo, Miami Keys, Jade Falls in the jungle, Hanami Castle in its blossom, Coral Deep under the sea. The arena decides everything round the pitch and
+ * measurements, sim/arena.ts): the park, Neo Tokyo, Miami Keys, Jade Falls in the jungle, Mist Temple on its lake at sundown, Coral Deep under the sea. The arena decides everything round the pitch and
  * how the pitch is dressed; the time decides the light (sun or floodlights, sky, fog, the image light,
  * bloom). It's always night in Neo Tokyo; it never snows in the jungle or on the island; under the sea there's one light and no weather.
  *
@@ -10,7 +10,7 @@
 import { underSky, type SkyPick } from './skies.ts';
 
 export type TimeId = 'morning' | 'day' | 'sunset' | 'night';
-export type MapId = 'park' | 'tokyo' | 'miami' | 'sakura' | 'jungle' | 'reef';
+export type MapId = 'park' | 'tokyo' | 'miami' | 'temple' | 'jungle' | 'reef';
 export type WeatherId = 'clear' | 'cloudy' | 'fog' | 'rain' | 'storm' | 'snow' | 'blizzard';
 /** what a player picks: a weather, or a fresh roll of the dice every match */
 export type WeatherPick = WeatherId | 'random';
@@ -85,7 +85,7 @@ export interface ArenaTheme {
   /** the pitch's two mowing colours */
   pitchA: C3;
   pitchB: C3;
-  /** how it's mown: 0 bands, 1 checks (with the park's painted markings), 2 diamonds (with the jungle's), 3 rings (with the castle's), 4 swells (with the island's); 5: no
+  /** how it's mown: 0 bands, 1 checks (with the park's painted markings), 2 diamonds (with the jungle's), 3 the temple's (its own: lanes, a key pattern round the middle), 4 swells (with the island's); 5: no
    * grass at all, the city's tarmac deck; 6 the drowned temple's tiles */
   pattern: number;
   /** the painted lines, and how much they glow (0 paint … 1 neon) */
@@ -292,23 +292,26 @@ export const MAPS: Record<MapId, MapLook> = {
       css: '#39b7c4 url(./boost/map_miami.webp) center / cover',
     },
   },
-  sakura: {
-    id: 'sakura',
-    name: 'Hanami Castle',
-    blurb: 'Cherry trees in full blossom round a white castle, a red pagoda and a great snowy peak',
+  temple: {
+    id: 'temple',
+    name: 'Mist Temple',
+    blurb: 'A stone island on a dark lake: pagodas, a gorge of waterfalls, peaks standing in pink mist',
+    always: 'sunset',
+    hours: 'Always sundown here',
+    still: 'Still air: only the mist moves',
     snow: 0,
     theme: {
-      pitchA: [0.092, 0.232, 0.052],
-      pitchB: [0.058, 0.162, 0.038],
+      pitchA: [0.066, 0.215, 0.15],
+      pitchB: [0.05, 0.168, 0.128],
       pattern: 3,
-      line: [0.96, 0.95, 0.94],
-      lineGlow: 0,
-      wall: [0.5, 0.47, 0.45],
-      glass: [0.12, 0.09, 0.11],
-      seat: [0.2, 0.07, 0.08],
+      line: [0.9, 0.74, 0.92],
+      lineGlow: 0.06,
+      wall: [0.33, 0.285, 0.34],
+      glass: [0.1, 0.06, 0.13],
+      seat: [0.12, 0.08, 0.14],
       frost: 0,
-      trim: [0.62, 0.16, 0.09],
-      css: '#f2b6cb url(./boost/map_sakura.webp) center / cover',
+      trim: [0.42, 0.34, 0.42],
+      css: '#a3568f url(./boost/map_temple.webp) center / cover',
     },
   },
   jungle: {
@@ -424,16 +427,33 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
       cloud: Math.min(1, t.cloud * 1.08),
     };
   }
-  if (map.id === 'sakura') {
-    // spring air: a blush low in the sky and in the light thrown back up off the petals
-    const lit = t.day > 0.25;
+  if (map.id === 'temple') {
+    // the sun nearly down over the open side: coral on everything that faces it, violet on all that doesn't
     return {
       ...t,
-      keyDir: t.id === 'day' ? n3(0.66, 0.8, 0.3) : t.keyDir,
-      hemiGround: mix3(t.hemiGround, lit ? [0.46, 0.3, 0.32] : [0.2, 0.12, 0.17], 0.5),
-      horizon: mix3(t.horizon, lit ? [1.0, 0.82, 0.84] : [0.16, 0.09, 0.2], 0.4),
-      glow: mix3(t.glow, lit ? [1.0, 0.72, 0.74] : [0.4, 0.2, 0.36], 0.45),
-      fog: mix3(t.fog, lit ? [0.88, 0.76, 0.8] : [0.07, 0.05, 0.12], 0.35),
+      name: 'Sundown',
+      day: 0.5,
+      keyDir: n3(0.97, 0.2, -0.19),
+      keyCol: [1.0, 0.38, 0.38],
+      keyI: 2.6,
+      hemiSky: [0.58, 0.38, 1.0],
+      hemiGround: [0.42, 0.17, 0.42],
+      hemiI: 0.92,
+      fillCol: [0.55, 0.35, 1.0],
+      fillI: 0.6,
+      fog: [0.42, 0.19, 0.4],
+      fogDensity: 0.0003,
+      envI: 1.0,
+      bloom: 0.75,
+      bloomThreshold: 0.82,
+      zenith: [0.13, 0.05, 0.3],
+      horizon: [0.95, 0.36, 0.45],
+      glow: [1.0, 0.3, 0.36],
+      sunCol: [1.0, 0.56, 0.5],
+      disc: 20,
+      cloudLit: [1.2, 0.4, 0.45],
+      cloudShade: [0.3, 0.14, 0.36],
+      stars: 0,
     };
   }
   if (map.id === 'reef') {
@@ -564,7 +584,6 @@ const ODDS: Partial<Record<MapId, Record<WeatherId, number>>> = {
   park: { clear: 46, cloudy: 14, fog: 6, rain: 12, storm: 8, snow: 9, blizzard: 5 },
   tokyo: { clear: 42, cloudy: 6, fog: 7, rain: 26, storm: 9, snow: 8, blizzard: 2 },
   miami: { clear: 64, cloudy: 9, fog: 3, rain: 14, storm: 10, snow: 0, blizzard: 0 },
-  sakura: { clear: 54, cloudy: 12, fog: 7, rain: 12, storm: 4, snow: 9, blizzard: 2 },
   jungle: { clear: 46, cloudy: 8, fog: 12, rain: 22, storm: 12, snow: 0, blizzard: 0 },
 };
 export function rollWeather(map: MapId = 'park', rnd = Math.random): WeatherId {
@@ -708,5 +727,6 @@ function rainy(t: TimeLook, storm: boolean): TimeLook {
 
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
 export const TIME_IDS = Object.keys(TIMES) as TimeId[];
-export const asMap = (v: unknown): MapId => (MAP_IDS.includes(v as MapId) ? (v as MapId) : 'park');
+// (the castle under its cherry trees stood where the temple does: whoever had picked it gets this)
+export const asMap = (v: unknown): MapId => (v === 'sakura' ? 'temple' : MAP_IDS.includes(v as MapId) ? (v as MapId) : 'park');
 export const asTime = (v: unknown): TimeId => (TIME_IDS.includes(v as TimeId) ? (v as TimeId) : 'day');

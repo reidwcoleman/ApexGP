@@ -1,8 +1,6 @@
 /**
  * What stands round the goals inside the castle's and the jungle's arenas, as the LED armour does in Neo
  * Tokyo: a curved wall just outside the glass either side of each goal, stepping down round the corners.
- *   sakura  gold-leaf folding screens under a tiled eave: the team's waves rolling in along their foot, blossom
- *           over them, a crest by the goal, paper lanterns hung from the eave
  *   jungle  the temple's own wall: carved stone in courses, a band of glyphs with the team's light running
  *           through it toward the goal, a sun-faced mask by the goal, moss, creepers hanging down it
  *   miami   a sea wall of old painted boards: the team's sun coming up behind the goal, palms, a marlin leaping out of
@@ -12,18 +10,14 @@
  */
 import * as THREE from 'three';
 
-export type WallKind = 'sakura' | 'jungle' | 'miami';
+export type WallKind = 'jungle' | 'miami';
 type U = Record<string, THREE.IUniform>;
 
 /** where each step of the wall ends (cm along it from the goal's middle) and how high it stands */
 const STEPS: Record<WallKind, [number, number][]> = {
-  sakura: [[2070, 1290], [3220, 1080], [4370, 900], [5290, 720], [6210, 560]],
   jungle: [[1960, 1300], [2700, 1130], [3440, 980], [4180, 830], [4920, 690], [5660, 560], [6400, 450]],
   miami: [[2150, 1270], [3100, 1100], [4050, 930], [4950, 770], [5750, 630], [6450, 510]],
 };
-/** the eaves' upturned ends, cm */
-const LIFT = 46;
-
 const HEAD = /* glsl */ `
   uniform float uTime, uEx, uDay, uFrost, uToGoal; varying vec3 uTeam; uniform sampler2D uNoise, uRoad;
   varying vec2 vB; varying vec2 vTop; varying vec3 vN; varying vec3 vV;
@@ -35,93 +29,6 @@ const HEAD = /* glsl */ `
 `;
 
 const BODY: Record<WallKind, string> = {
-  sakura: /* glsl */ `
-    float night = 1.0 - uDay;
-    vec3 L = mix(vec3(0.5, 0.45, 0.5), vec3(1.25, 1.2, 1.12), uDay);
-    // the screens' leaves, folded in and out
-    float pu = a / 230.0, id = floor(pu), ex = (0.5 - abs(fract(pu) - 0.5)) * 230.0;
-    float fold = mix(0.8, 1.06, mod(id, 2.0)) * mix(0.82, 1.0, smoothstep(0.0, 60.0, ex));
-    // gold leaf, laid in squares
-    vec2 sq = vec2(vB.x, z) / 78.0;
-    vec2 sf = 0.5 - abs(fract(sq) - 0.5);
-    float n = vn(vec2(vB.x, z) / 38.0);
-    vec3 c = vec3(0.8, 0.47, 0.095) * (0.72 + 0.3 * h2(floor(sq)) + 0.4 * (n - 0.5)) * (1.0 - 0.22 * ON(min(sf.x, sf.y) * 78.0 - 1.5));
-    // mist, in bars with round ends, paler gold
-    float bar = vn(vec2(vB.x / 210.0 + 3.0, floor(z / 88.0) * 7.3));
-    c = mix(c, vec3(0.92, 0.7, 0.32), smoothstep(0.56, 0.6, bar) * ON(abs(fract(z / 88.0) - 0.5) * 88.0 - 27.0) * 0.6);
-    // blossom on a dark bough
-    float by = vTop.x - 250.0 - 70.0 * sin(a * 0.0031 + 0.8) - 34.0 * sin(a * 0.0093);
-    float bough = ON(abs(z - by) - 11.0 - 6.0 * n);
-    float tw = ON(abs(z - by - 90.0 * sin(a * 0.017)) - 5.0) * step(0.0, sin(a * 0.017) * (z - by));
-    c = mix(c, vec3(0.05, 0.022, 0.02), max(bough, tw));
-    vec2 fc = floor(vec2(vB.x, z) / 118.0);
-    vec3 rn = vec3(h2(fc), h2(fc + 7.7), h2(fc + 19.3));
-    vec2 fq = (fract(vec2(vB.x, z) / 118.0) - 0.5 - (rn.xy - 0.5) * 0.36) * 118.0;
-    float ca = cos(rn.x * 9.0), sa = sin(rn.x * 9.0);
-    fq = vec2(ca * fq.x - sa * fq.y, sa * fq.x + ca * fq.y);
-    float fr = 32.0 + 16.0 * rn.z, here = step(rn.z, 1.05 - abs(fc.y * 118.0 + 59.0 - by) / 210.0);
-    vec3 pink = mix(vec3(0.86, 0.2, 0.36), vec3(0.95, 0.74, 0.78), smoothstep(4.0, fr * 0.8, length(fq)));
-    float fl = ON(petal(fq, fr)) * here;
-    c = mix(c, c * 0.45, ON(petal(fq + vec2(-4.0, 6.0), fr)) * here * 0.7);
-    c = mix(c, pink, fl);
-    // the waves: scales in rows, rolling at the goal, foam along the top
-    float wx = vB.x - uToGoal * sign(vB.x) * uTime * 26.0;
-    float swell = 345.0 + (vTop.x - 345.0) * (0.36 + 0.07 * sin(a * 0.0024 + uTime * 0.5) + 0.03 * sin(a * 0.0071 + uTime * 0.8)) + 24.0 * abs(sin(wx * 0.01848));
-    vec2 q = vec2(wx / 170.0, (z - 345.0) / 85.0);
-    float j = floor(q.y);
-    vec2 f = vec2(fract(q.x + 0.5 * mod(j, 2.0)) - 0.5, fract(q.y) * 0.5);
-    float d1 = length(vec2(f.x, 0.5 - f.y));
-    if (d1 > 0.5) d1 = length(vec2(0.5 - abs(f.x), 1.0 - f.y));
-    float ring = mix(1.0 - smoothstep(-fw / 170.0, fw / 170.0, abs(fract(d1 * 6.0) - 0.5) / 6.0 - 0.036), 0.42, smoothstep(6.0, 22.0, fw));
-    vec3 deep = uTeam * uTeam * 0.35 + uTeam * 0.08;
-    vec3 w = mix(deep + uTeam * 0.42 * (1.0 - d1), mix(uTeam, vec3(1.0), 0.72), ring * 0.8);
-    float inW = ON(z - swell);
-    c = mix(c, w, inW);
-    c = mix(c, vec3(0.96), ON(abs(z - swell) - 9.0));
-    vec2 sp = floor(vec2(wx, z) / 40.0);
-    c = mix(c, vec3(0.96), ON(length((fract(vec2(wx, z) / 40.0) - 0.5) * 40.0) - 7.0 * h2(sp)) * step(0.55, h2(sp + 3.0)) * step(swell, z) * step(z, swell + 95.0));
-    // the crest by the goal: a gold blossom on black lacquer
-    vec2 m = vec2(a - 1500.0, z - 870.0);
-    float mr = length(m);
-    c = mix(c, vec3(0.012, 0.01, 0.012), ON(mr - 232.0));
-    vec3 leafG = vec3(1.0, 0.66, 0.2);
-    c = mix(c, leafG, ON(abs(mr - 212.0) - 8.0));
-    c = mix(c, mix(leafG, uTeam, 0.0), ON(petal(m, 180.0)));
-    c = mix(c, vec3(0.03, 0.02, 0.02), max(ON(abs(petal(m, 180.0) + 26.0) - 4.0), ON(mr - 34.0)));
-    c = mix(c, uTeam * 1.6, ON(mr - 24.0));
-    c *= L * fold;
-    // (at night the waves are lit through, like paper)
-    c += (w * (0.25 + uTeam) * inW * 0.7 + vec3(0.5, 0.2, 0.05) * 0.22) * night * fold;
-    // lacquer frames, a thread of gold in them
-    float fr_ = min(ex, min(z - 345.0, 1e4));
-    c = mix(vec3(0.02, 0.008, 0.008) * (0.6 + L), c, smoothstep(9.0 - fw, 9.0 + fw, fr_));
-    c = mix(c, vec3(0.95, 0.6, 0.16) * L, ON(abs(fr_ - 13.0) - 2.2) * (1.0 - smoothstep(4.0, 14.0, fw)));
-    // the lanterns under the eave, one to a fold
-    vec2 l = vec2(230.0 * 0.5 - abs(mod(a, 460.0) - 230.0) + 115.0 - 230.0, z - (vTop.x - 222.0));
-    l.x = abs(mod(a + 230.0, 460.0) - 230.0);
-    float lr = length(l / vec2(44.0, 58.0));
-    float lamp = ON((lr - 1.0) * 44.0);
-    float ribs = 0.72 + 0.28 * abs(sin(l.y * 0.2));
-    c = mix(c, vec3(0.02), max(ON(max(l.x - 20.0, abs(abs(l.y) - 60.0) - 8.0)), ON(max(l.x - 2.5, abs(l.y - 92.0) - 34.0))));
-    c = mix(c, mix(uTeam, vec3(1.0, 0.8, 0.5), 0.5 * (1.0 - lr * lr)) * ribs * mix(3.0, 1.35, uDay) * (0.95 + 0.05 * sin(uTime * 2.0 + id)), lamp);
-    c += uTeam * 0.35 * night * exp(-max(lr - 1.0, 0.0) * 1.9);
-    // the eave: round tiles in rows, their ends in a line, a white ridge
-    float ev = up + 4.0;
-    if (ev < 128.0) {
-      float tx = abs(fract(a / 46.0) - 0.5) * 2.0;
-      vec3 tile = vec3(0.1, 0.13, 0.16) * (0.45 + 1.1 * sqrt(max(0.0, 1.0 - tx * tx)));
-      tile *= 0.85 + 0.25 * step(0.5, fract(ev / 34.0));
-      float cap = length(vec2((fract(a / 46.0) - 0.5) * 46.0, ev - 100.0));
-      tile = mix(tile, vec3(0.03), step(82.0, ev));
-      tile = mix(tile, vec3(0.2, 0.25, 0.3), ON(cap - 19.0));
-      tile = mix(tile, vec3(0.9, 0.56, 0.15), ON(cap - 8.0));
-      tile = mix(tile, vec3(0.72, 0.7, 0.66), ON(ev - 16.0));
-      tile = mix(tile, vec3(0.75, 0.79, 0.86), step(0.5, uFrost) * ON(ev - 60.0 - 34.0 * n));
-      c = mix(c, tile * L, ON(ev - 122.0));
-      c += uTeam * mix(2.2, 1.1, uDay) * ON(abs(ev - 122.0) - 4.0);
-    } else c *= mix(0.5, 1.0, smoothstep(128.0, 230.0, ev));
-    float st = step(0.5, fract(uTime * 5.0 - a / 2600.0));
-    c = mix(c, uTeam * (0.2 + 1.7 * st), smoothstep(0.35, 0.7, uEx) * (0.35 + 0.5 * inW));`,
   jungle: /* glsl */ `
     float night = 1.0 - uDay;
     vec3 L = mix(vec3(0.3, 0.38, 0.42), vec3(1.3, 1.24, 1.08), uDay);
@@ -309,7 +216,7 @@ export function goalWalls(kind: WallKind, blue: THREE.Color, orange: THREE.Color
       const m = Math.max(2, Math.ceil((to - from) / (lean ? 190 : 120)));
       for (let i = 0; i <= m; i++) {
         const s = from + ((to - from) * i) / m, [, x, y, nx, ny] = at(sg * s);
-        const T = h + (kind === 'sakura' ? LIFT * Math.abs((2 * i) / m - 1) ** 3.2 : 0);
+        const T = h;
         for (const z of [345, T]) {
           pos.push(x, y, z);
           nrm.push(-nx, -ny, 0);

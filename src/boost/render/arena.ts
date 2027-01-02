@@ -8,7 +8,7 @@ import { BLUNT, PAD, padEdge, padZ } from './padshape.ts';
 import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } from '../sim/shape.ts';
 import { FRAME_W, goalBox } from './goalbox.ts';
 import { goalWalls } from './goalwalls.ts';
-import { CAUSTIC_GLSL, junglePaintGLSL, placePaintGLSL, sakuraPaintGLSL } from './places.ts';
+import { CAUSTIC_GLSL, junglePaintGLSL, placePaintGLSL, templePaintGLSL } from './places.ts';
 import { miamiPaintGLSL, WAVED, WAVES } from './miami.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
@@ -158,12 +158,16 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   rc *= 1.0 - 0.8 * groove;
   float line = (1.0 - smoothstep(2.0, 2.0 + fz, abs(w.y - 118.0))) * smoothstep(12.0, 16.0, du + 40.0 * (1.0 - far));
   if (uPattern > 2.5 && uPattern < 3.5) {
-    // (the castle's: a blossom let into every slab in gold, a gold thread over them)
-    vec2 q = vec2((fract(pu) - 0.5) * 512.0, w.y - 184.0);
-    float pr = length(q) - 40.0 * (0.5 + 0.5 * sqrt(abs(cos(atan(q.x, q.y) * 2.5))));
-    float g_ = max(1.0 - smoothstep(-fx, fx, pr), 1.0 - smoothstep(2.5, 2.5 + fz, abs(w.y - 238.0)));
-    rc = mix(rc, vec3(0.75, 0.46, 0.12), g_ * mix(1.0, 0.4, smoothstep(8.0, 40.0, fx)));
-    rc = mix(rc, vec3(0.36, 0.045, 0.025), (1.0 - up) * (1.0 - groove) * 0.7);
+    // (the temple in the mist: dressed stone, course on course, no two blocks alike; its top course worked in a key pattern)
+    vec2 bk = w / vec2(118.0, 41.5);
+    bk.x += 0.5 * mod(floor(bk.y), 2.0) + 0.17 * bbHash(vec2(floor(bk.y), 1.0));
+    vec2 bf = 0.5 - abs(fract(bk) - 0.5), bw_ = vec2(fx / 118.0, fz / 41.5);
+    float one = bbHash(floor(bk) + 2.0), mort = min(bf.x * 118.0, bf.y * 41.5);
+    float crisp = 1.0 - smoothstep(6.0, 26.0, fx);
+    rc = uWall * mix(1.0, 0.74 + 0.5 * one, mix(0.45, 1.0, crisp)) * mix(vec3(1.0), mix(vec3(1.1, 0.95, 0.98), vec3(0.92, 0.98, 1.1), fract(one * 7.0)), 0.7) * (0.86 + 0.28 * n);
+    rc *= mix(1.0, mix(0.42, 1.0, smoothstep(1.0, 3.4 + fx, mort)) * (1.0 + 0.16 * (1.0 - smoothstep(3.0, 9.0, bf.y * 41.5)) * step(0.5, fract(bk.y))), crisp);
+    rc *= mix(0.8, 1.06, smoothstep(0.0, 240.0, w.y));
+    re = 0.0;
   } else if (uPattern > 1.5 && uPattern < 2.5) {
     // (the temple's: a stepped fret cut round the upper slabs, moss creeping up from the grass)
     float t3 = abs(fract(w.x / 128.0) - 0.5) * 2.0, fy = (w.y - 134.0) / 96.0;
@@ -503,7 +507,7 @@ function pitch(): THREE.Mesh {
         vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071;
         vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0;
         band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y));
-      } else if (uPattern < 3.5) band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0);
+      } else if (uPattern < 3.5) band = 0.5;
       else band = 0.5 + 0.5 * step(0.5, fract(P.y / 2048.0));
       col = mix(uPitchA, uPitchB, band) * (uTurfBake > 0.5 ? 1.0 : mix(0.85, 1.0, uDay));
       // the turf at every scale: broad patches, clumps, tufts and blades, each octave fading out
@@ -546,7 +550,7 @@ function pitch(): THREE.Mesh {
         float paa = fw * 0.7 + 1.5;
         ${parkPaintGLSL('bbNoise')}
         ${junglePaintGLSL('bbNoise', ARENA.Y)}
-        ${sakuraPaintGLSL('bbNoise', ARENA.Y)}
+        ${templePaintGLSL('bbNoise', ARENA.Y)}
         ${miamiPaintGLSL('bbNoise', ARENA.Y)}
       }
       ${placePaintGLSL('bbNoise', ARENA.Y)}
@@ -1343,7 +1347,7 @@ function bladeBake(): { uBladeMap: { value: THREE.Texture | null }; bake: (r: TH
         if (${WAVED}) band = smoothstep(-pw, pw, abs(fract(${WAVES('P')} / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0);
         else if (uPattern < 1.5) { vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); }
         else if (uPattern < 2.5) { vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071; vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); }
-        else band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0);
+        else band = 0.5;
         vec3 col = mix(uPitchA, uPitchB, band);
         float n = gn(P * 0.0035) * 0.4 + gn(P * 0.012) * 0.35 + gn(P * 0.045) * 0.25;
         col *= 0.84 + 0.32 * n;
@@ -1355,7 +1359,7 @@ function bladeBake(): { uBladeMap: { value: THREE.Texture | null }; bake: (r: TH
         float paa = 5.0;
         ${parkPaintGLSL('gn')}
         ${junglePaintGLSL('gn', ARENA.Y)}
-        ${sakuraPaintGLSL('gn', ARENA.Y)}
+        ${templePaintGLSL('gn', ARENA.Y)}
         ${miamiPaintGLSL('gn', ARENA.Y)}
         vec3 team = P.y < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
         col = mix(col, col * (0.55 + team * 0.9), smoothstep(800.0, 5000.0, abs(P.y)) * 0.55);
@@ -1482,7 +1486,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           if (${WAVED}) { band = smoothstep(-pw, pw, abs(fract(${WAVES('P')} / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0); leanD = vec2(0.0, 1.0); }
           else if (uPattern < 1.5) { vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); leanD = vec2(0.7071); }
           else if (uPattern < 2.5) { vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071; vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); leanD = vec2(1.0, 0.0); }
-          else { band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0); leanD = normalize(P + 0.01); }
+          else { band = 0.5; leanD = normalize(P + 0.01); }
           // the turf's colour where it grows (pattern, patches, wear, each stripe's tint, the team
           // wash, the painted lines): the same all match, so baked once (bladeBake) and read back
           vec4 tb = textureLod(uBladeMap, P * vec2(${(0.5 / ARENA.X).toExponential(6)}, ${(0.5 / (ARENA.Y + ARENA.GOAL_D)).toExponential(6)}) + 0.5, 0.0);
@@ -2886,10 +2890,10 @@ export function buildArena(): ArenaView {
   root.add(pd.group);
   const scr = screens();
   setScreenTexture(scr.tex);
-  // the boards round the glass: all the way round in the park, up to the goal armour in the city
+  // the boards round the glass: all the way round in the park, up to the goal armour in the city (none at the temple)
   const mouth = ARENA.GOAL_W + SHAPE.BEVEL + FRAME_W - 4;
-  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, miami: { group: new THREE.Group(), leds: [] }, sakura: { group: new THREE.Group(), leds: [] }, jungle: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
-  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['miami', 4400], ['sakura', 4400], ['jungle', 4400], ['reef', mouth]] as [MapId, number][]) {
+  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, miami: { group: new THREE.Group(), leds: [] }, temple: { group: new THREE.Group(), leds: [] }, jungle: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
+  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['miami', 4400], ['jungle', 4400], ['reef', mouth]] as [MapId, number][]) {
     const b = ribbon(uT, uEx, 345, 104, clear);
     boards[id].group.add(b.mesh);
     boards[id].leds.push(b.mat);
@@ -2897,10 +2901,10 @@ export function buildArena(): ArenaView {
   }
   const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx)];
   for (const a of guard) boards.tokyo.group.add(a.mesh);
-  // the castle's screens, the temple's walls and the island's painted boards, either side of the goals
+  // the jungle temple's walls and the island's painted boards, either side of the goals
   {
     const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uRoad: TH.uRoad, uGr: GRADE_U };
-    for (const id of ['sakura', 'jungle', 'miami'] as const)
+    for (const id of ['jungle', 'miami'] as const)
       boards[id].group.add(goalWalls(id, BLUE, ORANGE, p, len, R + 4, mouth, u, lean));
   }
   // the world beyond the walls: built on first use, then only shown or hidden
@@ -2955,6 +2959,8 @@ export function buildArena(): ArenaView {
       TH.uTrim.value.setRGB(...th.trim);
       TH.uCityK.value = map.city ? 1 : 0;
       useFloor(map.id);
+      // (the temple has its own seal there)
+      logo.visible = map.id !== 'temple';
       {
         // (the key light's direction in three's frame → the sim's: x, −z, y)
         const [kx, ky, kz] = t.keyDir;

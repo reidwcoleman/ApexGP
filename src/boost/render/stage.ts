@@ -6,7 +6,7 @@ import { chromebook } from '../../core/chromebook';
 import { BoostGrade, GRADE_U, LEAN_GRADE_IDS, leanToneMappingGLSL, setLeanGrade } from './grade.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
 import { fieldSpan, fieldSun } from './sun.ts';
-import { fetchSky, hangSky, PHOTO_GLSL, PHOTO_U } from './skies.ts';
+import { fetchSky, hangSky, PHOTO_GLSL, PHOTO_U, DYE_GLSL, MIST_GLSL } from './skies.ts';
 
 /**
  * The renderer and the night: a floodlit stadium under a deep sky. One key light (high, from the
@@ -1052,7 +1052,8 @@ export class Stage {
               e = e < uPhotoSun.w ? e * uPhotoSun.y / uPhotoSun.w : uPhotoSun.y + (e - uPhotoSun.w) * (1.5708 - uPhotoSun.y) / (1.5708 - uPhotoSun.w);
               vPh = vec2(0.5 - uv.x - uPhotoSun.z + uPhotoSun.x, 1.0 - (1.5708 - e) / 1.6406);
               vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }`,
-          fragmentShader: `uniform sampler2D tPhoto; uniform float uPhoto; uniform vec3 uPhotoGain; varying vec2 vPh;
+          fragmentShader: `${MIST_GLSL}${DYE_GLSL}
+            uniform sampler2D tPhoto; uniform float uPhoto; uniform vec3 uPhotoGain; uniform vec4 uPhotoSun; varying vec2 vPh;
             uniform float uMist; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uDisc;
             uniform samplerCube tSky; uniform float uCity; uniform float uLift; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
             varying vec3 vP;
@@ -1064,6 +1065,7 @@ export class Stage {
                 // (a photograph: read straight off, no cube between)
                 vec3 c = texture2D(tPhoto, vPh).rgb;
                 c *= c * uPhotoGain;
+                if (uPhotoDye > 0.5) c = dyed(c, d, uPhotoSun.z);
                 float sd = max(dot(d, uSun), 0.0), cl = 0.6;
                 c = mix(c, uHor, uMist * (1.0 - 0.3 * smoothstep(0.05, 0.9, h)));
                 c += uSunCol * (pow(sd, 1600.0) * uDisc + pow(sd, 90.0) * min(uDisc, 1.0) * 0.45);

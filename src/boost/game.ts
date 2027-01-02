@@ -2238,7 +2238,7 @@ export class Game {
       this.fx.group.visible = !(this.inGarage);
       this.gfx.group.visible = !this.fx.group.visible;
       this.podium.group.visible = false;
-      if (this.logo) this.logo.visible = true;
+      if (this.logo) this.logo.visible = this.stage.map.id !== 'temple';
       if (this.inGarage) this.garage(dt);
       else if (this.inStudio) this.setStudio(false);
       else if (this.dbgCam) {
@@ -2571,7 +2571,7 @@ export class Game {
     v.idle(this.time, dt, boosting);
     this.podium.group.visible = onTable;
     this.logo ??= this.arena.root.getObjectByName('centreLogo') ?? null;
-    if (this.logo) this.logo.visible = !this.hero;
+    if (this.logo) this.logo.visible = !this.hero && this.stage.map.id !== 'temple';
     this.podium.update(this.time);
     if (boosting) this.trail(-1, new V3(0, 0, v.rest + lift), v.group.quaternion, new V3(), 0.4);
     if (this.hero) {
