@@ -11,11 +11,11 @@ import { goalWalls } from './goalwalls.ts';
 import { CAUSTIC_GLSL, junglePaintGLSL, PATH_GLSL, placePaintGLSL, templePaintGLSL, villaPaintGLSL } from './places.ts';
 import { miamiPaintGLSL, WAVED, WAVES } from './miami.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
-import { buildSurround, type SurroundView } from './surround.ts';
+import { buildSurround, FAR_LIGHT, FAR_SUN, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
 import { uWear, uWearOn, WEAR_SPAN } from './wear.ts';
 import { GRADE_U } from './grade.ts';
-import { buildWorld, GLSL_CITY, setScreenTexture, SHADE_SPAN, WORLD_U, type WorldView, useFloor } from './world.ts';
+import { buildWorld, GLSL_CITY, setScreenTexture, SHADE_SPAN, WORLD_LIGHT, WORLD_SUN, WORLD_U, type WorldView, useFloor } from './world.ts';
 
 /**
  * The stadium, authored in the simulation's own frame (cm, z up) under one root group that turns it
@@ -360,6 +360,9 @@ function hashStr(s: string): string {
   return (h >>> 0).toString(36);
 }
 
+/** something the light sets: a number, a colour or a vector in a uniform, or a pair of functions */
+export type LightSlot = { value: unknown } | { get: () => number; set: (v: number) => void };
+
 export interface ArenaView {
   /** Chromebook mode: how much of what only decorates is left out, for a processor that can't keep up (0 nothing,
    * 1 the birds, the petals and the like, 2 the great creatures over the pitch too) */
@@ -367,6 +370,9 @@ export interface ArenaView {
   root: THREE.Group;
   setDay(day: boolean): void;
   setLook(t: TimeLook, map: MapLook): void;
+  /** the numbers its light is made of (the sun's own, and where the sun is, apart): see daylight.ts */
+  light: { rest: LightSlot[]; sun: LightSlot[] };
+  relight(dir: [number, number, number], shade: number, t: TimeLook): void;
   /** lightning lighting the rain (0 none) */
   flash(k: number): void;
   /** 0 low … 2 high: how much grass grows */
@@ -2957,8 +2963,37 @@ export function buildArena(): ArenaView {
     const mv = lean ? worlds.get(curMap.id)?.view.group.getObjectByName('movers') : null;
     if (mv) for (const o of mv.children) o.visible = work < (o.userData.grand ? 2 : 1);
   };
+  const wx = { amt: 0, storm: 0 };
+  const beam = () => worlds.get(curMap.id)?.beams;
   const view: ArenaView = {
     root,
+    light: {
+      rest: [
+        uDay,
+        TH.uWet,
+        ...WORLD_LIGHT,
+        ...FAR_LIGHT,
+        { get: () => (beam()?.group.visible ? beam()!.mat.uniforms.uK.value : 0), set: (v) => {
+          const b = beam();
+          if (!b) return;
+          b.group.visible = v > 0.003 && !lean;
+          b.mat.uniforms.uK.value = v;
+        } },
+        { get: () => wx.amt, set: (v) => void (wx.amt = v) },
+        { get: () => wx.storm, set: (v) => {
+          wx.storm = v;
+          rain.group.visible = wx.amt > 0.012;
+          if (rain.group.visible) rain.set(wx.amt, v);
+        } },
+      ],
+      sun: [...WORLD_SUN, ...FAR_SUN, { get: () => TH.uSunSh.value.w, set: (v) => void (TH.uSunSh.value.w = v) }],
+    },
+    relight([kx, ky, kz], shade, t) {
+      curTime = t;
+      const h = Math.hypot(kx, kz) || 1, v = TH.uSunSh.value;
+      v.set(kx / h, -kz / h, Math.max(0.01, ky) / h, v.w);
+      worlds.get(curMap.id)?.view.relight([kx, ky, kz], shade);
+    },
     setWork(k) {
       work = k;
       ease();
@@ -3031,7 +3066,9 @@ export function buildArena(): ArenaView {
       (snow.userData.set as (a: number, w: number) => void)(gale ? 1.5 : 0.8, gale ? 2.2 : 0.9);
       const wet = !frosty && (t.wx === 'rain' || t.wx === 'storm');
       rain.group.visible = wet;
-      rain.set(t.wx === 'storm' ? 0.8 : 0.45, t.wx === 'storm' ? 1 : 0);
+      wx.amt = !wet ? 0 : t.wx === 'storm' ? 0.8 : 0.45;
+      wx.storm = wet && t.wx === 'storm' ? 1 : 0;
+      rain.set(t.wx === 'storm' ? 0.8 : 0.45, wx.storm);
       TH.uWet.value = !wet ? 0 : t.wx === 'storm' ? 1 : 0.8;
     },
     bake(r) {

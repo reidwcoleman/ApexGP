@@ -10,7 +10,10 @@ import { Wear } from './render/wear.ts';
 import { Tracks } from './render/tracks.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
 import { fetchSky } from './render/skies.ts';
-import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, weatherIn, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
+import { Daylight } from './render/daylight.ts';
+import { Party } from './party.ts';
+import { Wreck } from './render/wreck.ts';
+import { asMap, asPick, asPlan, asTime, asTimePick, lightFor, mapFor, MAPS, planMoves, raining, rollPlan, timeFor, TIMES, weatherIn, WEATHERS, type MapLook, type SkyPlan, type TimeLook, type TimePick, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -102,6 +105,9 @@ const SLIDE_MARK = 0.3;
 /** scratch for the snow spray (no allocations per wheel per frame) */
 const SPRAY_O = new THREE.Vector3();
 const SPRAY_B = new THREE.Vector3();
+
+/** seconds: the look round the arena before the first kickoff, and the winners' show after the last whistle */
+const INTRO = 3.8, PARTY = 7.5;
 
 export class Game {
   readonly stage: Stage;
@@ -230,6 +236,8 @@ export class Game {
     this.field.scale.setScalar(S);
     this.arena = buildArena();
     this.arena.setQuality(this.stage.quality);
+    const num = (k: 'wetK' | 'dayK' | 'rainK' | 'windK' | 'stormK') => ({ get: () => this[k], set: (v: number) => void (this[k] = v) });
+    this.day = new Daylight(this.stage, this.arena, [carNight, FX_AIR, { value: this.dropCol }, num('wetK'), num('dayK'), num('rainK'), num('windK'), num('stormK')]);
     if (!this.stage.lean) {
       this.wear = new Wear(this.stage.quality);
       this.wear.clear(this.stage.renderer);
@@ -239,7 +247,7 @@ export class Game {
     this.stage.scene.add(this.arena.root, this.field);
     this.field.add(this.tracks.mesh);
     this.stage.scene.add(this.ballPin);
-    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
+    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh, this.wreck.group);
     if (this.stage.lean) this.field.add(carShadows(), carFlames());
     this.podium.group.visible = false;
     this.controls = new Controls(canvas);
@@ -264,6 +272,11 @@ export class Game {
     });
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === canvas;
+      // (Esc in the winners' show: on to the scores)
+      if (!locked && this.partyEnd) {
+        this.partyEnd();
+        return;
+      }
       if (!locked && this.wantsLock() && this.mode !== 'host' && this.mode !== 'guest') {
         this.lockLostAt = performance.now();
         this.setPause(true);
@@ -307,12 +320,15 @@ export class Game {
   }
   /** an online lobby's arena, time and weather (its roll, when the host picked Random) */
   private lobbyLook(L: LobbyState): void {
-    this.setLook(L.map, L.time, L.weather === 'random' ? (L.rolled ?? 'clear') : L.weather);
+    const wx = asPick(L.weather);
+    this.plan = asPlan(L.plan) ?? rollPlan(asMap(L.map), asTime(L.time), wx === 'random' || wx === 'dynamic' ? (L.rolled ?? 'clear') : wx);
+    this.setLook(L.map, L.time, L.weather);
   }
-  /** the weather the next match gets when the pick is Random: rolled again for every match */
-  private rolled: WeatherId = rollWeather();
-  private reroll(map: MapId | string | undefined): void {
-    this.rolled = rollWeather(asMap(map));
+  /** this match's sky, from its first kickoff to its last second: rolled again for every match */
+  private plan: SkyPlan = rollPlan('park', 'dynamic', 'dynamic');
+  private reroll(map: MapId | string | undefined, time: TimePick = asTimePick(this.q?.get('time') ?? this.ui.profile.time), weather: WeatherPick = asPick(this.q?.get('weather') ?? this.ui.profile.weather)): void {
+    const q = this.q.get('plan')?.split(',');
+    this.plan = (q && asPlan({ t0: q[0], t1: q[1], w0: q[2], w1: q[3], at: Number(q[4] ?? 0.1) })) || rollPlan(asMap(map), time, weather);
   }
   /** the pick in force now (yours, or the lobby's) */
   private get pickNow(): WeatherPick {
@@ -325,11 +341,12 @@ export class Game {
   setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherPick | string): void {
     this.lookArgs = [map, time, weather];
     const m0 = MAPS[asMap(map)];
-    const pick = asPick(weather);
-    const wx = weatherIn(m0, pick === 'random' ? this.rolled : pick);
+    const pick = asPick(weather), hour = asTimePick(time);
+    const wx = weatherIn(m0, pick === 'random' || pick === 'dynamic' ? this.plan.w0 : pick);
     const m = mapFor(m0, wx);
-    const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
-    if (this.lookKey === m.id + t.id + wx) return;
+    const t = lightFor(timeFor(m0, TIMES[hour === 'random' || hour === 'dynamic' ? this.plan.t0 : hour]), m0, wx);
+    // (the light already moving on from this one, through this very plan: left to it)
+    if (this.lookKey === m.id + t.id + wx && (!this.day.on || JSON.stringify(this.day.plan) === JSON.stringify(this.plan))) return;
     // (an arena not fetched yet: the one that's up stays till it comes, a moment)
     if (!worldHere(m0.id) && this.dressed) {
       const args = this.lookArgs;
@@ -337,21 +354,14 @@ export class Game {
       return;
     }
     this.dressed = true;
+    this.day.stop();
     // (the cities' floor is hard: a hit sends no ripple through it)
     this.fx.grass = !m0.city;
     this.lookKey = m.id + t.id + wx;
     this.weather = wx;
     this.lookNames = `${m.name} · ${t.name}${wx === 'clear' ? '' : ' · ' + WEATHERS[wx].name}`;
-    carNight.value = 1 - Math.min(1, t.day * 1.4);
-    // (how bright an explosion's smoke stands at this hour)
-    FX_AIR.value.setRGB(0.55, 0.57, 0.7).lerp(new THREE.Color(1.9, 1.86, 1.85), 1 - carNight.value).multiplyScalar(this.stage.lean ? 1.5 : 1);
-    this.stage.setLook(t, m);
-    this.arena.setLook(t, m);
+    this.dress(t, m);
     this.arena.bake(this.stage.renderer);
-    this.snowy = m.theme.frost > 0.5;
-    this.wetK = !this.snowy && raining(wx) ? (wx === 'storm' ? 1 : 0.8) : 0;
-    this.dayK = t.day;
-    this.dropCol.setRGB(0.75, 0.8, 0.88).multiplyScalar((0.55 + 0.45 * Math.min(1, t.day * 1.5)) * 0.5);
     this.realTurf = m.theme.pattern < 4.5;
     this.tracks.clear();
     if (this.wear) {
@@ -362,18 +372,116 @@ export class Game {
     // capturing before that links every program on the spot, which stalls the load)
     if (this.warmed) this.capture();
   }
-  /** the stadium captured into the reflections of the cars and the ball */
-  private capture(): void {
+  /** a light on everything: the stage, the arena, and what the game itself keeps of it */
+  private dress(t: TimeLook, m: MapLook): void {
+    const wx = t.wx ?? 'clear';
+    carNight.value = 1 - Math.min(1, t.day * 1.4);
+    // (how bright an explosion's smoke stands at this hour)
+    FX_AIR.value.setRGB(0.55, 0.57, 0.7).lerp(new THREE.Color(1.9, 1.86, 1.85), 1 - carNight.value).multiplyScalar(this.stage.lean ? 1.5 : 1);
+    this.stage.setLook(t, m);
+    this.arena.setLook(t, m);
+    this.snowy = m.theme.frost > 0.5;
+    this.wetK = !this.snowy && raining(wx) ? (wx === 'storm' ? 1 : 0.8) : 0;
+    this.dayK = t.day;
+    this.dropCol.setRGB(0.75, 0.8, 0.88).multiplyScalar((0.55 + 0.45 * Math.min(1, t.day * 1.5)) * 0.5);
+    // the weather's sound: the rain's hiss, and the wind (a gale's howl in a blizzard, a moan under a storm)
+    this.rainK = this.snowy || !raining(wx) ? 0 : wx === 'storm' ? 1 : 0.6;
+    this.windK = wx === 'blizzard' || (this.snowy && wx === 'storm') ? 0.7 : wx === 'storm' ? 0.35 : this.snowy && wx === 'rain' ? 0.25 : 0;
+    this.stormK = wx === 'storm' ? 1 : 0;
+  }
+  private rainK = 0;
+  private windK = 0;
+  private stormK = 0;
+
+  private readonly wreck = new Wreck();
+  // ---- the light moving through a match (daylight.ts)
+  private readonly day: Daylight;
+  private dayT = 0;
+  private dayP = 0;
+  private capT = 0;
+  private legT = 0;
+  /** dev/test hook: the light held at this point of the plan */
+  dayAt: number | null = null;
+  /** how far through the match it is: the rules' clock, so everyone in it is at the same point */
+  private dayGoal(): number {
+    if (this.dayAt !== null) return this.dayAt;
+    const w = this.world;
+    // (free play has no clock: a leg of the day every four minutes, one after another)
+    if (w.opts.freeplay) return Math.min(1, (this.time - this.legT) / 240);
+    return w.overtime || w.phase === 'end' ? 1 : THREE.MathUtils.clamp(1 - w.clock / Math.max(1, w.opts.minutes * 60), 0, 1);
+  }
+  private dayStep(dt: number): void {
+    const d = this.day;
+    const live = this.mode !== 'attract' && !this.inStudio && !this.inGarage && this.dressed;
+    if (!live) {
+      if (!d.on) return;
+      // (out of the match: the light as it's set, standing still)
+      this.lookKey = '';
+      this.setLook(...this.lookArgs);
+      return;
+    }
+    const P = this.plan, id = this.stage.map.id;
+    if (!d.on) {
+      if (!this.warmed || !planMoves(P) || this.lookKey !== id + P.t0 + P.w0 || !Daylight.ready(id, P)) return;
+      if (this.world.opts.freeplay) this.legT = this.time;
+      this.dayP = this.dayGoal();
+      this.stage.quiet = true;
+      d.begin(id, P, this.dayP, (t, m) => this.dress(t, m));
+      this.stage.quiet = false;
+      this.arena.bake(this.stage.renderer);
+      this.weather = d.front > 0.5 ? P.w1 : P.w0;
+      this.carSky();
+      this.dayT = 0;
+      // (the first round of reflections as soon as it's begun: till it's in, the ones it started with)
+      this.capT = 9;
+      return;
+    }
+    this.dayT += dt;
+    if (this.dayT < (this.stage.lean ? 0.12 : 0.05)) return;
+    // (the clock can jump, for a guest joining or a goal in the last second: the light never does)
+    const goal = this.dayGoal(), most = this.dayAt !== null ? 1 : this.dayT * 0.025;
+    this.capT += this.dayT;
+    this.dayT = 0;
+    const was = this.dayP;
+    this.dayP += THREE.MathUtils.clamp(goal - this.dayP, -most, most);
+    if (Math.abs(this.dayP - was) > 1e-6) {
+      d.set(this.dayP);
+      this.arena.bake(this.stage.renderer);
+      this.carSky();
+      const wx = d.front > 0.5 ? P.w1 : P.w0;
+      if (wx !== this.weather) {
+        this.weather = wx;
+        this.boardNews([[wx === 'clear' ? 'SKIES CLEARING' : `${WEATHERS[wx].name.toUpperCase()} MOVING IN`, BOARD.gold]]);
+      }
+    }
+    if (this.world.opts.freeplay && this.dayAt === null && this.dayP > 0.9999) {
+      // (the next leg of the day, from where this one ended)
+      this.plan = rollPlan(id, asTimePick(this.lookArgs[1]), asPick(this.lookArgs[2]), Math.random, P.t1, P.w1);
+      this.lookKey = '';
+      this.setLook(...this.lookArgs);
+    }
+  }
+  /** what's kept out of the reflections: the cars, the ball, the effects, what flies about */
+  private readonly unseen = (): THREE.Object3D[] => {
     const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.ribbonBatch.mesh, ...this.arena.movers];
     if (this.showcase) hide.push(this.showcase.group);
+    return hide;
+  };
+  /** the stadium captured into the reflections of the cars and the ball */
+  private capture(): void {
+    const hide = this.unseen();
     // (the city's wet deck mirrors the towers: captured first, so what the cars reflect has it too)
     WORLD_U.uCityOn.value = 0;
     if (this.stage.map.mirror) {
       WORLD_U.uCity.value = this.stage.captureMirror([...hide, ...this.arena.mirrorHides]);
       WORLD_U.uCityOn.value = 1;
     }
-    this.reflect = this.stage.captureEnv(hide);
+    this.mirrorOf(this.stage.captureEnv(hide));
     this.carSky();
+  }
+  /** the cars and the ball reflect this */
+  private mirrorOf(env: THREE.Texture | null): void {
+    this.reflect = env;
     for (const v of this.views) v.setEnv(this.reflect);
     this.showcase?.setEnv(this.reflect);
     const bm = this.ball.mesh.material as THREE.MeshStandardMaterial;
@@ -403,6 +511,7 @@ export class Game {
   private track: Tracker | null = null;
 
   private setup(roster: Player[], authority: boolean): void {
+    this.endParty();
     this.track = this.mode === 'offline' || this.mode === 'host' || this.mode === 'guest' ? new Tracker() : null;
     for (const v of this.views) this.field.remove(v.group);
     this.views = [];
@@ -517,12 +626,14 @@ export class Game {
     this.pilot = import.meta.env.DEV && this.q.get('pilot') ? new Bot(0, 0.8) : null;
     // (a fresh seed each match: kickoff spots and Heatseeker's serves differ from game to game)
     this.world.seed = (Math.random() * 1e9) | 0;
-    this.world.start({ minutes, mode, mut: asMut(this.ui.profile.mut) });
+    this.world.start({ minutes, mode, mut: asMut(this.ui.profile.mut) }, this.q.get('intro') === '0' ? 0 : INTRO);
     this.enterMatch();
   }
 
   freeplay(): void {
     this.mode = 'freeplay';
+    this.reroll(this.q.get('map') ?? this.ui.profile.map);
+    if (!this.inStudio) this.myLook();
     this.setup([{ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), paint: this.ui.carPaint(), rt: myRatings(), owner: 'local' }], true);
     this.me = 0;
     this.world.start({ freeplay: true, unlimitedBoost: true });
@@ -740,7 +851,8 @@ export class Game {
     if (this.world.heatOn) this.keeperUntil = this.time + 9;
     this.seenKeeper = -2;
     // (a random roll: say what came up)
-    const said = this.pickNow === 'random' && !this.stage.map.still ? `Weather: ${WEATHERS[this.weather].name}` : '';
+    // (not where the look round the arena says it)
+    const said = this.world.phaseT <= 3.01 && (this.pickNow === 'random' || this.pickNow === 'dynamic') && !this.stage.map.still ? `Weather: ${WEATHERS[this.weather].name}` : '';
     const mt = mutText(this.world.opts.mut);
     if (mt) this.ui.toast(`${said ? said + ' · ' : ''}${this.world.heatOn ? 'Heatseeker · ' : ''}${mt}`, 3600);
     else if (this.world.heatOn) this.ui.toast(`${said ? said + ' · ' : ''}Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.`, 5200);
@@ -836,9 +948,11 @@ export class Game {
     ui.onLobbyOpt = (o) => {
       if (!this.host || !this.lobby) return;
       Object.assign(this.lobby, o);
-      if (o.weather === 'random' || o.map) {
-        this.reroll(this.lobby.map);
-        this.lobby.rolled = this.rolled;
+      if (o.weather || o.time || o.map) {
+        // (what the lobby stands under is how the next match would begin)
+        this.reroll(this.lobby.map, asTimePick(this.lobby.time), asPick(this.lobby.weather));
+        this.lobby.plan = this.plan;
+        this.lobby.rolled = this.plan.w0;
       }
       if (o.map || o.time || o.weather) this.lobbyLook(this.lobby);
       this.pushLobby();
@@ -883,6 +997,7 @@ export class Game {
   private qcNext = 0;
 
   private action(a: 'ballcam' | 'pause' | 'board' | 'boardUp' | 'skip' | 'skipReplay' | 'chat1' | 'chat2' | 'chat3' | 'chat4' | 'keeper'): void {
+    if (this.partyEnd && (a === 'skip' || a === 'pause')) return this.partyEnd();
     // Esc / Options closes the controls screen first
     if (a === 'pause' && this.ui.bindsOpen()) {
       this.ui.root.querySelector<HTMLElement>('#b-done')!.click();
@@ -1009,7 +1124,7 @@ export class Game {
         map: this.ui.profile.map,
         time: this.ui.profile.time,
         weather: this.ui.profile.weather,
-        rolled: this.rolled,
+        rolled: this.plan.w0,
       };
       this.ui.onlineMsg('');
       this.ui.showMenu(false);
@@ -1298,8 +1413,9 @@ export class Game {
     const seed = (Math.random() * 1e9) | 0;
     this.netSeed = seed;
     // (Random weather: rolled for this match and sent to everyone before it starts)
-    this.reroll(L.map);
-    L.rolled = this.rolled;
+    this.reroll(L.map, asTimePick(L.time), asPick(L.weather));
+    L.plan = this.plan;
+    L.rolled = this.plan.w0;
     this.lobbyLook(L);
     this.pushLobby();
     this.host.newMatch();
@@ -1308,7 +1424,7 @@ export class Game {
     this.setup(roster, true);
     this.me = roster.findIndex((p) => p.owner === 'host');
     this.world.seed = seed;
-    this.world.start({ minutes: L.minutes, mode: L.mode ?? 'soccar', mut: asMut(L.mut) });
+    this.world.start({ minutes: L.minutes, mode: L.mode ?? 'soccar', mut: asMut(L.mut) }, INTRO);
     this.enterMatch();
     this.pushLobby();
   }
@@ -1808,6 +1924,7 @@ export class Game {
       case 'dodge': {
         const c = w.cars[e.car];
         if (c && playing) this.audio.whoosh(att(c.pos.x, c.pos.y, c.pos.z) * (e.car === this.me ? 1 : 0.6), pan(c.pos.x, c.pos.y), e.t === 'dodge');
+        if (c) this.thrust(c, e.t === 'dodge');
         if (c && e.t === 'jump' && c.pos.z < 60) for (let k = 0; k < 10; k++) this.fx.smoke({ x: c.pos.x + (Math.random() - 0.5) * 80, y: c.pos.y + (Math.random() - 0.5) * 80, z: 6, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, vz: 40, r: 0.4, g: 0.42, b: 0.38, life: 0.7, size: 70, grow: 120, drag: 3 });
         break;
       }
@@ -1837,6 +1954,11 @@ export class Game {
       }
       case 'demo': {
         this.fx.demo(e.x, e.y, e.z);
+        {
+          const v = this.views[e.car], cv = w.cars[e.car]?.vel;
+          const main = v && v.paintLook.main >= 0 ? v.paintLook.main : TEAM_COLORS[w.players[e.car]?.team ?? 0];
+          this.wreck.burst(e.x, e.y, e.z, cv ?? { x: 0, y: 0, z: 0 }, new THREE.Color(main), new THREE.Color(v?.loadout.accent ?? 0xffffff));
+        }
         if (playing) this.audio.explosion(att(e.x, e.y, e.z), pan(e.x, e.y), false);
         if (playing && e.by >= 0) this.news(`${name(e.by)} demolished ${name(e.car)}`, w.players[e.by]?.team ?? -1);
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(30, 0.5);
@@ -1906,6 +2028,30 @@ export class Game {
     }
   }
 
+  /** the jump jets: four short blasts out of the car's belly; in a flip, out of the side it's thrown from */
+  private thrust(c: World['cars'][number], dodge: boolean): void {
+    const f = c.rot.f, l = c.rot.l, u = c.rot.u, lean = this.stage.lean;
+    const white = new THREE.Color(1.9, 2.1, 2.5);
+    let dx = -u.x, dy = -u.y, dz = -u.z;
+    if (dodge) {
+      // (thrown the way the stick points: the blast goes the other way)
+      const a = -c.input.pitch, b = c.input.yaw || c.input.roll, n = Math.hypot(a, b) || 1;
+      dx = (-f.x * a + l.x * b) / n - u.x * 0.25;
+      dy = (-f.y * a + l.y * b) / n - u.y * 0.25;
+      dz = (-f.z * a + l.z * b) / n - u.z * 0.25;
+    }
+    for (const sx of [-1, 1])
+      for (const sl of [-1, 1]) {
+        const x = c.pos.x + f.x * 42 * sx + l.x * 30 * sl - u.x * 8, y = c.pos.y + f.y * 42 * sx + l.y * 30 * sl - u.y * 8, z = c.pos.z + f.z * 42 * sx + l.z * 30 * sl - u.z * 8;
+        for (let k = 0; k < (lean ? 1 : 3); k++) {
+          const v = 620 + Math.random() * 420, j = () => (Math.random() - 0.5) * 150;
+          this.fx.streak(x, y, z, c.vel.x + dx * v + j(), c.vel.y + dy * v + j(), c.vel.z + dz * v + j(), white, 0.16, 0.05, 2, 0, 8);
+        }
+        this.fx.smoke({ x, y, z: Math.max(6, z), vx: c.vel.x * 0.5 + dx * 260, vy: c.vel.y * 0.5 + dy * 260, vz: c.vel.z * 0.5 + dz * 260, r: 0.8, g: 0.84, b: 0.9, life: 0.28, size: 22, grow: 130, drag: 4 });
+      }
+    if (!dodge && c.pos.z > 90) this.fx.shock(c.pos.x - u.x * 14, c.pos.y - u.y * 14, c.pos.z - u.z * 14, 130, 0.24, white, [u.x, u.y, u.z]);
+  }
+
   /** a line in the kill feed that also goes up on the stadium's LED boards */
   private news(text: string, team: number): void {
     this.ui.feed(text, team);
@@ -1957,7 +2103,6 @@ export class Game {
     const w = this.world;
     const winner = w.score[0] > w.score[1] ? 0 : 1;
     const rows = w.players.map((p, i) => ({ name: p.name, team: p.team, st: w.stats[i], me: i === this.me }));
-    this.controls.enabled = false;
     // the analysis of your match, added to your career
     let report: MatchReport | null = null;
     if (this.track && this.me >= 0 && w.players[this.me] && (this.mode === 'offline' || this.mode === 'host' || this.mode === 'guest')) {
@@ -1967,13 +2112,33 @@ export class Game {
       this.ui.career();
     }
     this.track = null;
-    setTimeout(() => {
-      this.endKeys();
+    // the winners on their stands, then the scores (at once if you ask: skip, or Enter)
+    this.endParty();
+    this.endKeys();
+    const mvp = w.players.map((p, i) => i).filter((i) => w.players[i].team === winner).sort((a, b) => w.stats[b].score - w.stats[a].score);
+    const party = (this.party = new Party(this.field, this.views, mvp, winner, this.me, this.fx, (k) => this.audio.whoosh(0.35, 0, k === 'flip')));
+    this.controls.enabled = true;
+    const mine = this.me >= 0 && w.players[this.me]?.team === winner;
+    this.ui.winners({
+      team: winner,
+      score: w.score,
+      names: party.order.map((i) => ({ name: w.players[i].name, mvp: i === mvp[0], pts: w.stats[i].score, me: i === this.me })),
+      apart: party.apart(this.stage.camera.aspect),
+      hint: this.controls.lastPad ? '' : `${mine ? `${keyName(this.ui.profile.binds.jump[0])} to jump, again in the air to flip · ` : ''}${keyName(this.ui.profile.binds.reset[0]) || 'Esc'} for the scores`,
+    });
+    this.audio.cheer('save');
+    const mode = this.mode;
+    const done = (this.partyEnd = () => {
+      if (this.party !== party || this.partyEnd !== done || this.mode !== mode) return;
+      this.partyEnd = null;
+      this.controls.enabled = false;
+      this.ui.winners(null);
       if (this.mode === 'offline') this.ui.end(winner, rows, w.score, 'Play again', 'Main menu', report);
       else if (this.mode === 'host') this.ui.end(winner, rows, w.score, 'Back to lobby', 'Close lobby', report);
       else this.ui.end(winner, rows, w.score, null, 'Leave lobby', report);
-    }, 1800);
-    if (this.me >= 0 && w.players[this.me]) this.ui.banner(w.players[this.me].team === winner ? 'Victory' : 'Defeat', `${w.score[0]} – ${w.score[1]}`, winner, 1800);
+      this.unlockPointer();
+    });
+    setTimeout(done, PARTY * 1000);
   }
 
   // ------------------------------------------------------------------ replays
@@ -2212,7 +2377,18 @@ export class Game {
         const pos = tv3.set(p.x + (c.pos.x - p.x) * alpha + off.p.x, p.y + (c.pos.y - p.y) * alpha + off.p.y, p.z + (c.pos.z - p.z) * alpha + off.p.z);
         const q = carQuat(c, new THREE.Quaternion());
         q.copy(this.prev[i].q).slerp(q, alpha).premultiply(off.q);
+        if (this.party) continue;
         v.update(c, pos, q, dt, this.time);
+        // down off a jump: dust (or the wet) knocked out from under it, harder the harder it lands
+        if (v.landed > 0) {
+          const hard = v.landed;
+          v.landed = 0;
+          if (hard > 260 && pos.z < 60 && w.phase !== 'countdown') {
+            const k = Math.min(1, hard / 1100), c0 = this.snowy ? [0.8, 0.84, 0.9] : this.wetK > 0.3 ? [0.55, 0.6, 0.66] : this.realTurf ? [0.3, 0.33, 0.2] : [0.34, 0.35, 0.38];
+            this.fx.dust(pos.x, pos.y, Math.round((this.stage.lean ? 5 : 12) * (0.5 + k)), 260 + 420 * k, 36 + 34 * k, c0[0], c0[1], c0[2], 0.5 + 0.3 * k);
+            if (i === this.me && this.mode !== 'attract') this.audio.bounce(hard * 0.45, 0.5, 0);
+          }
+        }
         v.showTag(i !== this.me);
         // (Chromebook mode: far cars drawn with their far meshes)
         if (this.stage.lean) {
@@ -2234,6 +2410,10 @@ export class Game {
         }
         if (c.bodyTouch && c.vel.len() > 900 && Math.random() < 0.5) this.fx.burst(sv.x, sv.y, sv.z, 4, 600, new THREE.Color(2.6, 1.8, 0.8), 14, 0.3, 650);
       }
+      if (this.party) {
+        this.ball.mesh.visible = this.ball.glow.visible = this.ball.shadow.visible = false;
+        for (const j of this.party.update(dt, this.time, this.controls.read())) this.trail(j.i, j.pos, j.q, new V3(), 0.5);
+      }
       // camera (the garage hides the match still playing behind it, its sparks too)
       this.fx.group.visible = !(this.inGarage);
       this.gfx.group.visible = !this.fx.group.visible;
@@ -2245,6 +2425,12 @@ export class Game {
         this.stage.camera.fov = this.dbgCam.fov;
         this.stage.camera.updateProjectionMatrix();
         placeCam(this.stage.camera, this.dbgCam.pos, this.dbgCam.look);
+      } else if (this.party) {
+        const cam = this.stage.camera, sh = this.party.shot(cam.aspect);
+        cam.fov = sh.fov;
+        cam.updateProjectionMatrix();
+        placeCam(cam, sh.pos, sh.look);
+        this.cam.pos.copy(sh.pos);
       } else if (this.mode === 'attract' || this.me < 0) this.tvCamera(bp, dt);
       else {
         const c = w.cars[this.me];
@@ -2272,6 +2458,7 @@ export class Game {
           if (c.demoTimer < 0.1) this.cam.snap(this.camTarget());
         }
         this.cam.apply(this.stage.camera, dt);
+        this.opening();
       }
     }
 
@@ -2294,6 +2481,7 @@ export class Game {
     // (the replay's last shot is in slow motion: the blast in it too)
     this.fx.update(replaying && this.clipBoom ? dt * Math.min(0.62, this.speedAt(this.clipGi + 2)) : dt);
     this.gfx.update(dt);
+    this.wreck.update(replaying ? dt * 4 : dt);
     this.updateRibbons();
     this.flashK = Math.max(0, this.flashK - dt * 1.4);
     // the lens streaks round the edges as your car goes supersonic
@@ -2324,17 +2512,15 @@ export class Game {
     this.arena.update(this.time, w.pads, this.excite, w.score, this.ui.clockText(w.clock, w.overtime));
     // the weather: lightning (the sky, the arena and the rain lit, thunder after), the rain's hiss
     {
-      const storm = this.weather === 'storm';
-      const lt = this.lightning.update(this.time, storm && !this.inStudio);
+      const lt = this.lightning.update(this.time, this.stormK > 0.6 && !this.inStudio);
       this.stage.lightning(lt.flash, lt.bolt, this.lightning.strike?.az ?? 0, lt.fresh?.seed);
       this.arena.flash(lt.flash);
       if (lt.fresh) this.audio.thunder(0.4 + lt.fresh.dist * 3.2, lt.fresh.dist < 0.55);
-      const wetHere = raining(this.weather) && !this.snowy;
-      this.audio.rain(this.inStudio || !wetHere ? 0 : this.weather === 'storm' ? 1 : 0.6);
-      // (the wind: a gale's howl in a blizzard or a snowstorm, a moan under a storm)
-      this.audio.wind(this.inStudio ? 0 : this.weather === 'blizzard' || (this.snowy && this.weather === 'storm') ? 0.7 : this.weather === 'storm' ? 0.35 : this.snowy && this.weather === 'rain' ? 0.25 : 0);
+      this.audio.rain(this.inStudio ? 0 : this.rainK);
+      this.audio.wind(this.inStudio ? 0 : this.windK);
     }
     this.updateBoards(dt);
+    this.dayStep(dt);
 
     // hud + sound
     if (this.mode !== 'attract') {
@@ -2386,6 +2572,12 @@ export class Game {
     }
     shadowsEnd(this.time);
     this.arena.see(this.stage.camera.position);
+    // (a light on the move: the reflections follow it, a slice a frame, a round of them every eight seconds)
+    if (this.day.on && !this.stage.lean && this.capT > 8 && this.stage.recapture(this.unseen)) {
+      this.capT = 0;
+      if (this.reflect !== this.stage.movingEnv) this.mirrorOf(this.stage.movingEnv);
+      this.carSky();
+    }
     this.stage.render(dt);
     this.padsPrev.set(w.pads);
   }
@@ -2657,6 +2849,53 @@ export class Game {
     this.dbgCam = p && l ? { pos: new V3(p[0], p[1], p[2]), look: new V3(l[0], l[1], l[2]), fov } : null;
   }
 
+  /** before the first kickoff: round the arena from the far corner and down in behind your car as the count starts */
+  private introOn = false;
+  private opening(): void {
+    const w = this.world, wait = w.phaseT - 3;
+    const on = w.phase === 'countdown' && wait > 0 && !w.overtime && !w.opts.freeplay && !w.score[0] && !w.score[1] && w.clock > w.opts.minutes * 60 - 0.05 && !this.paused;
+    if (on !== this.introOn) {
+      this.introOn = on;
+      const P = this.plan, L = this.stage.map, sky: string[] = [];
+      if (on) {
+        const t0 = TIMES[P.t0].name, t1 = TIMES[P.t1].name.toLowerCase(), w0 = WEATHERS[P.w0].name, w1 = WEATHERS[P.w1].name.toLowerCase();
+        if (!L.always) sky.push(P.t0 === P.t1 ? t0 : `${t0} into ${t1}`);
+        if (!L.still) sky.push(P.w0 === P.w1 ? (P.w0 === 'clear' ? 'clear skies' : w0.toLowerCase()) : `${P.w0 === 'clear' ? 'clear' : w0.toLowerCase()}, then ${P.w1 === 'clear' ? 'clearing' : w1}`);
+        else sky.push(L.always === 'sunset' ? 'sundown' : 'still water');
+      }
+      const say = sky.join(', ');
+      const of = (t: number) => w.players.filter((p) => p.team === t).map((p) => p.name);
+      this.ui.intro(on ? { place: L.name, sky: say.charAt(0).toUpperCase() + say.slice(1), teams: [of(0), of(1)], me: w.players[this.me]?.name ?? '' } : null);
+    }
+    if (!on) return;
+    const cam = this.stage.camera, me = w.cars[this.me].pos;
+    const u = THREE.MathUtils.clamp(1 - wait / INTRO, 0, 1), e = THREE.MathUtils.smootherstep(u, 0, 1);
+    const sy = Math.sign(me.y) || -1, sx = Math.sign(me.x) || 1;
+    const at = cam.position, q = cam.quaternion, fov = cam.fov;
+    // (a curve: the far corner, over the middle, in behind the car)
+    const a = new THREE.Vector3(-sx * 3300 * S, 1680 * S, sy * 3700 * S), b = new THREE.Vector3(sx * 2900 * S, 1150 * S, -sy * 900 * S);
+    const p = a.multiplyScalar((1 - e) * (1 - e)).addScaledVector(b, 2 * e * (1 - e)).addScaledVector(at, e * e);
+    const l = new THREE.Vector3(0, 420 * S, -sy * 2600 * S).lerp(new THREE.Vector3(me.x * S, 120 * S, -me.y * S), THREE.MathUtils.smoothstep(u, 0.15, 0.8));
+    const own = q.clone();
+    at.copy(p);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(l);
+    q.slerp(own, THREE.MathUtils.smootherstep(u, 0.6, 1));
+    cam.fov = THREE.MathUtils.lerp(62, fov, e);
+    cam.updateProjectionMatrix();
+  }
+
+  /** the winners' show (party.ts), from the last whistle till the next match or the menu */
+  private party: Party | null = null;
+  private partyEnd: (() => void) | null = null;
+  private endParty(): void {
+    this.partyEnd = null;
+    if (!this.party) return;
+    this.party.end();
+    this.party = null;
+    this.ui.winners(null);
+  }
+
   /** the broadcast camera (menu backdrop, spectating): high on the side, tracking the ball */
   private tvCam = new V3(-5200, 0, 2200);
   private tvLook = new V3();
@@ -2816,6 +3055,8 @@ export class Game {
     await this.stage.compile(this.stage.scene);
     if (!this.stage.lean) this.capture();
     this.stage.render(0.016);
+    // (the programs a moving light's reflections need, made now and not in a match)
+    this.stage.warmMoving(this.unseen);
     this.stage.expectLit = true;
     // everything else (explosions, sparks, the other paints) compiles behind the menu, on throwaway
     // copies off the scene: the programs are shared by everything that draws the same way

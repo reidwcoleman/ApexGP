@@ -5,6 +5,7 @@ import { N8AOPostPass } from 'n8ao';
 import { chromebook } from '../../core/chromebook';
 import { BoostGrade, GRADE_U, LEAN_GRADE_IDS, leanToneMappingGLSL, setLeanGrade } from './grade.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
+import type { LightSlot } from './arena.ts';
 import { fieldSpan, fieldSun } from './sun.ts';
 import { fetchSky, hangSky, PHOTO_GLSL, PHOTO_U, DYE_GLSL, MIST_GLSL } from './skies.ts';
 
@@ -102,6 +103,8 @@ export class Stage {
   /** the colour grade, per time of day (real-computer mode) */
   readonly grade = new BoostGrade();
   private graded = false;
+  /** looks set only to be read (daylight.ts): no image light made for them */
+  quiet = false;
   /** 0…1: how fast the camera's car is going (the lens streaks at supersonic) */
   speed = 0;
   ao: N8AOPostPass | null = null;
@@ -301,11 +304,11 @@ export class Stage {
   /** a time of day (and the arena, for the image light and the city glow) */
   setLook(t: TimeLook, map: MapLook = this.map): void {
     this.look = t;
+    this.rolling = false;
     this.settling = Math.max(this.settling, this.lean ? 1.5 : 4);
     // (rain and storms get their own grade by day: cooler, flatter, a little desaturated)
     // (and overcast, fog and a blizzard theirs)
-    const own = t.wx === 'rain' || t.wx === 'storm' || t.wx === 'cloudy' || t.wx === 'fog' || t.wx === 'blizzard';
-    this.grade.setLook(own ? (t.day > 0.2 ? t.wx! : 'night') : t.id, !this.graded);
+    this.grade.setLook(gradeOf(t), !this.graded);
     if (this.lean) {
       const k = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number]));
       this.renderer.toneMappingExposure = k + 1;
@@ -355,7 +358,7 @@ export class Stage {
     this.fill.intensity = t.fillI;
     this.bloom.intensity = t.bloom;
     this.bloom.luminanceMaterial.threshold = t.bloomThreshold;
-    if (!this.lean) sc.environment = this.envFor(t, map);
+    if (!this.lean && !this.quiet) sc.environment = this.envFor(t, map);
     sc.environmentIntensity = t.envI;
     // (Chromebook mode: no image light on the stadium: its lookups on every lit pixel of the pitch, the
     // stands and the walls are the biggest cost left. The sky light takes its share instead; the cars
@@ -422,6 +425,99 @@ export class Stage {
     return env;
   }
 
+  // ---- a light on the move (daylight.ts)
+  /** the numbers its light is made of, and the sun's (colour times strength) */
+  light(): { rest: LightSlot[]; sun: LightSlot[] } {
+    const u = this.skyU, fog = this.scene.fog as THREE.FogExp2, bl = this.bloom, lm = bl.luminanceMaterial, sc = this.scene, h = this.hemi, f = this.fill, key = this.key;
+    const num = <T extends object>(o: T, k: keyof T): LightSlot => ({ get: () => o[k] as number, set: (v) => void ((o[k] as number) = v) });
+    const lit = (i: 'r' | 'g' | 'b'): LightSlot => ({ get: () => key.color[i] * key.intensity, set: (v) => void (this.keyRGB[i] = v) });
+    return {
+      rest: [
+        u.uZen, u.uHor, u.uGlow, u.uSunCol, u.uCloud, u.uCloudLit, u.uCloudShade, u.uStars, u.uLift, u.uAurora, u.uRays, u.uDeck, u.uStorm, u.uMist, PHOTO_U.uPhotoWind,
+        { value: fog.color }, num(fog, 'density'), { value: h.color }, { value: h.groundColor },
+        { get: () => this.hemiBase, set: (v) => void (this.hemiBase = h.intensity = v) },
+        { value: f.color }, num(f, 'intensity'), num(sc, 'environmentIntensity'), num(bl, 'intensity'), num(lm, 'threshold'),
+        ...(this.lean ? GRADE_U.value.map((v) => ({ value: v })) : []),
+      ],
+      sun: [u.uDisc, lit('r'), lit('g'), lit('b')],
+    };
+  }
+  private keyRGB = new THREE.Color();
+  /** the light as it stands now: where it comes from, where the sun's seen, whose grade (each with its share) */
+  relight(t: TimeLook, dir: [number, number, number], sun: THREE.Vector3, grade: [TimeLook, number][], turn: number): void {
+    this.look = t;
+    this.skyU.uSun.value.copy(sun);
+    const c = this.keyRGB, k = Math.max(c.r, c.g, c.b, 1e-4);
+    this.key.color.setRGB(c.r / k, c.g / k, c.b / k);
+    this.key.intensity = k;
+    this.key.position.set(...dir).multiplyScalar(150);
+    if (this.lean) this.renderer.toneMappingExposure = turn;
+    else {
+      fieldSpan(this.key, Math.max(64, 64 / Math.max(0.35, dir[1])));
+      this.grade.blend(grade.map(([g, w]) => [gradeOf(g), w]));
+    }
+  }
+  /** what's seen in the paint and the glass, brought up to date while the light moves: a face of the cube a frame,
+   * then its soft copies, then the image light, so that no one frame has to do it all. True when a round's done */
+  private moving: { cube: THREE.WebGLCubeRenderTarget; cam: THREE.CubeCamera; pm: THREE.PMREMGenerator; soft: THREE.WebGLRenderTarget | null; env: THREE.WebGLRenderTarget | null; step: number } | null = null;
+  recapture(hide: () => THREE.Object3D[]): boolean {
+    if (this.lean) return false;
+    const r = this.renderer;
+    if (!this.moving) {
+      const cube = new THREE.WebGLCubeRenderTarget(this.quality === 2 ? 1024 : 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+      const cam = new THREE.CubeCamera(0.5, 6000, cube);
+      cam.position.set(0, 2.5, 0);
+      this.moving = { cube, cam, pm: new THREE.PMREMGenerator(r), soft: null, env: null, step: 0 };
+    }
+    const m = this.moving;
+    const face = (i: number) => {
+      const off = hide(), was = off.map((o) => o.visible), fog = this.scene.fog as THREE.FogExp2, dens = fog.density, sh = r.shadowMap.autoUpdate, prev = r.getRenderTarget();
+      if (m.cam.coordinateSystem !== r.coordinateSystem) {
+        m.cam.coordinateSystem = r.coordinateSystem;
+        m.cam.updateCoordinateSystem();
+      }
+      m.cam.updateMatrixWorld();
+      off.forEach((o) => (o.visible = false));
+      fog.density = 0;
+      r.shadowMap.autoUpdate = false;
+      // (its mips once, when the last face is in)
+      m.cube.texture.generateMipmaps = i === 5;
+      r.setRenderTarget(m.cube, i);
+      r.render(this.scene, m.cam.children[i] as THREE.Camera);
+      r.setRenderTarget(prev);
+      r.shadowMap.autoUpdate = sh;
+      fog.density = dens;
+      off.forEach((o, k) => (o.visible = was[k]));
+    };
+    const soften = () => {
+      m.soft = m.pm.fromCubemap(m.cube.texture, m.soft);
+    };
+    const light = () => {
+      const old = m.env;
+      m.env = this.envMap(this.look, this.map, m.pm);
+      this.scene.environment = m.env.texture;
+      old?.dispose();
+    };
+    if (m.step < 6) face(m.step);
+    else if (m.step === 6) soften();
+    else light();
+    m.step = (m.step + 1) % 8;
+    // (only ever a whole one shown)
+    if (m.step === 0) this.raw = m.cube.texture;
+    return m.step === 0;
+  }
+  /** one round of it with nothing to show for it, so its programs are there when a match needs them */
+  warmMoving(hide: () => THREE.Object3D[]): void {
+    if (this.lean) return;
+    const raw = this.raw, env = this.scene.environment;
+    for (let k = 0; k < 8; k++) this.recapture(hide);
+    this.raw = raw;
+    this.scene.environment = env;
+  }
+  get movingEnv(): THREE.Texture | null {
+    return this.moving?.soft?.texture ?? null;
+  }
+
   /** the city seen from the middle of the pitch, in a cube with every mip: what the wet deck and the
    * streets mirror (captured again whenever its light changes) */
   private mirrorRT: THREE.WebGLCubeRenderTarget | null = null;
@@ -468,7 +564,7 @@ export class Stage {
     const k = t.id + (t.wx ?? '') + '/' + map.id + PHOTO_U.uPhoto.value;
     let e = this.envCache.get(k);
     if (!e) {
-      e = this.envMap(t, map);
+      e = this.envMap(t, map).texture;
       this.envCache.set(k, e);
     }
     return e;
@@ -744,7 +840,8 @@ export class Stage {
   }
 
   /** the image light: this sky, the stands as a band round the horizon, floodlights when on, the pitch */
-  private envMap(t: TimeLook, map: MapLook): THREE.Texture {
+  private envWas: THREE.Scene | null = null;
+  private envMap(t: TimeLook, map: MapLook, pm0: THREE.PMREMGenerator | null = null): THREE.WebGLRenderTarget {
     const es = new THREE.Scene();
     // (Chromebook mode under a photograph: the screen's own light sky, not the drawn one's long shader)
     es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.leanSky && PHOTO_U.uPhoto.value ? this.leanSky : this.skyMat));
@@ -808,10 +905,18 @@ export class Stage {
         es.add(m);
       }
     }
-    const pm = new THREE.PMREMGenerator(this.renderer);
+    const pm = pm0 ?? new THREE.PMREMGenerator(this.renderer);
     const rt = pm.fromScene(es, 0.02);
-    pm.dispose();
-    return rt.texture;
+    if (!pm0) pm.dispose();
+    // (the last one's let go only now: with nothing using them, its programs would be made again every time)
+    this.envWas?.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.geometry.dispose();
+      if ((m.material as THREE.MeshBasicMaterial).isMeshBasicMaterial) (m.material as THREE.Material).dispose();
+    });
+    this.envWas = es;
+    return rt;
   }
 
   /** the sky for any time: a gradient dome with a horizon glow, the sun, drifting cumulus, stars */
@@ -857,11 +962,19 @@ export class Stage {
           float az = atan(d.z, d.x);
           float cl = 0.6;
           vec3 c;
-          if (uPhoto > 0.5) {
+          #ifdef BB_CUBE
+          // (the kept sky is the drawn one only: Chromebook mode puts the photograph's share over it itself)
+          const float ph = 0.0; const vec3 pc = vec3(0.0);
+          #else
+          float ph = uPhoto; vec3 pc = vec3(0.0);
+          if (ph > 0.001) {
             // a photographed sky (skies.ts), and the sun in it, which no photograph can hold
-            c = photoSky(d, uTime);
-            c += uSunCol * (pow(sd, 1600.0) * uDisc + pow(sd, 220.0) * min(uDisc, 1.0) * 0.55);
-          } else {
+            pc = photoSky(d, uTime);
+            pc += uSunCol * (pow(sd, 1600.0) * uDisc + pow(sd, 220.0) * min(uDisc, 1.0) * 0.55);
+          }
+          #endif
+          if (ph > 0.999) c = pc;
+          else {
           // the dome: zenith to horizon, the glow lying on the horizon (strongest toward the sun)
           c = mix(uHor, uZen, smoothstep(0.0, 0.6, pow(hp, 0.8)));
           float toward = pow(max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(uSun.x, 0.0, uSun.z) + 1e-4)), 0.0), 3.0);
@@ -988,12 +1101,13 @@ export class Stage {
             deckC = mix(deckC, uHor, veil * 0.5);
             c = mix(c, deckC, uDeck * smoothstep(-0.08, 0.1, h));
           }
+          c = mix(c, pc, ph);
           }
           #ifndef BB_CUBE
           ${SKY_BOLT}
           #endif
           // rays fanning out from a low sun through the gaps in the clouds
-          if (uRays > 0.01 && uPhoto < 0.5) {
+          if (uRays > 0.01 && ph < 0.999) {
             vec3 sv = normalize(uSun);
             vec3 ra = normalize(cross(sv, vec3(0.0, 1.0, 0.0)));
             vec3 rb = cross(ra, sv);
@@ -1001,7 +1115,7 @@ export class Stage {
             float ang = atan(dot(dl, rb), dot(dl, ra));
             float beams = pow(n2(vec2(ang * 9.0, 0.5 + uTime * 0.02)), 3.0) * 1.4 + pow(n2(vec2(ang * 23.0, 3.0)), 4.0);
             float near = pow(sd, 3.0) * (1.0 - pow(sd, 400.0));
-            c += uSunCol * beams * near * uRays * 0.35 * smoothstep(-0.05, 0.1, h);
+            c += uSunCol * beams * near * uRays * (1.0 - ph) * 0.35 * smoothstep(-0.05, 0.1, h);
           }
           // fog: the sky lost in the air (all of it at the horizon, most of it overhead), the sun a
           // soft glow through it
@@ -1046,14 +1160,17 @@ export class Stage {
           defines: { BB_GRADE: '' },
           uniforms: { ...this.skyU, tSky: { value: rt.texture }, uGr: GRADE_U },
           // (where to look in the photograph worked out at the dome's corners: it's a straight line between them)
-          vertexShader: `varying vec3 vP; varying vec2 vPh; uniform vec4 uPhotoSun;
-            void main(){ vP = position;
+          vertexShader: `varying vec3 vP; varying vec2 vPh, vPh2; uniform vec4 uPhotoSun, uPhotoSun2;
+            vec2 at(vec4 sun){
               float e = max((uv.y - 0.5) * 3.14159265, -0.069);
-              e = e < uPhotoSun.w ? e * uPhotoSun.y / uPhotoSun.w : uPhotoSun.y + (e - uPhotoSun.w) * (1.5708 - uPhotoSun.y) / (1.5708 - uPhotoSun.w);
-              vPh = vec2(0.5 - uv.x - uPhotoSun.z + uPhotoSun.x, 1.0 - (1.5708 - e) / 1.6406);
+              e = e < sun.w ? e * sun.y / sun.w : sun.y + (e - sun.w) * (1.5708 - sun.y) / (1.5708 - sun.w);
+              return vec2(0.5 - uv.x - sun.z + sun.x, 1.0 - (1.5708 - e) / 1.6406);
+            }
+            void main(){ vP = position;
+              vPh = at(uPhotoSun); vPh2 = at(uPhotoSun2);
               vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }`,
           fragmentShader: `${MIST_GLSL}${DYE_GLSL}
-            uniform sampler2D tPhoto; uniform float uPhoto; uniform vec3 uPhotoGain; uniform vec4 uPhotoSun; varying vec2 vPh;
+            uniform sampler2D tPhoto, tPhoto2; uniform float uPhoto, uPhotoMix; uniform vec3 uPhotoGain, uPhotoGain2; uniform vec4 uPhotoSun; varying vec2 vPh, vPh2;
             uniform float uMist; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uDisc;
             uniform samplerCube tSky; uniform float uCity; uniform float uLift; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
             varying vec3 vP;
@@ -1061,10 +1178,12 @@ export class Stage {
             float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
               return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
             void main(){ vec3 d = normalize(vP); float h = d.y;
-              if (uPhoto > 0.5) {
+              vec3 shot = vec3(0.0);
+              if (uPhoto > 0.001) {
                 // (a photograph: read straight off, no cube between)
                 vec3 c = texture2D(tPhoto, vPh).rgb;
                 c *= c * uPhotoGain;
+                if (uPhotoMix > 0.001) { vec3 b = texture2D(tPhoto2, vPh2).rgb; c = mix(c, b * b * uPhotoGain2, uPhotoMix); }
                 if (uPhotoDye > 0.5) c = dyed(c, d, uPhotoSun);
                 float sd = max(dot(d, uSun), 0.0), cl = 0.6;
                 c = mix(c, uHor, uMist * (1.0 - 0.3 * smoothstep(0.05, 0.9, h)));
@@ -1074,7 +1193,8 @@ export class Stage {
                 gl_FragColor = vec4(c, 1.);
                 #include <tonemapping_fragment>
                 #include <colorspace_fragment>
-                return;
+                if (uPhoto > 0.999) return;
+                shot = gl_FragColor.rgb;
               }
               vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb * (1.0 + 1.1 * uCity); float cl = sk.a;
               // (Chromebook mode's grade has no haze or bloom over it: by day the blue came out hard and dark)
@@ -1082,7 +1202,7 @@ export class Stage {
               c = mix(c, mix(c, vec3(dot(c, vec3(0.3, 0.45, 0.25))), 0.1) * mix(vec3(1.32), vec3(1.25, 1.75, 1.2), smoothstep(0.16, 0.5, (c.b - c.r) / max(c.b, 1e-3))), uLift);
               float az = atan(d.z, d.x);
               ${SKY_BOLT}
-              gl_FragColor = vec4(c, 1.); }`,
+              gl_FragColor = vec4(mix(c, shot, uPhoto), 1.); }`,
         })),
       );
     }
@@ -1099,9 +1219,11 @@ export class Stage {
    * whole cube at once when the look changes) */
   private skyCube: { rt: THREE.WebGLCubeRenderTarget; scene: THREE.Scene; cams: THREE.PerspectiveCamera[]; face: number; dirty: boolean } | null = null;
   private skyN = 0;
+  /** the light is moving and the drawn sky is (or is about to be) in it: its cube kept up with it */
+  rolling = false;
   private skyFaces(): void {
     const sc = this.skyCube;
-    if (!sc || PHOTO_U.uPhoto.value) return;
+    if (!sc || (PHOTO_U.uPhoto.value > 0.999 && !this.rolling)) return;
     const r = this.renderer;
     const prev = r.getRenderTarget();
     const rt = sc.rt;
@@ -1115,7 +1237,7 @@ export class Stage {
       sc.dirty = false;
     } else {
       // (fair weather's clouds hang still: they'd take minutes to cross the sky, and not a pass is spent on them)
-      if (this.skyU.uDeck.value < 0.05 && this.skyU.uAurora.value < 0.01) return;
+      if (!this.rolling && this.skyU.uDeck.value < 0.05 && this.skyU.uAurora.value < 0.01) return;
       // (not every frame: each strip is a pass of its own, which costs the browser more than the strip does)
       if (this.skyN++ % (this.skyU.uStorm.value > 0 ? 4 : 8)) return;
       rt.scissorTest = true;
@@ -1128,6 +1250,9 @@ export class Stage {
     r.setRenderTarget(prev);
   }
 }
+
+/** whose grade a light has: its weather's by day, else its time's */
+const gradeOf = (t: TimeLook): string => (t.wx === 'rain' || t.wx === 'storm' || t.wx === 'cloudy' || t.wx === 'fog' || t.wx === 'blizzard' ? (t.day > 0.2 ? t.wx : 'night') : t.id);
 
 /** where Chromebook mode keeps the resolution scale it settled on */
 const SCALE_KEY = 'boost.lean.scale';

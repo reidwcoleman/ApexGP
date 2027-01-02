@@ -68,13 +68,18 @@ export function underSky(t: TimeLook, map: MapLook): TimeLook {
 /** what the sky's shader reads (stage.ts puts these in with its own) */
 export const PHOTO_U = {
   tPhoto: { value: null as THREE.Texture | null },
-  /** 1 with a photograph up */
+  /** 1 with a photograph up, 0 under a drawn sky, between the two as one gives way to the other */
   uPhoto: { value: 0 },
   uPhotoGain: { value: new THREE.Vector3(1, 1, 1) },
   /** 1: its colours are the temple's (dyed, below) */
   uPhotoDye: { value: 0 },
   /** where the sun is in the picture (turns, radians up) and in the game (turns, radians up) */
   uPhotoSun: { value: new THREE.Vector4() },
+  /** a second photograph, and how far over to it the sky has gone (see daylight.ts) */
+  tPhoto2: { value: null as THREE.Texture | null },
+  uPhotoGain2: { value: new THREE.Vector3(1, 1, 1) },
+  uPhotoSun2: { value: new THREE.Vector4() },
+  uPhotoMix: { value: 0 },
   /** how far the cloud drifts */
   uPhotoWind: { value: 0 },
 };
@@ -105,13 +110,17 @@ vec3 dyed(vec3 c, vec3 d, vec4 sun){
 }`;
 
 export const PHOTO_GLSL = MIST_GLSL + DYE_GLSL + /* glsl */ `
-uniform sampler2D tPhoto; uniform float uPhoto; uniform vec3 uPhotoGain; uniform vec4 uPhotoSun; uniform float uPhotoWind;
-vec3 photoAt(vec3 d){
+uniform sampler2D tPhoto, tPhoto2; uniform float uPhoto, uPhotoMix; uniform vec3 uPhotoGain, uPhotoGain2; uniform vec4 uPhotoSun, uPhotoSun2; uniform float uPhotoWind;
+vec2 photoUv(vec3 d, vec4 sun){
   float e = asin(clamp(d.y, -0.069, 1.0));
   // (the picture stretched up or down until its sun stands where the game's does)
-  e = e < uPhotoSun.w ? e * uPhotoSun.y / uPhotoSun.w : uPhotoSun.y + (e - uPhotoSun.w) * (1.5708 - uPhotoSun.y) / (1.5708 - uPhotoSun.w);
-  vec3 c = texture2D(tPhoto, vec2(atan(d.z, d.x) / 6.2831853 - uPhotoSun.z + uPhotoSun.x, 1.0 - (1.5708 - e) / 1.6406)).rgb;
-  c *= c * uPhotoGain;
+  e = e < sun.w ? e * sun.y / sun.w : sun.y + (e - sun.w) * (1.5708 - sun.y) / (1.5708 - sun.w);
+  return vec2(atan(d.z, d.x) / 6.2831853 - sun.z + sun.x, 1.0 - (1.5708 - e) / 1.6406);
+}
+vec3 photoAt(vec3 d){
+  vec3 c = vec3(0.0);
+  if (uPhotoMix < 0.999) { c = texture2D(tPhoto, photoUv(d, uPhotoSun)).rgb; c *= c * uPhotoGain; }
+  if (uPhotoMix > 0.001) { vec3 b = texture2D(tPhoto2, photoUv(d, uPhotoSun2)).rgb; c = mix(c, b * b * uPhotoGain2, uPhotoMix); }
   return uPhotoDye > 0.5 ? dyed(c, d, uPhotoSun) : c;
 }
 vec3 photoSky(vec3 d, float t){
@@ -158,6 +167,7 @@ export function fetchSky(id: SkyId): Promise<THREE.Texture | null> {
 export function hangSky(t: TimeLook): boolean {
   const p = t.sky, tex = p && ready.get(p.id);
   PHOTO_U.uPhoto.value = tex ? 1 : 0;
+  PHOTO_U.uPhotoMix.value = 0;
   if (!p || !tex) return false;
   const s = SHOT[p.id], k = s.top;
   PHOTO_U.tPhoto.value = tex;
@@ -170,4 +180,39 @@ export function hangSky(t: TimeLook): boolean {
   PHOTO_U.uPhotoSun.value.set(s.az / 360, el, Math.atan2(z, x) / (Math.PI * 2), flat ? el : Math.max(0.03, Math.asin(y)));
   PHOTO_U.uPhotoWind.value = t.wx === 'storm' ? 0.5 : t.wx === 'rain' ? 0.22 : t.wx === 'cloudy' ? 0.14 : 0.06;
   return true;
+}
+
+/** is a light's photograph here yet (true too for a light that has none) */
+export const skyHere = (t: TimeLook): boolean => !t.sky || ready.has(t.sky.id);
+
+/**
+ * The sky on its way from one light to another: up to two photographs, or one and the drawn sky, each with its
+ * share; the sun stands at `sun` in all of them, so there's only ever one of it.
+ */
+export function mixSky(parts: { look: TimeLook; w: number }[], sun: THREE.Vector3): void {
+  const ids: { id: SkyId; w: number; g: C3 }[] = [];
+  let drawn = 0;
+  for (const { look, w } of parts) {
+    if (w <= 0) continue;
+    const p = look.sky;
+    if (!p || !ready.has(p.id)) { drawn += w; continue; }
+    let e = ids.find((q) => q.id === p.id);
+    if (!e) ids.push((e = { id: p.id, w: 0, g: [0, 0, 0] }));
+    e.w += w;
+    for (let i = 0; i < 3; i++) e.g[i] += p.gain[i] * w;
+  }
+  const P = PHOTO_U, turn = Math.atan2(sun.z, sun.x) / (Math.PI * 2), up = Math.max(0.03, Math.asin(Math.max(-1, Math.min(1, sun.y))));
+  const put = (e: { id: SkyId; w: number; g: C3 }, tex: { value: THREE.Texture | null }, gain: THREE.Vector3, at: THREE.Vector4) => {
+    const s = SHOT[e.id], k = s.top / e.w, el = (s.el * Math.PI) / 180;
+    tex.value = ready.get(e.id)!;
+    gain.set(e.g[0] * k, e.g[1] * k, e.g[2] * k);
+    at.set(s.az / 360, el, turn, e.id === 'cloudy' || e.id === 'rain' || e.id === 'snow' ? el : up);
+  };
+  const [a, b] = ids;
+  if (a) put(a, P.tPhoto, P.uPhotoGain.value, P.uPhotoSun.value);
+  if (b) put(b, P.tPhoto2, P.uPhotoGain2.value, P.uPhotoSun2.value);
+  P.uPhotoMix.value = a && b ? b.w / (a.w + b.w) : 0;
+  P.uPhotoDye.value = 0;
+  const all = drawn + (a?.w ?? 0) + (b?.w ?? 0);
+  P.uPhoto.value = all > 0 ? 1 - drawn / all : 0;
 }

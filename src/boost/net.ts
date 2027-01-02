@@ -36,7 +36,7 @@ export interface LobbyPlayer {
   skill: number;
   ping: number;
 }
-import type { MapId, TimeId, WeatherId, WeatherPick } from './render/looks.ts';
+import type { MapId, SkyPlan, TimePick, WeatherId, WeatherPick } from './render/looks.ts';
 
 /** the car a lobby player drives for the team they're on: their orange build on orange */
 export function teamLook(p: Pick<LobbyPlayer, 'team' | 'color' | 'paint' | 'alt'>): { color: number; paint?: number } {
@@ -71,11 +71,13 @@ export interface LobbyState {
   botSkill: number;
   inMatch: boolean;
   map?: MapId;
-  time?: TimeId;
+  time?: TimePick;
   /** the weather picked (missing from an older host: clear), and when that's 'random', what this
    * match's roll came up */
   weather?: WeatherPick;
   rolled?: WeatherId;
+  /** this match's sky from start to end, as the host rolled it (missing from an older host: it stays as it starts) */
+  plan?: SkyPlan;
   /** the match's mutators (missing from an older host: none) */
   mut?: Mutators;
   /** listed under Open lobbies for anyone to join (false / missing: private, only by the code) */

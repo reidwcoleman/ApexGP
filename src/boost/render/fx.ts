@@ -291,7 +291,7 @@ export class FX {
 
   /** what the stadium does whatever the explosion: fire roaring up off the goal's housing, paper
    * coming down over that end, fireworks from behind the stands in the scorers' colour */
-  private celebrate(team: number, sy: number): void {
+  celebrate(team: number, sy: number): void {
     const tc = new THREE.Color(TEAM[team] ?? TEAM[0]);
     const c = light(tc, 2.6);
     const gy = sy * 5300;

@@ -28,6 +28,11 @@ const U = {
   uSnowLine: { value: 0.6 },
 };
 
+/** see WORLD_LIGHT */
+export const FAR_LIGHT = [U.uAmb, U.uFogCol, U.uHaze, U.uSnowLine];
+export const FAR_SUN = [U.uSunCol];
+export const FAR_DIR = U.uSunDir;
+
 // ------------------------------------------------------------------ noise
 function hash1(n: number): number {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;

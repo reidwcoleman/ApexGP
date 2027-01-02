@@ -30,6 +30,8 @@ import { loadRange } from './surround.ts';
 export interface WorldView {
   group: THREE.Group;
   setLook(t: TimeLook, map: MapLook): void;
+  /** the sun somewhere else, its shadows k dark (the next bake draws them again if they've moved enough to see) */
+  relight(dir: [number, number, number], k: number): void;
   /** draw the ground's shade and pools of light for the look that's on (once per look) */
   bake(r: THREE.WebGLRenderer): void;
   /** t seconds, excite 0…1, who scored last (−1 blue, 1 orange, 0 nobody lately) */
@@ -330,6 +332,9 @@ function usePics(id: MapId): void {
   if (p.rooms) U.uRooms.value = p.rooms;
   if (p.road) WORLD_U.uRoad.value = p.road;
 }
+/** what of it is only numbers, and can stand between two lights (the sun's own apart: see daylight.ts) */
+export const WORLD_LIGHT = [U.uSky, U.uGnd, U.uFogCol, U.uZen, U.uHaze, U.uSplit, U.uNight, U.uFlood, U.uWet];
+export const WORLD_SUN = [U.uSunCol];
 export const setScreenTexture = (t: THREE.Texture) => (U.uScreen.value = t);
 
 /** the coliseum's: each end stands in its team's light, blue and gold */
@@ -1624,8 +1629,9 @@ export function buildWorld(id: MapId): WorldView {
   const rt = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: lean ? 2 : 8 });
   const lean2 = { value: new THREE.Vector2() };
   const blend = { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false, side: THREE.DoubleSide } as const;
-  const shadeM = new THREE.ShaderMaterial({ uniforms: { uLean: lean2 }, vertexShader: SHADE_VERT, fragmentShader: 'void main(){ gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }', ...blend });
-  const shadeL = new THREE.ShaderMaterial({ uniforms: { uLean: lean2, uLeaves: U.uLeaves }, vertexShader: SHADE_VERT, fragmentShader: 'uniform sampler2D uLeaves; varying vec2 vUv2; void main(){ if (texture2D(uLeaves, vUv2).a < 0.4) discard; gl_FragColor = vec4(0.92, 0.0, 0.0, 1.0); }', ...blend });
+  const shK = { value: 1 };
+  const shadeM = new THREE.ShaderMaterial({ uniforms: { uLean: lean2, uK: shK }, vertexShader: SHADE_VERT, fragmentShader: 'uniform float uK; void main(){ gl_FragColor = vec4(uK, 0.0, 0.0, 1.0); }', ...blend });
+  const shadeL = new THREE.ShaderMaterial({ uniforms: { uLean: lean2, uLeaves: U.uLeaves, uK: shK }, vertexShader: SHADE_VERT, fragmentShader: 'uniform float uK; uniform sampler2D uLeaves; varying vec2 vUv2; void main(){ if (texture2D(uLeaves, vUv2).a < 0.4) discard; gl_FragColor = vec4(0.92 * uK, 0.0, 0.0, 1.0); }', ...blend });
   const poolM = new THREE.ShaderMaterial({
     uniforms: { uLean: { value: new THREE.Vector2() } },
     vertexShader: SHADE_VERT,
@@ -1651,6 +1657,7 @@ export function buildWorld(id: MapId): WorldView {
     shadeScene.add(im);
   }
   let want = '', have = '';
+  const shown = new THREE.Vector3();
   let out = false;
 
   return {
@@ -1692,8 +1699,21 @@ export function buildWorld(id: MapId): WorldView {
       lean2.value.set(kx / Math.max(ky, 0.08), -kz / Math.max(ky, 0.08));
       const sunny = lit && t.disc > 0;
       for (const c of shadeScene.children) if ((c as THREE.Mesh).material !== poolM) c.visible = sunny;
+      shK.value = 1;
+      shown.set(kx, ky, kz);
       want = `${kx},${ky},${kz},${sunny}`;
       WORLD_U.uShade.value = rt.texture;
+    },
+    relight([kx, ky, kz], k) {
+      U.uSunDir.value.set(kx, ky, kz).normalize();
+      const sunny = k > 0.02;
+      // (a third of a degree, or a shade's worth of dark: under that nobody sees it move)
+      if (shown.dot(U.uSunDir.value) > 0.99998 && Math.abs(shK.value - k) < 0.03 && sunny === shK.value > 0.02) return;
+      shown.copy(U.uSunDir.value);
+      shK.value = sunny ? k : 0;
+      lean2.value.set(kx / Math.max(ky, 0.08), -kz / Math.max(ky, 0.08));
+      for (const c of shadeScene.children) if ((c as THREE.Mesh).material !== poolM) c.visible = sunny;
+      want = `${kx},${ky},${kz},${k}`;
     },
     bake(r) {
       takeFans?.(r);

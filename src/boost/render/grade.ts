@@ -175,8 +175,9 @@ export function leanToneMappingGLSL(exposure: number): string {
   // saturated, the turf would go neon; the night a touch darker for the same reason)
   const f = (x: number) => x.toFixed(4);
   const v = (a: [number, number, number]) => `vec3(${a.map(f).join(', ')})`;
-  const pick = (get: (g: GradeLook) => string) =>
-    LEAN_GRADE_IDS.map((id, i) => `${i === LEAN_GRADE_IDS.length - 1 ? '' : `k < ${i + 1.5} ? `}${get(GRADES[id])}`).join(' : ');
+  // (between two times of day, a share of each: w is how much of every look, 5 being morning come round again)
+  const num = (get: (g: GradeLook) => number) => `dot(w, vec4(${LEAN_GRADE_IDS.map((id) => f(get(GRADES[id]))).join(', ')}))`;
+  const col = (get: (g: GradeLook) => [number, number, number]) => `(mat4x3(${LEAN_GRADE_IDS.map((id) => v(get(GRADES[id]))).join(', ')}) * w)`;
   return /* glsl */ `
 ${GRADE_FAST}
 const mat3 ACESIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
@@ -189,22 +190,26 @@ vec3 CustomToneMapping( vec3 color ) {
 }
 #else
 vec3 CustomToneMapping( vec3 color ) {
-  float k = toneMappingExposure;
-  float ex = ${pick((g) => f(Math.pow(2, g.exposure) * exposure * (g === GRADES.night ? 0.8 : 1)))};
+  float k = toneMappingExposure - 1.0;
+  vec4 w = max(1.0 - abs(k - vec4(0.0, 1.0, 2.0, 3.0)), 0.0);
+  w.x += max(k - 3.0, 0.0);
+  float ex = ${num((g) => Math.pow(2, g.exposure) * exposure * (g === GRADES.night ? 0.8 : 1))};
   color *= ex / 0.6;
   color = ACESOut * RRTAndODTFit(ACESIn * color);
   color = clamp(color, 0.0, 1.0);
   return bbGradeFast(color,
-    ${pick((g) => f(g.black))}, ${pick((g) => f(g.contrast))}, ${pick((g) => f(g.pivot))},
-    ${pick((g) => f(1 + (g.sat - 1) * 0.6))}, ${pick((g) => f(g.vib * 0.45))},
-    ${pick((g) => f(g.green * 0.5))}, ${pick((g) => f(g.blue))}, ${pick((g) => f(g.warm))},
-    ${pick((g) => v(g.shadow))}, ${pick((g) => v(g.mid))}, ${pick((g) => v(g.high))});
+    ${num((g) => g.black)}, ${num((g) => g.contrast)}, ${num((g) => g.pivot)},
+    ${num((g) => 1 + (g.sat - 1) * 0.6)}, ${num((g) => g.vib * 0.45)},
+    ${num((g) => g.green * 0.5)}, ${num((g) => g.blue)}, ${num((g) => g.warm)},
+    ${col((g) => g.shadow)}, ${col((g) => g.mid)}, ${col((g) => g.high)});
 }
 #endif
 `;
 }
 
 const v3 = (a: [number, number, number]) => new THREE.Vector3(...a);
+
+const KEYS = ['black', 'contrast', 'pivot', 'sat', 'vib', 'green', 'blue', 'warm', 'exposure'] as const;
 
 export class BoostGrade extends Effect {
   private target: GradeLook = GRADES.day;
@@ -236,12 +241,24 @@ export class BoostGrade extends Effect {
     if (now) this.step(1);
   }
 
+  /** a look made of several, each with its share */
+  blend(parts: [string, number][]): void {
+    const t: GradeLook = { ...GRADES.day, shadow: [0, 0, 0], mid: [0, 0, 0], high: [0, 0, 0] };
+    for (const key of KEYS) t[key] = 0;
+    for (const [id, w] of parts) {
+      const g = GRADES[id] ?? GRADES.day;
+      for (const key of KEYS) t[key] += g[key] * w;
+      for (const key of ['shadow', 'mid', 'high'] as const) for (let i = 0; i < 3; i++) t[key][i] += g[key][i] * w;
+    }
+    this.target = t;
+  }
+
   /** ease toward the target look (call every frame) */
   step(k: number): void {
     const c = this.cur;
     const t = this.target;
     const lerp = (a: number, b: number) => a + (b - a) * k;
-    for (const key of ['black', 'contrast', 'pivot', 'sat', 'vib', 'green', 'blue', 'warm', 'exposure'] as const) c[key] = lerp(c[key], t[key]);
+    for (const key of KEYS) c[key] = lerp(c[key], t[key]);
     for (const key of ['shadow', 'mid', 'high'] as const) for (let i = 0; i < 3; i++) c[key][i] = lerp(c[key][i], t[key][i]);
     const u = this.uniforms;
     u.get('uBlack')!.value = c.black;
