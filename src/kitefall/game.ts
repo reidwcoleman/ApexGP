@@ -43,6 +43,8 @@ export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(
 import { BEAT, EMOTES, EMOTE_IDS, VICTORY } from './emotes.ts';
 import { FIRST, skinOf } from './cast.ts';
 const EMOTE = EMOTE_IDS;
+/** the moment of a dance that says most about it, for its picture */
+const POSED: Record<string, number> = { wave: 0.9, dance: 1.1, cheer3: 1.0, clap: 0.7, cheer4: 1.1, cheer5: 0.8, 'd:bow': 1.2, 'd:star': 0.25, 'd:salute': 1.2, 'd:stomp': 0.45, 'd:spyglass': 0.5, 'd:flex': 0.5, 'd:twirl': 0.3, 'd:bell': 0.2 };
 const HOW: Record<string, string> = { skiff: 'ran down', fall: 'fell too far', fire: 'touched the lava', squall: 'was lost to the storm', blast: 'blew up', thorn: 'trapped', axe: 'pickaxed', '': 'eliminated' };
 
 export class Game {
@@ -170,6 +172,7 @@ export class Game {
     w.scene.add(this.boat);
     this.hud = new Hud();
     this.hud.drawMap(w.isl, this.lean);
+    this.hud.quests = () => this.prog.errands();
     const pieceGone = w.built.onGone;
     w.built.onGone = (p, fell) => {
       pieceGone(p, fell);
@@ -423,6 +426,8 @@ export class Game {
     this.state = 'menu';
     document.exitPointerLock?.();
     this.clearMatch();
+    // (drawn while nobody's waiting for them: the wheel shows them in a match)
+    this.picsAhead();
     this.hud.show(false);
     if (prefs.shuffle) this.roll();
     this.menu.show(true);
@@ -497,30 +502,135 @@ export class Game {
     this.standE = id;
     this.standT = secs;
   }
-  /** (the lobby) how far to one side the sailor stands, as a share of the screen */
-  menuShift = 0;
+  /** (the lobby) which page is up: each has its own backdrop, and its own place for whoever's standing */
+  view: 'play' | 'locker' | 'pass' | 'quests' | 'career' = 'play';
+  private static VIEWS: Record<string, { at: number; fov: number; look: number; back?: [number, number] }> = {
+    play: { at: 0.02, fov: 38, look: 1.06 }, locker: { at: 0.222, fov: 36, look: 1.0, back: [0x1a8dff, 0x071a6e] }, pass: { at: 0, fov: 31, look: 1.22, back: [0x8a4dff, 0x1c0a5c] }, quests: { at: 0.31, fov: 35, look: 1.02, back: [0x3b5bff, 0x150b56] }, career: { at: 0.29, fov: 35, look: 1.02, back: [0x12a5c8, 0x07205e] },
+  };
   private shiftNow = 0;
+  private fovNow = 38;
+  private booth: { root: THREE.Group; wall: THREE.ShaderMaterial; beam: THREE.Group; pads: THREE.Mesh[] } | null = null;
+  /** what the lobby has besides the town: a plain coloured room far overhead for the pages that want one, a beam of light to stand in, and pads for friends */
+  private makeBooth() {
+    const root = new THREE.Group(), wall = new THREE.ShaderMaterial({
+      uniforms: { a: { value: new THREE.Color(0x1a8dff).multiplyScalar(0.9) }, b: { value: new THREE.Color(0x071a6e).multiplyScalar(0.9) }, c: { value: new THREE.Vector2(0, -0.1) } }, side: THREE.BackSide, depthWrite: true,
+      vertexShader: 'varying vec4 q; void main() { q = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); gl_Position = q; }',
+      fragmentShader: 'varying vec4 q; uniform vec3 a, b; uniform vec2 c; void main() { vec2 p = q.xy / q.w - c; float d = length( p * vec2( 1.0, 0.82 ) ), s = sin( ( p.x * 0.5 + p.y ) * 22.0 ) * 0.5 + 0.5; vec3 k = mix( a, b, smoothstep( 0.0, 1.35, d ) ); k *= 1.0 + 0.035 * smoothstep( 0.45, 0.55, s ) * ( 1.0 - d * 0.6 ); gl_FragColor = vec4( k, 1.0 ); }',
+    });
+    const room = new THREE.Mesh(new THREE.SphereGeometry(16, 24, 16), wall);
+    room.frustumCulled = false;
+    root.add(room);
+    const glow = (frag: string) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { k: { value: 1 } }, vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: `varying vec2 u; uniform float k; void main() { ${frag} }` });
+    const beam = new THREE.Group(), disc = (R: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2), m); o.position.y = 0.012; o.renderOrder = 6; return o; };
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.82, 2.7, 40, 1, true).translate(0, 1.35, 0), glow('float h = 1.0 - u.y; gl_FragColor = vec4( vec3( 0.16, 0.62, 1.5 ) * h * h * 0.38 * k, 1.0 );'));
+    column.renderOrder = 7;
+    beam.add(disc(1.0, glow('float d = length( u - 0.5 ) * 2.0; float r = smoothstep( 1.0, 0.94, d ), e = smoothstep( 0.8, 0.93, d ) * r; gl_FragColor = vec4( ( vec3( 0.12, 0.6, 1.4 ) * ( 0.55 + 0.45 * d ) * r + vec3( 0.7, 1.3, 1.7 ) * e ) * k, 1.0 );')), column);
+    const pads = [0, 1].map(() => disc(0.62, glow('float d = length( u - 0.5 ) * 2.0; float r = smoothstep( 1.0, 0.95, d ), e = smoothstep( 0.84, 0.93, d ) * r; gl_FragColor = vec4( ( vec3( 0.03, 0.12, 0.3 ) * r + vec3( 0.2, 0.55, 0.9 ) * e ) * k, 1.0 );')));
+    this.w.scene.add(root, beam, ...pads);
+    return { root, wall, beam, pads };
+  }
+  /** put the lobby's own things away for a match */
+  private strikeBooth() {
+    const b = this.booth;
+    if (b) b.root.visible = b.beam.visible = false, b.pads.forEach((q) => (q.visible = false));
+    this.cam.far = 3400;
+    this.cam.clearViewOffset();
+    this.cam.updateProjectionMatrix();
+    this.w.force = true;
+  }
   private menuFrame(dt: number) {
-    const s = this.stand, { x, y, z } = this.w.isl.lobby;
+    const V0 = Game.VIEWS[this.view], room = !!V0.back, lob = this.w.isl.lobby, { x, z } = lob, y = lob.y + (room ? 600 : 0), s = this.stand, B = (this.booth ??= this.makeBooth());
     this.standT -= dt;
-    const yaw = 0.12;
+    const yaw = this.view === 'locker' || this.view === 'pass' ? -0.1 + this.turned : 0.12;
+    if (B.root.visible !== room || this.cam.far !== (room ? 60 : 3400)) (B.root.visible = room), (this.cam.far = room ? 60 : 3400), (this.w.force = true);
+    B.root.position.set(x, y + 1, z);
+    if (V0.back) { const t = 1 - Math.exp(-dt * 9), [a, b] = V0.back; (B.wall.uniforms.a.value as THREE.Color).lerp(new THREE.Color(a).multiplyScalar(0.9), t); (B.wall.uniforms.b.value as THREE.Color).lerp(new THREE.Color(b).multiplyScalar(0.9), t); B.wall.uniforms.c.value.x = V0.at * 2; }
+    B.beam.visible = true;
+    B.beam.position.set(x, y, z);
+    for (const o of B.beam.children as THREE.Mesh[]) (o.material as THREE.ShaderMaterial).uniforms.k.value = (room ? 0.55 : 1) * (0.94 + 0.06 * Math.sin(this.t * 1.7));
+    const crew = this.net ? this.net.crew.length - 1 : 0;
+    B.pads.forEach((q, n) => { const [px, pz] = Game.PLACES[n]; q.visible = !room; q.position.set(x + px, y + 0.014, z + pz); (q.material as THREE.ShaderMaterial).uniforms.k.value = n < crew ? 1.5 : 1; });
     if (s) s.av.update(dt, { x, y, z, vx: 0, vz: 0, vy: 0, yaw, pitch: 0, ground: true, crouch: false, slide: false, air: 0, aim: false, held: '', tier: 0, reload: 0, swing: 0, use: 0, build: false, swim: false, emote: this.standT > 0 ? this.standE : 'waiting' }, true);
-    const tags = this.muster(dt, x, y, z, yaw);
+    const tags = this.muster(dt, x, lob.y, z, 0.12);
     for (let n = 1; n <= 4; n++) if (this.hits.has('Digit' + n)) this.greet(n - 1);
-    const a = Math.sin(this.t * 0.16) * 0.05;
-    this.cam.position.set(x - 0.75 + Math.sin(a) * 4.3, y + 1.28 + Math.sin(this.t * 0.4) * 0.03, z + 4.15);
-    this.cam.lookAt(x - 0.1, y + 1.12, z);
-    this.cam.fov = 40;
-    this.shiftNow = damp(this.shiftNow, this.menuShift, 7, dt);
+    const a = Math.sin(this.t * 0.16) * (room ? 0.015 : 0.05);
+    this.cam.position.set(x - 0.35 + Math.sin(a) * 4.3, y + 1.22 + Math.sin(this.t * 0.4) * (room ? 0.01 : 0.03), z + 4.5);
+    this.cam.lookAt(x, y + V0.look, z);
+    this.shiftNow = damp(this.shiftNow, V0.at, 9, dt);
+    this.cam.fov = this.fovNow = damp(this.fovNow, V0.fov, 9, dt);
     if (Math.abs(this.shiftNow) > 0.001) this.cam.setViewOffset(innerWidth, innerHeight, -this.shiftNow * innerWidth, 0, innerWidth, innerHeight);
     else if (this.cam.view?.enabled) this.cam.clearViewOffset();
     this.cam.updateProjectionMatrix();
     this.cam.updateMatrixWorld();
-    this.hud.tags(tags.map((q) => { const p = new V(q.x, q.y, q.z).project(this.cam); return { id: q.name + q.x, html: esc(q.name), x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight, cls: 'mate', o: 1 }; }));
+    const on = (px: number, py: number, pz: number): [number, number] => { const p = new V(px, py, pz).project(this.cam); return [(p.x * 0.5 + 0.5) * innerWidth, (-p.y * 0.5 + 0.5) * innerHeight]; };
+    this.hud.tags(room ? [] : tags.map((q) => { const [u, v] = on(q.x, q.y, q.z); return { id: q.name + q.x, html: esc(q.name), x: u, y: v, cls: 'who', o: 1 }; }));
+    const top = (this.cast.has(prefs.skin) ? this.cast.meta(prefs.skin).head : 1.7) + 0.52;
+    this.menu.spots(on(x, y + top, z), Game.PLACES.slice(0, 2).map(([px, pz]) => on(x + px, y + 1.05, z + pz)));
     this.w.update(dt, this.t, this.cam, new V(x, y, z));
     this.fx.zone(0, 0, 9000, false);
-    this.snd.listen(x, y, z, Math.PI);
+    this.snd.listen(x, lob.y, z, Math.PI);
     this.snd.ambience(3, 0, 0, null);
+    this.drawPic();
+  }
+  /** (the locker) how far round they've been turned by hand */
+  turned = 0;
+
+  // ------------------------------------------------------------------------------- pictures of dances and gliders
+  private pics = new Map<string, string>();
+  /** wanted by the page that's up, and those that can wait */
+  private picQ: string[] = [];
+  private picLater: string[] = [];
+  private picN = 0;
+  private dancer: Avatar | null = null;
+  /** a picture of somebody ('face:juno'), a dance ('d:jig') or a glider ('kite:3:aabbcc:ddeeff'): nothing at first, and the lobby is told when it's drawn */
+  pic(key: string, later = false): string {
+    const u = this.pics.get(key) ?? (key.startsWith('face:') ? this.faced.get(key.slice(5)) : undefined), q = later ? this.picLater : this.picQ;
+    if (!u && !q.includes(key)) q.push(key);
+    return u ?? '';
+  }
+  /** get on with the pictures the other pages will want, while the first one is up */
+  picsAhead() {
+    for (const e of EMOTES) this.pic(e.id, true);
+    for (const id of this.cast.ready) this.pic('face:' + id, true);
+  }
+  private drawPic() {
+    // (one in every few pictures: a slow machine feels each of them)
+    const now = this.picQ.length > 0;
+    if ((!now && (!this.picLater.length || this.state === 'end')) || (this.lean && ++this.picN % (now ? 3 : 12))) return;
+    const k = (now ? this.picQ : this.picLater).shift()!, near = U.uNear.value;
+    if (this.pics.has(k)) return;
+    if (k.startsWith('face:')) {
+      const id = k.slice(5);
+      if (this.cast.has(id)) this.pics.set(k, this.face(id)), this.menu.drawn(k, this.pics.get(k)!);
+      return;
+    }
+    U.uNear.value = 0;
+    let c: HTMLCanvasElement;
+    if (k.startsWith('kite:')) {
+      const [, , a, b] = k.split(':'), g = new THREE.Group(), o = new THREE.Mesh(kiteGeo(parseInt(a, 16), parseInt(b, 16)), this.w.paint), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 40);
+      o.rotation.set(0.62, -0.5, 0.1);
+      g.add(o);
+      g.position.set(0, 600, 0);
+      g.updateMatrixWorld(true);
+      cam.position.set(0, 600.7, 11.6), cam.lookAt(0, 600.72, 0), cam.updateMatrixWorld();
+      c = this.shoot(g, cam, 150, 0.6);
+      o.geometry.dispose();
+    } else {
+      const av = (this.dancer ??= new Avatar(this.cast, 'ace', this.w.paint)), cam = new THREE.PerspectiveCamera(22, 1, 0.1, 40), at = POSED[k] ?? 0.62;
+      (av as unknown as { t: number }).t = 0;
+      for (let n = 0; n < 26; n++) av.update(at / 26 + (n < 12 ? 0 : 0.0001), { x: 0, y: 600, z: 0, vx: 0, vz: 0, vy: 0, yaw: -0.3, pitch: 0, ground: true, crouch: false, slide: false, air: 0, aim: false, held: '', tier: 0, reload: 0, swing: 0, use: 0, build: false, swim: false, emote: k }, true);
+      av.root.updateMatrixWorld(true);
+      cam.position.set(0, 601.15, 6.5), cam.lookAt(0, 601.0, 0), cam.updateMatrixWorld();
+      c = this.shoot(av.root, cam, 150, 0.7);
+      // (shown as a figure cut from white card, lit from above: it's the dance that matters, not who's doing it)
+      const q = c.getContext('2d')!, im = q.getImageData(0, 0, 150, 150), d = im.data;
+      for (let i = 0; i < d.length; i += 4) { const v = 190 + Math.min(65, (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) * 0.55); (d[i] = v - 6), (d[i + 1] = v), (d[i + 2] = Math.min(255, v + 12)); }
+      q.putImageData(im, 0, 0);
+    }
+    U.uNear.value = near;
+    const u = c.toDataURL('image/webp', 0.9);
+    this.pics.set(k, u);
+    this.menu.drawn(k, u);
   }
 
   // ------------------------------------------------------------------------------- a match
@@ -566,6 +676,7 @@ export class Game {
   crowd(): number { return prefs.ferry ?? (this.lean ? 60 : 100); }
   begin(seed: number, crew: Mate[], mine: number, lead: boolean, size = 1, total = this.crowd(), join: { team: number; n: number }[] = [], bare = false) {
     this.clearMatch();
+    this.strikeBooth();
     for (const s of this.stands.values()) s.av.dispose();
     this.stands.clear();
     this.stand?.av.dispose();
@@ -858,7 +969,7 @@ export class Game {
       case 'goneV': { const g = this.carM.get(a.id); if (g) g.root.removeFromParent(), this.carM.delete(a.id); break; }
       case 'elim': {
         const v = m.byId.get(a.id)!, by = m.byId.get(a.by), av = this.av.get(a.id);
-        this.hud.feed(by && by !== v ? by.name : '', v.name, by && by !== v ? (WEAPONS[a.w] ? 'sent home' : HOW[a.w] ?? 'sent home') : HOW[a.w] ?? 'was eliminated', by === me || v === me);
+        this.hud.feed(by && by !== v ? by.name : '', v.name, by && by !== v ? (WEAPONS[a.w] ? 'eliminated' : HOW[a.w] ?? 'eliminated') : HOW[a.w] ?? 'was eliminated', by === me || v === me);
         S.play('away', [v.b.x, v.b.y, v.b.z]);
         const c = this.cast.meta(v.skin).kite;
         fx.away(v.b.x, v.b.y, v.b.z, c);
@@ -1293,7 +1404,7 @@ export class Game {
         this.hud.spectating(this.deadT > 1.8 ? m.byId.get(this.watch)?.name ?? '' : '');
       }
     }
-    this.hud.emotes(this.emoting && a.alive, this.wheelPage, this.wheelSel, this.wheelV, this.emoting ? this.dances.map((e) => e.name) : []);
+    this.hud.emotes(this.emoting && a.alive, this.wheelPage, this.wheelSel, this.wheelV, this.emoting ? this.dances.map((e) => e.name) : [], this.emoting ? this.dances.map((e) => this.pics.get(e.id) ?? '') : []);
     this.teach(a, dt);
     this.hud.guide(prefs.guide && a.alive && !m.over && !this.big && !this.bag ? (this.ed ? 'edit' : a.build ? 'build' : a.air ? 'air' : 'fight') : '');
     const loose = a.alive && !m.over && !this.paused && !this.free && !document.pointerLockElement && !navigator.webdriver;
@@ -1634,7 +1745,7 @@ export class Game {
         const q = statsOf(dr.item, dr.tier), mine = a.slots.filter((o) => o && WEAPONS[o.id]?.kind === W.kind).map((o) => statsOf(o!.id, o!.tier)).sort((x, y) => y.dps - x.dps)[0];
         card = `<small>${q.dmg} damage · ${q.reload.toFixed(1)} s reload${mine ? (q.dps > mine.dps * 1.02 ? ' · <b class="up">better than yours</b>' : q.dps < mine.dps * 0.98 ? ' · <b class="dn">yours is better</b>' : ' · same as yours') : ''}</small>`;
       } else if (!W) { const I = ITEMS[dr.item]; if (I?.hp || I?.sh) card = `<small>${I.hp ? '+' + I.hp + ' health' : ''}${I.hp && I.sh ? ', ' : ''}${I.sh ? '+' + I.sh + ' shield' : ''} · ${I.use} s</small>`; }
-      this.hud.hint(key('use'), `${full ? 'Swap for' : 'Take'} <span style="color:${TIERS[dr.tier].css}">${W ? TIERS[dr.tier].name + ' ' : ''}${n}</span>${dr.n > 1 ? ' ×' + dr.n : ''}${card}`);
+      this.hud.hint(key('use'), `<em>${full ? 'Swap' : 'Pick up'}</em><strong>${n}${dr.n > 1 ? ' ×' + dr.n : ''}</strong><span class="rr" style="color:${TIERS[dr.tier].css}">${TIERS[dr.tier].name}</span>${card}`);
       if (go && !this.asked.has(dr.id)) {
         this.asked.add(dr.id);
         m.act({ t: 'take', id: dr.id, by: a.id });
@@ -2381,8 +2492,9 @@ export class Game {
     if (this.state === 'menu') this.menuFrame(dt);
     else {
       // (three keeps the lobby's shifted view about after it's switched off: ask whether it's on, not whether it's there)
-      if (this.cam.view?.enabled) this.cam.clearViewOffset(), (this.shiftNow = 0);
+      if (this.cam.view?.enabled && this.state !== 'end') this.cam.clearViewOffset(), (this.shiftNow = 0);
       this.matchFrame(dt);
+      if (this.state === 'end') this.drawPic();
     }
     this.fx.update(dt);
     this.deb.update(dt);

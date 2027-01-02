@@ -19,7 +19,7 @@ const open = async () => {
 const [, h] = await open();
 await h.getByText('Create a squad', { exact: true }).click();
 await h.waitForFunction(() => kf.net?.crew.length === 1, null, { timeout: 30000 });
-const code = await h.evaluate(() => kf.net.code), [p, g] = await open(), box = g.locator('.panel input');
+const code = await h.evaluate(() => kf.net.code), [p, g] = await open(), box = g.locator('.panel input.big');
 await box.click();
 await p.keyboard.type(code.toLowerCase(), { delay: 90 });
 const typed = await box.inputValue();

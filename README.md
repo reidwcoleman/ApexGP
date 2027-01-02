@@ -1433,6 +1433,11 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a squad 
 
 - Theme: clean, bright and modern. There is no sea or sailing theme, and it isn't to come back (2027-01-02). The words people see say so; ids in the
   code are older than that (`gannet` is Skyway Strip, `petrel` the submachine gun, `skiff` a car, `bell` the respawn beacon, `captain` a boss, `squall` the storm).
+- Screens (2027-01-02): everything outside the match is `menu.ts` (Play, Locker, Season pass, Quests, Career along the top, `go(tab)`; sheets for modes, friends
+  and settings), everything in it is `hud.ts`, and all the styling is `kitefall.css`. One typeface, Archivo, wide and heavy, leaning for names and headlines; one
+  yellow button to a page; pale blue for what's picked; tiles on the colour of their rarity (`.r0` to `.r4`). `Game.VIEWS` says where the character stands and what
+  colour the room is on each page; the room itself (`makeBooth()`) is 600 m above the island. Pictures of dances and gliders are drawn on the spot (`Game.pic()`).
+  The lobby's card pictures are in `public/kitefall/art/`. Anything new in the HUD must also be shown in `Hud.rehearse()`.
 - Clean kit: `tools/kitefall/blender/modern.py` models the house fronts (`m_*`), guns and supplies (`w_*`), chests and drops (`l_*`), the airship, control tower,
   hangar, plane, containers and the lobby's stage. `kit.py` packs everything to `kit4.bin` and lists the old parts it leaves out. Give the file a new number when its
   layout changes: players' browsers keep the old one. The painted surfaces come from `tools/kitefall/clean_tex.py` (`clean_c`, `clean_n`).

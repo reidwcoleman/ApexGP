@@ -261,7 +261,7 @@
         <button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg></button>
         <div class="pic"><span class="tag">Big update</span><h2 id="gh-new-h"><span class="wm wm-kf">Kite<u>fall</u></span></h2></div>
         <div class="txt">
-          <p id="gh-new-p"><b>Kitefall has been rebuilt.</b> A cleaner map with new towns, 24 new characters and new guns, and it runs smoothly on a Chromebook.</p>
+          <p id="gh-new-p"><b>Kitefall has been rebuilt.</b> A cleaner map with new towns, 24 new characters, new guns and all-new menus, and it runs smoothly on a Chromebook.</p>
           <ul><li>Build, or turn building off. The standard PC keys either way</li><li>Play against bots, or with friends, up to eight of you</li></ul>
           <div class="acts"><button class="play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>Play now</button><button class="later" type="button">Not now</button></div>
         </div>
@@ -272,6 +272,7 @@
       @font-face { font-family: "Barlow Condensed"; font-weight: 800; font-style: italic; font-display: swap; src: url(fonts/barlowc-800i.woff2) format("woff2"); }
       @font-face { font-family: "PK UI"; font-weight: 300 800; font-display: swap; src: url(fonts/pk-ui.woff2) format("woff2"); }
       @font-face { font-family: "PK Bungee"; font-display: block; src: url(fonts/pk-bungee.woff2) format("woff2"); }
+      @font-face { font-family: "PK Kitefall"; font-style: italic; font-display: block; src: url(fonts/pk-kitefall.woff2) format("woff2"); }
       @font-face { font-family: "PK Script"; font-display: block; src: url(fonts/pk-script.woff2) format("woff2"); }
       @font-face { font-family: "PK Jersey"; font-display: block; src: url(fonts/pk-jersey.woff2) format("woff2"); }
       @font-face { font-family: "PK Sunny"; font-display: block; src: url(fonts/pk-sunny.woff2) format("woff2"); }
@@ -394,7 +395,7 @@
       #gh-new .pic { position: relative; display: flex; flex-direction: column; justify-content: space-between; height: min(290px, 38dvh); padding: 20px 26px 22px; background: linear-gradient(0deg, rgba(8, 24, 32, 0.72), rgba(8, 24, 32, 0) 62%), var(--art) 38% 55% / cover; }
       #gh-new .tag { align-self: flex-start; padding: 5px 12px 6px; border-radius: 20px; background: #ff6b35; color: #1c0d05; font-size: 14px; font-weight: 700; }
       #gh-new h2 { margin: 0; font-size: 52px; line-height: 1; }
-      #gh-new h2 .wm { font: 400 1em / 1 "PK Bungee", Impact, sans-serif; }
+      #gh-new h2 .wm { font: italic 400 0.82em / 1 "PK Kitefall", "Arial Black", sans-serif; text-transform: uppercase; letter-spacing: -0.015em; }
       #gh-new .txt { padding: 22px 26px 26px; }
       #gh-new p { margin: 0; font-size: 17px; line-height: 1.45; }
       #gh-new ul { margin: 14px 0 0; padding: 0 0 0 20px; color: var(--ink2); font-size: 15px; line-height: 1.6; }
@@ -497,8 +498,8 @@
       #picker .wm-boost { font: 400 calc(var(--wm) * 0.84) / 1 "PK Bungee", Impact, sans-serif; text-transform: uppercase; text-shadow: 0 0.06em 0 #1d4fd8, 0 0.12em 0.3em rgba(0, 0, 0, 0.6); }
       #picker .wm-miami { font: 400 calc(var(--wm) * 1.4) / 1 "PK Script", cursive; padding-right: 0.1em; text-shadow: 0 0 0.1em #ff4f9a, 0 0 0.3em #ff4f9a, 0 0 0.7em rgba(255, 79, 154, 0.7); }
       #picker .wm-wobble { font: 400 var(--wm) / 1 "PK Lilita", Impact, sans-serif; text-transform: uppercase; color: #ffd23a; text-shadow: 0 0.06em 0 #7a2bd0, 0 0.12em 0.3em rgba(0, 0, 0, 0.55); }
-      #picker .wm-kf { font: 400 calc(var(--wm) * 0.82) / 1 "PK Bungee", Impact, sans-serif; text-transform: uppercase; color: #fff3dc; text-shadow: 0 0.06em 0 #0f2a35, 0 0.12em 0.3em rgba(0, 0, 0, 0.55); }
-      #picker .wm-kf u { text-decoration: none; color: #ff6b35; }
+      #picker .wm-kf { font: italic 400 calc(var(--wm) * 0.8) / 1 "PK Kitefall", "Arial Black", sans-serif; text-transform: uppercase; letter-spacing: -0.015em; color: #fff; text-shadow: 0 0.05em 0.12em rgba(6, 12, 58, 0.8); }
+      #picker .wm-kf u { text-decoration: none; }
       #picker .wm-mogul { font: 400 calc(var(--wm) * 1.15) / 1 "PK Abril", Georgia, serif; color: #ffe0a3; }
       #picker .wm-lb { font: 700 calc(var(--wm) * 1.02) / 0.86 "Barlow Condensed", "Arial Narrow", Impact, sans-serif; letter-spacing: -0.015em; color: #f1ece0; text-shadow: 0 0.06em 0.3em rgba(0, 0, 0, 0.6); }
       #picker .wm-lb u { text-decoration: none; color: #f2762e; }
