@@ -78,7 +78,7 @@ export class Pool {
     let l = this.lots.get(k);
     if (!l) {
       let c = Pool.cells.get(k);
-      if (!c) Pool.cells.set(k, (c = { x: (Math.floor((i.x + 2048) / LOT) + 0.5) * LOT - 2048, y: i.y, z: (Math.floor((i.z + 2048) / LOT) + 0.5) * LOT - 2048, d: 0, least: 0, slack: 0, r: 0, on: false, lots: [[], [], []] })), (Pool.unseen = true);
+      if (!c) Pool.cells.set(k, (c = { x: (Math.floor((i.x + 2048) / LOT) + 0.5) * LOT - 2048, y: i.y, z: (Math.floor((i.z + 2048) / LOT) + 0.5) * LOT - 2048, d: 0, least: 0, slack: 0, r: 0, on: false, lots: [[], [], [], [], [], []] })), (Pool.unseen = true);
       this.lots.set(k, (l = { cell: c, pool: this, d: 0, whole: false, r: 0, dev: 0, big: 0, items: [], block: null, odd: false }));
       c.lots[this.turn].push(l);
     }
@@ -246,8 +246,8 @@ export class Pool {
     }
     O.sort((a, b) => a.d - b.d);
   }
-  /** a third of the pools are laid out in each picture: which third this one is in */
-  readonly turn = made++ % 3;
+  /** the pools are laid out again a few in each picture, in six lots: which one this is in */
+  readonly turn = made++ % 6;
   private due = false;
   /** lay these pools out again: whole squares at a time wherever one is all at the same distance band, one by one only where it isn't */
   static relay(pools: Pool[], turn: number, scale: (p: Pool) => number) {

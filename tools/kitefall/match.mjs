@@ -12,7 +12,7 @@ await p.goto(url, { waitUntil: 'commit' });
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 240000, polling: 300 });
 await p.waitForFunction(() => kf.cast.ready.length >= kf.cast.ids.length, null, { timeout: 60000 }).catch(() => {});
 await p.evaluate(async (from) => {
-  window.sum = () => { let x = 1, q = 0; const o = [{ v: 1 }, { v: 2 }, { v: 3 }, { v: 4 }]; for (let i = 0; i < 30000; i++) { x = (x * 1.0000001 + o[i & 3].v) % 1000; q += x > 500 ? 1 : 2; } return q; };
+  window.sum = () => { let x = 1, q = 0; const o = [{ v: 1 }, { v: 2 }, { v: 3 }, { v: 4 }]; for (let i = 0; i < 12000; i++) { x = (x * 1.0000001 + o[i & 3].v) % 1000; q += x > 500 ? 1 : 2; } return q; };
   for (let i = 0; i < 400; i++) sum();
   window.best = 1e9; for (let i = 0; i < 60; i++) { const s = performance.now(); for (let k = 0; k < 20; k++) sum(); best = Math.min(best, (performance.now() - s) / 20); }
   const g = kf; g.hour = 0; g.prog.s.games = 9; g.solo(); const m = g.m, me = g.me;

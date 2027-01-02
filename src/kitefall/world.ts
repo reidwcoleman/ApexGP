@@ -620,20 +620,25 @@ export class World {
     const P = this.frustum.planes, size = (p: Pool) => this.q.dist * (p.reach < 200 ? [1, 0.84, 0.68, 0.6][this.thrift] : 1), due = this.due;
     due.length = 0;
     if (this.swift) {
-      // four pictures to go round: a survey, then a third of the pools in each of the next three, so no one picture has it all to do.
+      // four pictures to go round: a survey, then the pools over the next three (or six), so no one picture has it all to do.
       // Turned right past what the survey allowed for (a flick of the wrist), it's all done at once
       const turned = f[8] * this.eyed[0] + f[9] * this.eyed[1] + f[10] * this.eyed[2] < [0.996, 0.988, 0.976, 0.962][this.thrift] && n - this.rushed > 1, all = this.force || turned;
       if (moved) this.want = true;
-      if (all || Pool.unseen || (this.want && this.lap > 2)) {
+      if (all || Pool.unseen || (this.want && this.lap > 5)) {
         this.terrain.update(cam.position, P, this.q.dist, Pool.slack);
         Pool.survey(cam.position, P, this.farthest() * this.q.dist, cam);
         this.effects.sift(this.frustum, cam.position, Pool.slack);
         (this.eyed[0] = f[8]), (this.eyed[1] = f[9]), (this.eyed[2] = f[10]);
-        (this.want = false), (this.lap = all ? 3 : -1);
+        (this.want = false), (this.lap = all ? 6 : -1), (this.was = [f[12], f[13], f[14]]);
         if (all) this.rushed = n;
       }
-      if (all) for (let k = 0; k < 3; k++) this.third(k, size);
-      else if (this.lap < 3 && ++this.lap > 0) this.third(this.lap - 1, size);
+      if (all) for (let k = 0; k < 6; k++) this.sixth(k, size);
+      else if (this.lap < 0) this.lap = 0;
+      else if (this.lap < 6) {
+        // (two lots in a picture; one, on a machine that's hard pressed, as long as the eye isn't turning or going anywhere fast)
+        const slow = this.thrift > 1 && f[8] * this.eyed[0] + f[9] * this.eyed[1] + f[10] * this.eyed[2] > 0.994 && (f[12] - this.was[0]) ** 2 + (f[13] - this.was[1]) ** 2 + (f[14] - this.was[2]) ** 2 < 4;
+        for (let k = slow ? 1 : 2; k > 0 && this.lap < 6; k--) this.sixth(this.lap++, size);
+      }
       // and any that changed out of turn
       due.length = 0;
       for (const p of this.pools) if (p.dirty) due.push(p);
@@ -663,9 +668,10 @@ export class World {
   /** (the lighter mode's rounds: what the last survey faced, whether another's wanted, how far round this one is) */
   private eyed = [0, 0, 1];
   private want = true;
-  private lap = 3;
+  private lap = 6;
+  private was = [0, 0, 0];
   private rushed = -9;
-  private third(k: number, size: (p: Pool) => number) {
+  private sixth(k: number, size: (p: Pool) => number) {
     const due = this.due;
     due.length = 0;
     for (const p of this.pools) if (p.turn === k) due.push(p);
