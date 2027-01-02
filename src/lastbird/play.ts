@@ -183,7 +183,7 @@ export class Play {
       case 'spot': { const f = s.foes.find((q) => q.id === v.id); if (f) S.alert(f); break; }
       case 'stage': { this.task = v.task; if (v.n > this.prog.far) { this.prog.far = v.n; this.prog.save(); } if (!(v.n === 9 && s.mission.spool > 0)) this.hud.title(v.n); if (v.n) S.task(); break; }
       case 'say': this.say(v.id, v.id === 'breach' || v.id === 'scuttle' || v.id === 'ready'); break; case 'check': break;
-      case 'breach': this.charge.visible = false; F.blast({ x: 11.4, y: 10, z: 15.3 }, 1); S.blast({ x: 11.4, y: 10, z: 15.3 }); S.slow(); this.white = 0.55; kick(0.8); this.doorFly.t = 0; this.doorFly.v.set(-9, 2.5, 1); st.doors.get('bridge')!.visible = true; break;
+      case 'breach': this.charge.visible = false; F.blast({ x: 10.2, y: 10.2, z: 15.3 }, 0.55); S.blast({ x: 11.4, y: 10, z: 15.3 }); S.slow(); this.white = 0.22; kick(0.8); this.doorFly.t = 0; this.doorFly.v.set(-9, 2.5, 1); st.doors.get('bridge')!.visible = true; break;
       case 'open': if (v.id === 'aft') { const d = st.doors.get('aft')!; d.visible = false; } break;
       case 'scuttle': S.boom(1.5); S.slow(); kick(1); this.white = 0.25; this.dipV -= 4; F.blast({ x: -3, y: 2, z: -50 }, 5); F.blast({ x: 4, y: 2, z: -24 }, 4); break;
       case 'rumble': kick(v.k * 0.8); S.boom(0.35 + v.k * 0.6); if (v.at && v.at.z < p.z - 18) F.blast(v.at, 2.4); break; case 'engine': S.got(); break;
