@@ -15,13 +15,116 @@ def irons(p, y, z0, z1, h=.03):
     p.put(prism([(z1 - .003, y + .008), (z1 + .003, y + .008), (z1 + .0015, y + h), (z1 - .0015, y + h)], .0022), black); [p.put(prism([(z1 - .004, y + .008), (z1 + .004, y + .008), (z1 + .004, y + h + .004), (z1 - .004, y + h + .004)], .002, 'x', s * .0085), black) for s in (1, -1)]
     r = cut(lathe([(.0035, -.0015), (.008, -.0015), (.008, .0015), (.0035, .0015)], 'z', (0, y + h, z0), 24, True)); p.put(r, black); p.put(box((.006, h - .014, .003), (0, y + .008 + (h - .014) / 2, z0)), black)
 
+FONT = bpy.data.fonts.load('/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf') if os.path.exists('/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf') else None
+paint = Mat('#b9b7ae', .7, 0, grime=.9); paintr = Mat('#a8281c', .6, 0); anod = Mat('#26282b', .44, 1, wear=.5, grime=.8, bare='#8b8d8f'); cera = Mat('#2f3236', .5, 1, wear=.5, grime=.8, bare='#9a9c9e')
+def words(p, t, size, at, side=1, m=None):
+    """cut into the side of a gun, and filled with paint. side 1: read from +x (the left side), -1: from -x"""
+    if LITE: return
+    c = bpy.data.curves.new('t', 'FONT'); c.body = t; c.size = size; c.align_x = 'CENTER'; c.align_y = 'CENTER'; c.extrude = .00012; c.resolution_u = 2; c.font = FONT or c.font; o = bpy.data.objects.new('t', c); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.update()
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(o); o = bpy.data.objects.new('t', me); bpy.context.scene.collection.objects.link(o)
+    me.transform(Matrix.Translation(at) @ Matrix(((0, 0, side, 0), (0, 1, 0, 0), (-side, 0, 0, 0), (0, 0, 0, 1)))); p.put(o, m or paint)
+def oval(w0, w1, y0, y1, yc, r, n=8):
+    """a receiver from the end: a tube above, narrowing to its feet. Points (x, y)"""
+    arc = [(math.sin(t) * r, yc + math.cos(t) * r) for t in [math.radians(28 + 105 * i / n) for i in range(n + 1)]]
+    R = [(w1, y1), (w1, yc + math.cos(math.radians(28)) * r + .0004)] + arc + [(w0, y0 + .004), (w0 - .0015, y0)]
+    return [(-x, y) for x, y in reversed(R)] + R
+def stock(p, m, z=-.15, drop=0):
+    """a stock that slides on its tube"""
+    b = prism([(z, .0805), (z - .086, .0825), (z - .0965, .0775), (z - .0975, .0), (z - .0965, -.054), (z - .0865, -.056), (z - .0735, -.03), (z - .058, -.004), (z - .04, .0145), (z - .012, .029), (z, .036)], .031); cut(b, prism(rrect(.03, .017, .006, z - .06, .034), .06), *[bar((s * .0155 - .0016, .0655, z - .078), (s * .0155 + .0016, .0685, z - .012)) for s in (1, -1)], *[bar((s * .0155 - .0016, .052, z - .078), (s * .0155 + .0016, .055, z - .012)) for s in (1, -1)]); p.put(b, m, .0042, 3)
+    for s in (1, -1): p.put(capsule((s * .0165, .0605, z - .074), (s * .0165, .0605, z - .016), .0062, .0062, 14), m, soft=True)   # the wells for batteries
+    p.put(cut(prism([(z - .0955, .0835), (z - .1035, .0815), (z - .108, .07), (z - .1095, .01), (z - .108, -.048), (z - .104, -.0565), (z - .0955, -.0585)], .034), *[bar((-.03, -.046 + k * .0115, z - .125), (.03, -.0415 + k * .0115, z - .1045)) for k in range(11)]), rubber, .003, 2)
+    p.put(prism([(z - .012, .03), (z - .05, .012), (z - .052, .006), (z - .008, .024)], .012), black, .0015); p.put(cyl(.0055, .034, 'x', (0, .018, z - .078), 16), black, .0006, 1)
+def guard(z0, z1, R=.0205, y=.062, n=8, sides=(0, 45, 90, 135, 180, 225, 270), pitch=.0385, top=True):
+    """a slim fore-end, slotted all round"""
+    o = prism([(math.cos(a) * R * 1.03, y + math.sin(a) * R * 1.03) for a in [math.radians(22.5 + i * 45) for i in range(8)]], z1 - z0, 'z', (z0 + z1) / 2); bevel(o, .0042, 3, 30); k = int((z1 - z0 - .016) / pitch); c = [cyl(R - .0042, z1 - z0 + .02, 'z', (0, y, (z0 + z1) / 2), 28)]
+    for d in sides:
+        a = math.radians(d - 90)
+        for i in range(k): zz = z0 + .008 + pitch * (i + .5); c.append(xform(prism(rrect(.0265, .0074, .0036, zz, 0), .013, 'x', R), Matrix.Translation((0, y, 0)) @ Matrix.Rotation(a, 4, 'Z')))
+    return cut(o, *c)
+def xform(b, m): b.data.transform(m); return b
+def prongs(z0, z1, r, y=.062, n=3, inner=.0056):
+    o = lathe([(r * .86, z0), (r, z0 + .003), (r, z1 - .001), (r * .9, z1)], 'z', (0, y, 0), 30); return cut(o, cyl(inner, z1 - z0, 'z', (0, y, (z0 + z1) / 2 + .012), 18), *[xform(box((.0042, r * 2.6, z1 - z0 - .012)), Matrix.Translation((0, y, (z0 + z1) / 2 + .009)) @ Matrix.Rotation(math.radians(k * 360 / n + 30), 4, 'Z') @ Matrix.Translation((0, r * 1.3, 0))) for k in range(n)])
+
 def ar():
     """Halyard 556"""
+    p = Part('ar'); RAIL['ar'] = [.1012, .02]
+    # the upper: a tube on feet, flat on top for its rail
+    up = prism(oval(.0148, .0098, .0495, .0915, .0655, .0176), .236, 'z', .033); cut(up, bar((-.03, .0585, .036), (-.0125, .0755, .1)), cyl(.0132, .5, 'z', (0, .0645, 0), 26)); p.put(up, anod, .0013, 2)
+    p.put(rail(-.083, .15, .0925), black); p.put(rail(.1535, .4435, .0925), black)
+    p.put(cut(bar((-.0175, .0555, .0325), (-.0145, .0785, .1035)), bar((-.03, .0585, .036), (-.01, .0755, .1))), anod, .0006, 1)   # the lip round the port
+    p.put(box((.0016, .0165, .0655), (-.0192, .0485, .068), (0, 0, -18)), black, .0005, 1); p.put(cyl(.0015, .07, 'z', (-.0178, .0566, .068), 8), bolt); p.put(box((.0022, .005, .012), (-.0205, .0452, .052), (0, 0, -18)), black, .0004, 1)   # its dust cover, down
+    p.put(prism([(.033, .0562), (.0205, .0585), (.0195, .0745), (.033, .0795)], .0085, 'x', -.0188), anod, .0016, 2)                 # the shell deflector
+    p.put(tube([(-.0145, .0665, .018), (-.0225, .0665, -.0035)], .0068, 18), anod, soft=True); p.put(tube([(-.0222, .0665, -.003), (-.0266, .0665, -.0142)], .0078, 20), black, soft=True); p.put(tube([(-.0262, .0665, -.0135), (-.0274, .0665, -.0165)], .0062, 20), bolt, soft=True)   # the forward assist
+    # the charging handle, with a latch each side
+    p.put(bar((-.0062, .0815, -.098), (.0062, .0885, -.07)), black, .0008, 1); t = prism([(-.0235, .0808), (.0235, .0808), (.0245, .0845), (.0235, .0886), (-.0235, .0886), (-.0245, .0845)], .0105, 'z', -.0945); p.put(t, black, .0012, 2)
+    for s in (1, -1): p.put(cut(prism([(s * .0135, .0802), (s * .0285, .0802), (s * .0292, .0892), (s * .0135, .0892)][::s], .0092, 'z', -.0855), *[box((.0012, .02, .0018), (s * (.0235 + k * .002), .0847, -.0805)) for k in range(3)]), black, .0009, 1)
+    # the lower, its magazine well flared and ribbed
+    low = prism([(-.084, .0505), (.139, .0505), (.1415, .046), (.1405, .0), (.1435, -.0075), (.0635, -.0075), (.0655, .0), (.0622, .0205), (.056, .0235), (.006, .0262), (-.03, .0225), (-.05, .0285), (-.084, .0345)], .0262); cut(low, bar((-.0118, -.03, .0735), (.0118, .047, .1345)), bar((-.0045, .02, .018), (.0045, .047, .058))); p.put(low, anod, .0019, 3)
+    for s in (1, -1):
+        wl = prism([(.071, .0365), (.0715, .006), (.0765, -.0035), (.131, -.0035), (.1345, .006), (.1345, .0365)], .0026, 'x', s * .0138); cut(wl, *[xform(box((.01, .0021, .05)), Matrix.Translation((s * .0155, .0055 + k * .0052, .103)) @ Matrix.Rotation(math.radians(-18), 4, 'X')) for k in range(5)]); p.put(wl, anod, .0008, 2)
+        for z, y, r in ((-.066, .0425, .0042), (.127, .0438, .0042), (.0105, .0335, .0026), (.0395, .0345, .0026)): p.put(cyl(r, .0016, 'x', (s * .0137, y, z), 18), bolt if r < .003 else black, .0004, 1); p.put(cyl(r * .5, .0019, 'x', (s * .0137, y, z), 8), black)
+    p.put(cyl(.0058, .004, 'x', (.0148, .0345, -.0165), 20), black, .0006, 1); p.put(box((.0042, .0062, .0225), (.0172, .0362, -.0085), (14, 0, 0)), black, .0011, 2); p.put(cyl(.0048, .0022, 'x', (-.0142, .0345, -.0165), 18), black, .0004, 1)   # the selector
+    p.put(prism(smooth_pts([(.0615, .0445), (.0675, .0452), (.0685, .034), (.0668, .0255), (.0605, .026), (.06, .035)], 20), .0036, 'x', .0152), black, .0008, 1); p.put(cut(box((.0036, .011, .0135), (.0162, .0405, .0655)), *[box((.002, .001, .02), (.0181, .037 + k * .0022, .0655)) for k in range(4)]), black, .0006, 1)   # the bolt catch
+    p.put(cyl(.0052, .0036, 'x', (-.0148, .0305, .0665), 18), black, .0005, 1); fe = prism([(.059, .0245), (.0715, .0245), (.0715, .0365), (.059, .0365)], .002, 'x', -.0138); p.put(fe, anod, .0005, 1)   # the magazine's button
+    words(p, 'HALYARD', .0062, (.0154, .0232, .103)); words(p, 'CAL 5.56  MULTI', .0026, (.0154, .0178, .103)); words(p, 'MS 004417', .0028, (.0133, .0425, .0285)); words(p, 'SAFE', .0027, (.0133, .0425, -.0265)); words(p, 'FIRE', .0027, (.0133, .0285, -.0045), 1, paintr); words(p, 'KNAPP & OSEI ARMS', .0027, (-.0154, .0212, .103), -1)
+    pistolgrip(p, poly); trigger(p, .98, black)
+    # the tube behind, its nut and plate, and the stock
+    p.put(lathe([(.0125, -.1), (.0165, -.0985), (.0165, -.0865), (.0155, -.085)], 'z', (0, .0645, 0), 30), anod); p.put(cut(lathe([(.0168, -.1055), (.0168, -.0995)], 'z', (0, .0645, 0), 30), *[xform(box((.004, .006, .02)), Matrix.Translation((math.cos(a) * .0172, .0645 + math.sin(a) * .0172, -.1025))) for a in [k * math.pi / 3 for k in range(6)]]), black, .0005, 1); p.put(prism(rrect(.034, .04, .01, 0, .058), .0032, 'z', -.0975), black, .0006, 1); p.put(torus((.0205, .049, -.0975), .0058, .0016, 'z', 18), black, soft=True)
+    p.put(cyl(.0143, .14, 'z', (0, .0645, -.17), 28), black, .0008, 1); stock(p, poly, -.146)
+    # the fore-end, the barrel in it, and what is at the end of that
+    p.put(guard(.1535, .4435), fde, .0006, 1); p.put(bar((-.0085, .08, .1535), (.0085, .0895, .4435)), fde, .0008, 1); p.put(lathe([(.0192, .146), (.0205, .148), (.0205, .1525), (.0185, .1535)], 'z', (0, .062, 0), 28), black); [p.put(screw((s * .0132, .0478, z), .0023), bolt) for s in (1, -1) for z in (.163, .176)]
+    p.put(lathe([(.0092, .15), (.0092, .43), (.0078, .434), (.0078, .487)], 'z', (0, .062, 0), 26), blued); p.put(prongs(.4835, .531, .0111), black, .0005, 1); p.put(cyl(.0096, .0035, 'z', (0, .062, .4825), 6), bolt, .0005, 1)
+    # sights folded down, a lamp, its lead and the clip that holds it
+    for z, s in ((-.066, 1), (.43, -1)): p.put(prism([(z - .0135, .099), (z + .0135, .099), (z + .012, .106), (z + .002, .1085), (z - .012, .1075)], .0215), black, .0012, 2); p.put(cyl(.0024, .025, 'x', (0, .1035, z - s * .009), 12), bolt)
+    q = Part('x_lamp'); q.put(prism([(.0, -.006), (.045, -.006), (.045, .004), (.0, .004)], .008, 'x', 0), black, .001); q.put(lathe([(.0088, -.012), (.0098, -.01), (.0098, .04), (.0128, .047), (.0128, .066), (.0118, .068)], 'z', (-.0125, 0, 0), 26), anod); q.put(cyl(.0108, .002, 'z', (-.0125, 0, .067), 24), glass); q.put(tube([(-.0125, .002, -.012), (-.01, .009, -.026), (-.002, .0145, -.045), (.002, .0155, -.075)], .0019, 8), rubber, soft=True)
+    m = Part('ar_mag'); pts = smooth_pts([(.0745, .03), (.1335, .03), (.1338, -.03), (.139, -.09), (.1505, -.148), (.0945, -.1595), (.0805, -.1), (.0752, -.03)], 72); b = bevel(prism(pts, .0228), .0032, 3, 50); c = []
+    for s in (1, -1):
+        c += [prism([(.0835 + k * .0125, -.022), (.0875 + k * .0125, -.022), (.0885 + k * .0125, -.06), (.0935 + k * .0127, -.1), (.1015 + k * .0125, -.135), (.0975 + k * .0125, -.1358), (.0895 + k * .0127, -.1), (.0845 + k * .0125, -.06)], .003, 'x', s * .0117) for k in range(4)]
+    m.put(cut(b, *c, prism(rrect(.006, .05, .0028, .1265, -.078), .004, 'x', .0117)), fde); m.put(prism([(.0905, -.155), (.1515, -.1425), (.1545, -.1545), (.1535, -.1615), (.0935, -.1735), (.0905, -.166)], .0268), black, .0022, 2); [m.put(capsule((0, .0325 - k * .0008, .0815), (0, .0325, .1265), .0046, .0026, 12), brass, soft=True) for k in range(1)]; words(m, '30', .007, (.01155, -.112, .1235))
+    c = Part('ar_bolt'); cb = cyl(.0118, .066, 'z', (0, .0645, .0685), 26); c.put(cut(cb, bar((-.0125, .0605, .078), (-.0085, .0685, .093))), bolt, .0006, 1); [c.put(box((.0012, .0028, .0022), (-.0114, .0605 + k * .0036, .047), (0, 0, 0)), black) for k in range(3)]
+    return [p, m, c, q]
+
+def dmr_():
+    """Warden 762: long, heavy and slow to fire; the carbine of Kickplate's armoury with a rifle's barrel and a deep magazine"""
     global tan
-    was = tan; globals()['tan'] = fde; ps = carbine(); globals()['tan'] = was; RAIL['ar'] = [.1012, .03]
-    for q in ps: q.name = q.name.replace('carbine', 'ar')
-    p = ps[0]; p.put(prism([(.17, .062), (.2, .062), (.205, .072), (.2, .082), (.17, .082)], .012, 'x', -.03), poly, .002); p.put(cyl(.0085, .05, 'z', (-.032, .072, .215), 18), black, .001); p.put(cyl(.0078, .002, 'z', (-.032, .072, .241), 18), lens)   # a lamp on the side
-    return ps
+    was = tan; globals()['tan'] = cera; ps = carbine(); globals()['tan'] = was; RAIL['dmr'] = [.1012, .03]
+    for q in ps: q.name = q.name.replace('carbine', 'dmr')
+    p = ps[0]; p.put(lathe([(.0098, .5), (.0098, .6), (.0092, .604)], 'z', (0, .062, 0), 26), blued); mb = prism(rrect(.027, .024, .006, 0, .062), .06, 'z', .632); p.put(cut(mb, cyl(.0062, .05, 'z', (0, .062, .655), 16), *[box((.05, .0115, .0075), (0, .062, .614 + k * .0155), (-18, 0, 0)) for k in range(3)]), black, .0013, 2)
+    for s in (1, -1): p.put(tube([(s * .012, .036, .43), (s * .016, .03, .41), (s * .0175, .029, .27)], .0046, 10), black, soft=True); p.put(cyl(.007, .018, 'z', (s * .0175, .029, .262), 14), rubber, .0015)
+    words(p, 'WARDEN', .0072, (.0162, .0425, .035)); words(p, 'CAL 7.62', .003, (.0162, .0355, .035)); words(p, 'MS 000219', .003, (-.0162, .0425, .025), -1); return ps
+
+def lmg():
+    """Capstan 556: fed from a belt in a soft box"""
+    p = Part('lmg'); RAIL['lmg'] = [.1215, .0]
+    rc = prism([(-.118, .03), (-.1, .024), (.178, .024), (.186, .034), (.186, .078), (-.118, .078)], .037); cut(rc, bar((-.03, .04, .03), (-.0155, .058, .105)), *[bar((s * .0185 - .0016, .032, -.095 + 0), (s * .0185 + .0016, .036, .165)) for s in (1, -1)]); p.put(rc, cera, .0024, 3)
+    cv = prism([(-.1, .0785), (.152, .0785), (.152, .094), (.14, .109), (-.082, .109), (-.1, .099)], .0385); cut(cv, *[bar((s * .0193 - .0018, .0865, -.07 + k * .034), (s * .0193 + .0018, .0985, -.048 + k * .034)) for s in (1, -1) for k in range(6)]); p.put(cv, cera, .0042, 3); p.put(rail(-.078, .136, .1125), black); [p.put(cyl(.0046, .043, 'x', (0, .0845, z), 16), black, .0006, 1) for z in (.146,)]; p.put(box((.046, .007, .014), (0, .092, -.094)), black, .0014, 2)
+    p.put(prism([(.02, .063), (.112, .063), (.112, .0765), (.02, .0765)], .02, 'x', .024), cera, .002, 2)   # the tray where the belt goes in (+x)
+    for i in range(9): a = i / 8; p.put(capsule((.0305 + a * .018 - a * a * .002, .0745 - a * a * .066, .045), (.0305 + a * .018 - a * a * .002, .0745 - a * a * .066, .0885), .0046, .0046, 10), brass, soft=True); p.put(capsule((.0305 + a * .018 - a * a * .002, .0745 - a * a * .066, .0885), (.0305 + a * .018 - a * a * .002, .0745 - a * a * .066, .101), .0032, .0008, 8), Mat('#7d4a2a', .35, 1), soft=True); p.put(box((.0085, .0102, .011), (.0305 + a * .018, .0745 - a * a * .066, .058)), black, .0012, 1)
+    hg = prism([(-.024, .03), (-.014, .022), (.014, .022), (.024, .03), (.024, .062), (.019, .07), (-.019, .07), (-.024, .062)], .19, 'z', .285); cut(hg, cyl(.017, .3, 'z', (0, .062, .3), 24), *[prism(rrect(.026, .0085, .004, .212 + k * .036, .046), .06) for k in range(5)]); p.put(hg, poly, .0026, 2)
+    bl = lathe([(.0135, .18), (.0135, .24), (.0118, .245), (.0112, .56), (.0122, .562), (.0122, .575)], 'z', (0, .066, 0), 28); p.put(cut(bl, *[cyl(.0032, .22, 'z', (math.sin(a) * .0135, .066 + math.cos(a) * .0135, .41), 12) for a in [k * math.pi / 4 for k in range(8)]]), blued); p.put(prongs(.572, .622, .0125, .066, 5, .0062), black, .0005, 1)
+    sh = lathe([(.0205, .2), (.022, .202), (.022, .378), (.0205, .38)], 'z', (0, .066, 0), 30); cut(sh, cyl(.019, .3, 'z', (0, .066, .3), 26), bar((-.03, .03, .19), (.03, .066, .39)), *[xform(prism(rrect(.019, .0066, .0032, .222 + k * .027, 0), .012, 'x', .0215), Matrix.Translation((0, .066, 0)) @ Matrix.Rotation(a, 4, 'Z')) for k in range(6) for a in [math.radians(d) for d in (35, 75, 105, 145)]]); p.put(sh, black, .0005, 1)   # the heat shield
+    p.put(tube([(-.0, .09, .2), (-.016, .116, .208), (-.021, .131, .222), (-.021, .1345, .25), (-.021, .1345, .3)], .0042, 10), black, soft=True); p.put(capsule((-.021, .1345, .238), (-.021, .1345, .318), .0095, .0095, 18), poly, soft=True)   # the handle for the barrel
+    p.put(lathe([(.0085, .36), (.0085, .5), (.0105, .503), (.0105, .52)], 'z', (0, .038, 0), 18), blued); [p.put(tube([(s * .012, .03, .5), (s * .019, .019, .48), (s * .021, .016, .3)], .0052, 10), black, soft=True) for s in (1, -1)]; [p.put(box((.014, .008, .022), (s * .021, .016, .29)), rubber, .002, 2) for s in (1, -1)]
+    p.put(prism([(.535, .078), (.55, .078), (.546, .112), (.54, .112)], .006), black, .0008, 1); [p.put(prism([(.534, .078), (.552, .078), (.552, .118), (.546, .118)], .0022, 'x', s * .0085), black, .0005, 1) for s in (1, -1)]
+    st = prism(smooth_pts([(-.116, .074), (-.2, .08), (-.262, .08), (-.27, .07), (-.272, -.03), (-.26, -.036), (-.235, -.01), (-.19, .018), (-.14, .03), (-.116, .032)], 64), .034); cut(st, prism(rrect(.05, .02, .008, -.205, .048), .06)); p.put(st, poly, .005, 3); p.put(cut(prism(smooth_pts([(-.268, .082), (-.28, .076), (-.284, .02), (-.281, -.034), (-.266, -.038)], 40), .037), *[bar((-.03, -.028 + k * .0125, -.3), (.03, -.0235 + k * .0125, -.2785)) for k in range(8)]), rubber, .003)
+    pistolgrip(p, poly, 1.02); trigger(p, 1, black); [p.put(screw((s * .0192, y, z), .0036), bolt) for s in (1, -1) for z, y in ((-.1, .05), (.012, .034), (.12, .034), (.17, .06))]; words(p, 'CAPSTAN', .0085, (.0188, .05, -.04)); words(p, 'CAL 5.56  LINKED', .0032, (.0188, .0415, -.04)); words(p, 'DO NOT OPEN HOT', .0034, (-.0196, .102, .03), -1, paintr)
+    m = Part('lmg_mag');  m.put(prism(rrect(.06, .08, .012, .014, -.022), .076, 'z', .076), Mat('#4b4838', .95, 0, grime=.85), .006, 3); m.put(prism(rrect(.064, .012, .004, .014, .014), .08, 'z', .076), black, .0015, 2); [m.put(box((.0035, .076, .012), (.014 + s * .0305, -.022, .076 + k * .022)), black, .0008, 1) for s in (1, -1) for k in (-1, 1)]; m.put(box((.02, .01, .004), (.014, -.045, .1155)), black, .001, 1); words(m, '100', .012, (.0446, -.03, .076))
+    b = Part('lmg_bolt'); b.put(bar((-.0178, .0415, .032), (-.006, .0565, .102)), bolt, .001); b.put(tube([(-.0185, .034, .14), (-.034, .034, .142)], .0042, 10), black, soft=True); b.put(cyl(.0062, .016, 'x', (-.04, .034, .142), 16), black, .0015)
+    return [p, m, b]
+
+# ------------------------------------------------------------------ what can be bolted on. Muzzles sit at the end of the barrel (their own z 0), grips hang from the fore-end (their own y 0)
+def x_():
+    a = Part('x_quiet'); b = lathe([(.0145, -.03), (.0178, -.027), (.0178, .145), (.0168, .15)], 'z', (0, 0, 0), 36); cut(b, cyl(.0058, .03, 'z', (0, 0, .145), 18), *[cyl(.0024, .088, 'z', (math.cos(k * math.pi / 5) * .0184, math.sin(k * math.pi / 5) * .0184, .074), 12) for k in range(10)]); a.put(b, anod, .0004, 1); a.put(lathe([(.0184, -.012), (.0188, -.011), (.0188, .002), (.0184, .003)], 'z', (0, 0, 0), 36), black); words(a, 'QUIET 55', .0068, (.0181, .0, .012))
+    c = Part('x_brake'); b = prism(rrect(.029, .0265, .0065, 0, 0), .062, 'z', .012); c.put(cut(b, cyl(.0062, .05, 'z', (0, 0, .03), 18), *[box((.06, .0125, .0082), (0, .001, -.004 + k * .0162), (-16, 0, 0)) for k in range(3)], *[cyl(.0021, .03, 'y', (sx, .014, -.002 + k * .0162), 10) for k in range(3) for sx in (-.005, .005)]), black, .0013, 2)
+    v = Part('x_post'); v.put(prism([(-.022, -.006), (.022, -.006), (.02, .003), (-.02, .003)], .021), black, .0012, 2); g = lathe([(.0135, 0), (.0125, -.014), (.0118, -.03), (.0128, -.062), (.0138, -.074), (.0112, -.0785)], 'y', (0, -.005, 0), 28); v.put(cut(g, *[torus((0, -.02 - k * .0078, 0), .0135, .0012, 'y', 22) for k in range(6)]), poly, soft=True)
+    w = Part('x_stop'); o = prism(smooth_pts([(-.048, -.003), (.05, -.003), (.052, -.01), (.03, -.03), (.014, -.041), (-.002, -.036), (-.03, -.016), (-.05, -.01)], 50), .0235); w.put(cut(o, *[bar((s * .0118 - .0014, -.03 + k * .0052, -.02), (s * .0118 + .0014, -.0272 + k * .0052, .024)) for s in (1, -1) for k in range(4)]), poly, .0045, 3)
+    l = Part('x_laser'); b = prism(rrect(.03, .021, .0035, 0, .0135), .062, 'z', 0); l.put(cut(b, cyl(.0042, .01, 'z', (-.0075, .0165, .031), 16), cyl(.0042, .01, 'z', (.0075, .0165, .031), 16), cyl(.0024, .01, 'z', (0, .0085, .031), 12)), fde, .0014, 2); [l.put(cyl(.004, .0012, 'z', (x, .0165, .0285), 16), glass) for x in (-.0075, .0075)]; l.put(cyl(.0052, .005, 'y', (.006, .0255, -.012), 18), black, .0006, 1); l.put(cyl(.0042, .006, 'x', (.0165, .014, .008), 14), black, .0006, 1); l.put(prism([(-.02, -.002), (.02, -.002), (.02, .004), (-.02, .004)], .024), black, .001); words(l, 'LASER', .0045, (.0153, .0185, -.012)); l.put(tube([(0, .0125, -.03), (.002, .011, -.044), (.007, .004, -.06), (.012, -.004, -.085)], .002, 8), rubber, soft=True)
+    f = Part('x_drum'); d = lathe([(.03, -.0195), (.041, -.018), (.041, .018), (.03, .0195)], 'x', (0, -.095, .112), 44); f.put(cut(d, *[xform(box((.06, .004, .03)), Matrix.Translation((0, -.095 + math.sin(a) * .046, .112 + math.cos(a) * .046)) @ Matrix.Rotation(-a, 4, 'X')) for a in [k * math.pi / 8 for k in range(16)]]), poly, .0015, 2); f.put(prism([(.076, .03), (.1325, .03), (.133, -.06), (.0805, -.06)], .0228), poly, .0025, 2); f.put(cyl(.018, .042, 'x', (0, -.095, .112), 30), black, .002, 2); words(f, '60', .012, (.0212, -.095, .112))
+    n = Part('x_drone'); hull = prism([(-.11, -.012), (-.085, -.03), (.07, -.032), (.115, -.01), (.1, .016), (.02, .03), (-.08, .024)], .1); n.put(hull, cera, .01, 3); n.put(prism([(-.06, .024), (.02, .028), (.01, .04), (-.05, .038)], .06), black, .004, 2); n.put(ball(.021, (0, -.034, .082), 22), black, soft=True); n.put(cyl(.0105, .008, 'z', (0, -.034, .101), 20), glass)
+    for sx in (1, -1):
+        for sz in (1, -1): n.put(tube([(sx * .04, .004, sz * .05), (sx * .115, .016, sz * .1), (sx * .165, .02, sz * .135)], .0085, 12), cera, soft=True); n.put(lathe([(.016, .012), (.018, .016), (.018, .036), (.012, .042)], 'y', (sx * .165, 0, sz * .135), 24), black); n.put(torus((sx * .165, .03, sz * .135), .083, .0045, 'y', 40), black, soft=True); [n.put(box((.158, .0012, .012), (sx * .165, .046, sz * .135), (0, a, 8)), black) for a in (20, 110)]
+    n.put(lathe([(.0075, -.02), (.0075, .15), (.0098, .152), (.0098, .175)], 'z', (0, -.056, .05), 18), blued); n.put(box((.03, .03, .07), (0, -.056, .0)), black, .004, 2); [n.put(tube([(s * .045, -.028, -.05), (s * .065, -.075, -.055), (s * .065, -.078, .05), (s * .045, -.03, .045)], .0042, 8), black, soft=True) for s in (1, -1)]; words(n, 'SPARROW', .018, (.0508, -.004, .005)); n.put(box((.006, .004, .012), (0, .042, -.04)), paintr)
+    return [a, c, v, w, l, f, n]
 
 def ak():
     """Volk 762"""
@@ -131,7 +234,7 @@ def hand2(side):
     return [p]
 
 if LITE: _rail = rail; rail = lambda z0, z1, y, w=.021: bar((-w / 2, y - .004, z0), (w / 2, y + .007, z1)); torus = lambda *a, **k: cyl(.002, .002, 'z', a[0], 6)
-todo = dict(ar=ar, ak=ak, smg=smg, shotgun=shotgun_, sniper=sniper, pistol=pistol, s_dot=s_dot, s_holo=s_holo, s_prism=s_prism, s_scope=s_scope, hand_r=lambda: hand2(1), hand_l=lambda: hand2(-1), helmet=helmet)
+todo = dict(ar=ar, dmr=dmr_, lmg=lmg, x=x_, ak=ak, smg=smg, shotgun=shotgun_, sniper=sniper, pistol=pistol, s_dot=s_dot, s_holo=s_holo, s_prism=s_prism, s_scope=s_scope, hand_r=lambda: hand2(1), hand_l=lambda: hand2(-1), helmet=helmet, vest=vest)
 if LITE: [todo.pop(k) for k in ('hand_r', 'hand_l')]
 for k, f in todo.items():
     if only and k not in only: continue

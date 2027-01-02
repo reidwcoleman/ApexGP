@@ -18,8 +18,14 @@ export class Mind {
     if (Math.hypot(p.x - this.was.x, p.z - this.was.z) > 3.2) { this.still = 0; Object.assign(this.was, { x: p.x, y: p.y, z: p.z }); } else this.still += dt;
     for (const f of g.foes) if (f.alive) { this.one(f, dt); if (f.loud) { f.loud = false; for (const q of g.foes) if (q.mode === 'calm' && flat(q, f) < 26 && Math.abs(q.y - f.y) < 7) this.rouse(q, false); } }
   }
+  /** how taken a place is: by those close to it, and by those who already have you from that side */
+  private crowd(a: V3, f: Foe) {
+    const g = this.g, p = g.p, side = Math.atan2(a.x - p.x, a.z - p.z); let n = 0;
+    for (const o of g.foes) { if (o === f || !o.alive) continue; const q = o.path.length && o.goal ? o.goal : o, l = flat(q, a) + Math.abs(q.y - a.y) * 1.2; if (l < 11) n += (1 - l / 11) ** 1.5 * 11; if (o.mode !== 'fight') continue; const s = Math.atan2(q.x - p.x, q.z - p.z), off = Math.abs(Math.atan2(Math.sin(s - side), Math.cos(s - side))); if (off < 0.8) n += (1 - off / 0.8) * 3.2; }
+    return n;
+  }
   /** who shoots to hit just now: the nearest who can see */
-  private pick() { const g = this.g; this.sharp = new Set(g.foes.filter((f) => f.alive && f.mode === 'fight' && f.sees).sort((a, b) => flat(a, g.p) + (a.kind === 'captain' ? -20 : 0) - flat(b, g.p)).slice(0, g.h.few).map((f) => f.id)); }
+  private pick() { const g = this.g; this.sharp = new Set(g.foes.filter((f) => f.alive && f.mode === 'fight' && f.sees).sort((a, b) => flat(a, g.p) + (a.kind === 'captain' ? -20 : 0) - flat(b, g.p)).slice(0, g.mission === g.siege ? Math.min(g.h.few, 1 + Math.floor(g.siege.wave / 3)) : g.h.few).map((f) => f.id)); }
   private eye(f: Foe): V3 { return { x: f.x, y: f.y + (1.58 - f.low * 0.56) * f.k.size, z: f.z }; }
   private one(f: Foe, dt: number) {
     const g = this.g, p = g.p, e = this.eye(f), pe = g.eye(), d = flat(f, p), dead = g.phase !== 'play';
@@ -44,8 +50,8 @@ export class Mind {
     if (f.think <= 0) {
       f.think = 1.6 + g.rnd() * 1.8;
       if (f.kind === 'sniper') { if (f.post && flat(f, f.post) > 1) this.send(f, f.post); }
-      else if (f.kind === 'rusher' || f.kind === 'breacher' || f.kind === 'heavy') { const near = f.kind === 'breacher' ? 4.5 : f.kind === 'rusher' ? 7 : 13; if (!f.sees || d > near) this.close(f); else { f.path.length = 0; if (f.kind === 'rusher') this.round(f); } f.think = f.kind === 'heavy' ? 1.4 : 0.55 + g.rnd() * 0.5; }
-      else if (!moving) { f.turns++; if (!f.cover || f.turns > 2 + g.rnd() * 3 || (f.lostT > 4 && f.cover)) { f.turns = 0; if (!this.hide(f)) this.close(f); } }
+      else if (f.kind === 'rusher' || f.kind === 'breacher' || f.kind === 'heavy') { const near = f.kind === 'breacher' ? 4.5 : f.kind === 'rusher' ? 7 : 13; if (!f.sees || d > near) this.close(f); else { f.path.length = 0; if (f.kind === 'rusher' || this.packed(f)) this.round(f); } f.think = f.kind === 'heavy' ? 1.4 : 0.55 + g.rnd() * 0.5; }
+      else if (!moving) { f.turns++; if (this.packed(f)) f.turns = 9; if (!f.cover || f.turns > 2 + g.rnd() * 3 || (f.lostT > 4 && f.cover)) { f.turns = 0; if (!this.hide(f)) this.close(f); } }
     }
     if (!moving && f.cover) { if (f.peek <= 0 && f.left <= 0 && f.wind <= 0) { f.duck = !f.duck; f.peek = f.duck ? 0.6 + g.rnd() * 1.1 : 1.5 + g.rnd() * 1.2; } } else f.duck = false;
     // ---- a grenade, for somebody who will not move
@@ -69,27 +75,38 @@ export class Mind {
     }
     g.ev.push({ e: 'shot', mine: false, id: f.id, gun: f.gun, from: o, to }); if (hit) g.hurt(k.dmg * hit * (f.kind === 'breacher' ? Math.max(0.25, 1.15 - d / 16) : 1), { x: f.x, y: f.y, z: f.z });
   }
-  /** go at them, by the shortest way */
-  private close(f: Foe) { const g = this.g; f.cover = false; const w = g.ways.path(f, g.p); if (!w || w.length < 2) { if (!w && f.lostT > 14) { f.alive = false; g.mission.killed(f); } return; }   // (nobody left behind where nobody can get)
-    const near = f.kind === 'heavy' ? 10 : f.kind === 'rifle' ? 9 : 3; f.path = w.slice(0, Math.max(2, Math.min(w.length - near, 14))); f.at = 1; }
-  private round(f: Foe) { const g = this.g, a = g.ways.around(f, 5, 1.2), q = a[Math.floor(g.rnd() * a.length)]; if (q === undefined) return; const w = g.ways.at[q]; if (flat(w, g.p) > 3) this.send(f, w); }
+  /** go at them: first round by a side nobody else has, then in. Each stops at a distance of his own */
+  private close(f: Foe) {
+    const g = this.g, W = g.ways, p = g.p; f.cover = false; const d = flat(f, p);
+    if (f.via && (flat(f, f.via) < 2.5 || d < 7)) f.via = null;
+    if (f.via === undefined && d > 9) { // (once for each: where to come in from)
+      let best = -1, bs = -1e9; const all = W.around(p, 19, 3.5); for (let q = 0; q < 26 && all.length; q++) { const n = all[Math.floor(g.rnd() * all.length)], a = W.at[n], l = flat(a, p); if (W.far[n] > 1e8 || l < 8) continue; const s = -this.crowd(a, f) * 1.5 - flat(a, f) * 0.22 + g.rnd() * 3; if (s > bs) { bs = s; best = n; } }
+      f.via = best < 0 ? null : W.at[best];
+    }
+    if (f.via && f.path.length && f.goal === f.via) return; if (f.via) { if (this.send(f, f.via)) return; f.via = null; }
+    const w = W.path(f, p); if (!w || w.length < 2) { if (!w && f.lostT > 14) { f.alive = false; g.mission.killed(f); } return; }   // (nobody left behind where nobody can get)
+    const near = f.kind === 'heavy' ? 11 : f.kind === 'rifle' ? 8 + (f.id % 4) * 3 : 3 + (f.id % 3) * 2; f.path = w.slice(0, Math.max(2, Math.min(w.length - near, 14))); f.at = 1; f.goal = f.path[f.path.length - 1];
+  }
+  /** round about, to where there is most room */
+  private round(f: Foe) { const g = this.g, a = g.ways.around(f, 7, 1.2); let best: V3 | null = null, bs = -1e9; for (let n = 0; n < 8 && a.length; n++) { const w = g.ways.at[a[Math.floor(g.rnd() * a.length)]]; if (flat(w, g.p) < 3) continue; const s = -this.crowd(w, f) + g.rnd() * 3; if (s > bs) { bs = s; best = w; } } if (best) this.send(f, best); }
   /** something to get behind: out of sight when down, and with a line on you when up */
   private hide(f: Foe): boolean {
-    const g = this.g, W = g.ways, pe = g.eye(), all = W.around(f, 15, 4); if (!all.length) return false; let best = -1, bs = -1e9, crouch = true; const want = f.kind === 'captain' ? 13 : 17;
-    for (let q = 0; q < 46; q++) {
+    const g = this.g, W = g.ways, pe = g.eye(), all = W.around(f, f.turns || f.cover ? 16 : 24, 4); if (!all.length) return false; let best = -1, bs = -1e9, crouch = true; const want = f.kind === 'captain' ? 13 : f.like;
+    for (let q = 0; q < 64; q++) {
       const n = all[Math.floor(g.rnd() * all.length)], a = W.at[n]; if (W.far[n] > 1e8) continue; const d = flat(a, g.p); if (d < 6 || d > 46 || (f.post && flat(a, f.post) > f.roam)) continue;
-      if (g.foes.some((o) => o !== f && o.alive && (flat(o, a) < 1.8 || (o.goal && o.cover && flat(o.goal, a) < 1.6)))) continue; if (g.s.clear({ x: a.x, y: a.y + 0.85, z: a.z }, pe)) continue; if (!g.s.clear({ x: a.x, y: a.y + 1.5, z: a.z }, pe)) continue;
-      // (not all from the one side)
-      const side = Math.atan2(a.x - g.p.x, a.z - g.p.z); let crowd = 0; for (const o of g.foes) if (o !== f && o.alive && o.mode === 'fight') { const s = Math.atan2(o.x - g.p.x, o.z - g.p.z); crowd += Math.abs(Math.atan2(Math.sin(s - side), Math.cos(s - side))) < 0.35 ? 1 : 0; }
-      const s = -flat(a, f) * 0.5 - Math.abs(d - want) * 0.55 - crowd * 1.6 + (a.y > g.p.y + 1 ? 2 : 0) + g.rnd() * 3; if (s > bs) { bs = s; best = n; crouch = true; }
+      if (g.foes.some((o) => o !== f && o.alive && ((flat(o, a) < 4.2 && Math.abs(o.y - a.y) < 2) || (o.goal && (o.cover || o.path.length) && flat(o.goal, a) < 4.2)))) continue; if (g.s.clear({ x: a.x, y: a.y + 0.85, z: a.z }, pe)) continue; if (!g.s.clear({ x: a.x, y: a.y + 1.5, z: a.z }, pe)) continue;
+      // (not all from the one side, nor all behind the one box)
+      const s = -flat(a, f) * 0.34 - Math.abs(d - want) * 0.5 - this.crowd(a, f) + (a.y > g.p.y + 1 ? 2 : 0) + g.rnd() * 2.5; if (s > bs) { bs = s; best = n; crouch = true; }
     }
     if (best < 0) return false; void crouch; if (!this.send(f, W.at[best])) return false; f.cover = true; f.duck = false; f.peek = 0.4; return true;
   }
+  /** somebody too near? the later of the two moves off */
+  private packed(f: Foe) { return this.g.foes.some((o) => o !== f && o.alive && o.id < f.id && flat(o, f) < 3.6 && Math.abs(o.y - f.y) < 1.5); }
   // ---- their feet
   private walk(f: Foe, dt: number) {
     const g = this.g; let x = 0, z = 0; const t = f.path[f.at];
-    if (t && f.stag <= 0.12) { const dx = t.x - f.x, dz = t.z - f.z, l = Math.hypot(dx, dz); if (l < 0.32 && Math.abs(t.y - f.y) < 1.5) { if (++f.at >= f.path.length) f.path.length = 0; } else { const v = f.mode === 'calm' ? f.speed : f.left > 0 || f.wind > 0 ? f.speed * 0.45 : f.speed; x = (dx / l) * v; z = (dz / l) * v; } if (Math.hypot(f.x - f.last.x, f.z - f.last.z) < 0.02 * dt * 60 * 0.3) { f.stuck += dt; if (f.stuck > 0.9) { f.stuck = 0; f.path.length = 0; f.cover = false; f.think = 0; } } else f.stuck = 0; }
-    for (const o of g.foes) if (o !== f && o.alive) { const dx = f.x - o.x, dz = f.z - o.z, l = Math.hypot(dx, dz); if (l < 0.75 && l > 0.01 && Math.abs(f.y - o.y) < 1.2) { x += (dx / l) * 1.6; z += (dz / l) * 1.6; } }
+    if (t && f.stag <= 0.12) { const dx = t.x - f.x, dz = t.z - f.z, l = Math.hypot(dx, dz); if (l < 0.32 && Math.abs(t.y - f.y) < 1.5) { if (++f.at >= f.path.length) f.path.length = 0; } else { const held = g.foes.some((o) => o !== f && o.alive && o.path.length && o.id < f.id && flat(o, f) < 3 && (o.x - f.x) * dx + (o.z - f.z) * dz > 0 && Math.abs(o.y - f.y) < 1.2), v = held ? f.speed * 0.5 : f.mode === 'calm' ? f.speed : f.left > 0 || f.wind > 0 ? f.speed * 0.45 : f.speed; x = (dx / l) * v; z = (dz / l) * v; } if (Math.hypot(f.x - f.last.x, f.z - f.last.z) < 0.02 * dt * 60 * 0.3) { f.stuck += dt; if (f.stuck > 0.9) { f.stuck = 0; f.path.length = 0; f.cover = false; f.think = 0; } } else f.stuck = 0; }
+    for (const o of g.foes) if (o !== f && o.alive) { const dx = f.x - o.x, dz = f.z - o.z, l = Math.hypot(dx, dz); if (l > 2.6 || l < 0.01 || Math.abs(f.y - o.y) > 1.2 || f.mode === 'calm') continue; const q = l < 1 ? 3 : f.path.length || !f.cover ? (1 - l / 2.6) * 3.4 : l < 2 ? 1 : 0; x += (dx / l) * q; z += (dz / l) * q; }
     f.last.x = f.x; f.last.z = f.z; const k = 1 - Math.exp(-dt * 11); f.vx += (x - f.vx) * k; f.vz += (z - f.vz) * k; f.vy = f.grounded ? -1 : f.vy - 14 * dt; g.s.move(f, dt, 0.42, true); const low = f.cover && !f.path.length && f.duck ? 1 : 0; f.low += (low - f.low) * (1 - Math.exp(-dt * 9));
     if (f.y < -30) { f.alive = false; }
   }

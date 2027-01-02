@@ -212,6 +212,6 @@ export const AMMO: [number, number, number, number][] = [[3.4, -6, -68.6, 0], [1
 /** a gun laid out on its case, with the sight that is on it */
 export const CASES: { at: Vec; turn: number; gun: string; optic: string }[] = [
   { at: [2.9, 0, -68.9], turn: 0, gun: 'ar', optic: 'dot' }, { at: [-5.0, -11.86, B0 + 0.4], turn: 0, gun: 'smg', optic: 'holo' }, { at: [9.4, 0, -36.9 - 1.2], turn: 1, gun: 'shotgun', optic: 'holo' }, { at: [2.6, 7.6, -9.7], turn: 0, gun: 'sniper', optic: 'scope' },
-  { at: [-7.5, HATCH, -27.6 + 3.4], turn: 0, gun: 'ar', optic: 'prism' }, { at: [7, 0, 13.4], turn: 0, gun: 'smg', optic: 'dot' }, { at: [9.6, 0, 13.4], turn: 0, gun: 'shotgun', optic: 'dot' }, { at: [-3.9, 6, 46.6], turn: 0, gun: 'ar', optic: 'prism' }, { at: [-6.2, 6, 61], turn: 1, gun: 'sniper', optic: 'scope' }];
+  { at: [-7.5, HATCH, -27.6 + 3.4], turn: 0, gun: 'dmr', optic: 'prism' }, { at: [7, 0, 13.4], turn: 0, gun: 'smg', optic: 'dot' }, { at: [9.6, 0, 13.4], turn: 0, gun: 'shotgun', optic: 'dot' }, { at: [-3.9, 6, 46.6], turn: 0, gun: 'lmg', optic: 'holo' }, { at: [-6.2, 6, 61], turn: 1, gun: 'sniper', optic: 'scope' }];
 /** papers left lying about: five of them */
 export const INTEL: Vec[] = [[-5, -11.86, -64.6], [0, 2.6, -91], [-7.3, 0.78 + 2 * 0, 18.5], [-2.2, F + 0.78, 24.7], [-6.5, B + 0.95, 19]];
