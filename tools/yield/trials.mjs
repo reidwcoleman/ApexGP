@@ -1,6 +1,6 @@
 // the challenges driven by a simple driver, to set the medals by: node tools/yield/trials.mjs [id,id|all] [car,car] [rocket 0|1]
 import fs from 'node:fs'; import { spawn } from 'node:child_process'; import os from 'node:os'
-import { Host } from '../../src/yield/sim/host.ts'; import { make } from '../../src/yield/place.ts'
+import { Host } from '../../src/yield/sim/host.ts'; import { repairs } from '../../src/yield/bill.ts'; import { make } from '../../src/yield/place.ts'
 const R = new URL('../../', import.meta.url).pathname, [, , which = 'all', cars = 'sedan,coupe', rocket = '0', one] = process.argv
 if (!one) { const l = (which === 'all' ? ['throw', 'bowl', 'jump', 'stop', 'wreck', 'chase', 'rocks', 'loop'] : which.split(',')).flatMap(t => cars.split(',').map(c => [t, c])); const next = () => { const t = l.shift(); if (t) spawn(process.execPath, ['--no-warnings', new URL(import.meta.url).pathname, t[0], t[1], rocket, '1'], { stdio: 'inherit' }).on('exit', next) }; for (let k = 0; k < Math.max(2, os.cpus().length - 3); k++) next() } else {
   const defs = {}; for (const k of new Set([cars, 'sedan'])) defs[k] = JSON.parse(fs.readFileSync(`${R}assets-src/yield/${k}.json`)); const P = make(), H = new Host(defs, P); H.spawn(cars, 'you', 0, -60, 0); H.trial(which); const I = H.input, q = () => H.cars[H.me]; let t = 0, out = '', top = 0, fly = 0, x0 = 0, best = 0, lost = 0
@@ -15,5 +15,5 @@ if (!one) { const l = (which === 'all' ? ['throw', 'bowl', 'jump', 'stop', 'wrec
     H.advance(1 / 60)
   }
   const { b, c, d } = q(), s = H.sheet(); if (which === 'throw') out = `thrown ${d.out} ${(d.b.com[2] - 22).toFixed(1)} m, off line ${(d.b.com[0] - 38).toFixed(1)}, head ${d.peak.toFixed(0)} g, still ${d.b.maxV.toFixed(1)}`; if (which === 'bowl') out = 'pins down ' + pins.filter(i => { const p = H.props[i].p; return p[20 * 3 + 1] - p[1] < 2.6 }).length; if (which === 'jump') out = 'flew ' + best.toFixed(0)
-  console.log(which.padEnd(6), cars.padEnd(7), out || 'ran out of time', '| top', top.toFixed(0), 'at', b.com.map(v => v.toFixed(0)).join('/'), 'joints', s.joints.length, 'folded', b.hurt.reduce((x, y) => x + Math.min(.6, y), 0).toFixed(1), 'nan', b.p.some(Number.isNaN) || d.b.p.some(Number.isNaN), 'ms/frame', H.ms.toFixed(1))
+  console.log(which.padEnd(6), cars.padEnd(7), out || 'ran out of time', '| bill', repairs(s), 'top', top.toFixed(0), 'at', b.com.map(v => v.toFixed(0)).join('/'), 'joints', s.joints.length, 'folded', b.hurt.reduce((x, y) => x + Math.min(.6, y), 0).toFixed(1), 'nan', b.p.some(Number.isNaN) || d.b.p.some(Number.isNaN), 'ms/frame', H.ms.toFixed(1))
 }

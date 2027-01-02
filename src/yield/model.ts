@@ -1,8 +1,13 @@
 /** a car as it comes out of its file, and which physics nodes each bit of it hangs on */
 import type { BodyDef } from './sim/types.ts'
 export interface Model { def: BodyDef & { nv: number; nt: number; paint: number[]; steerC: number[][] }; pos: Int16Array; nrm: Int8Array; mat: Uint8Array; part: Uint8Array; idx: Uint32Array }
-export async function unpack(url: string): Promise<Model> {
+/** some servers unpack a .gz on the way, some do not */
+export async function gz(url: string) {
   const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); let b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 0x1f && b[1] === 0x8b) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+  return b
+}
+export async function unpack(url: string): Promise<Model> {
+  const b = await gz(url)
   const hl = new Uint32Array(b.buffer, 0, 1)[0], def = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + hl))), nv = def.nv, nt = def.nt; let o = 4 + hl; const P = new Int16Array(b.buffer, o, nv * 3); o += nv * 6; const N = new Int8Array(b.buffer, o, nv * 4); o += nv * 4; const mat = b.slice(o, o + nv); o += nv; const part = b.slice(o, o + nv); o += nv; o = (o + 3) & ~3; const D = new Uint32Array(b.buffer, o, nt * 3), idx = new Uint32Array(nt * 3); let a = 0; for (let i = 0; i < D.length; i++) { const z = D[i]; a += (z >>> 1) ^ -(z & 1); idx[i] = a }
   const pos = new Int16Array(nv * 4), nrm = new Int8Array(nv * 4); for (let i = 0; i < nv; i++) { for (let c = 0; c < 3; c++) { pos[i * 4 + c] = P[c * nv + i]; nrm[i * 4 + c] = N[c * nv + i] } nrm[i * 4 + 3] = N[3 * nv + i] } return { def, pos, nrm, mat, part, idx }
 }

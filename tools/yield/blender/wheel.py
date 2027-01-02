@@ -9,7 +9,7 @@ def wheel(R, W, rim, style, n=44):
     for g in (-.36, .0, .36): lathe('tyre', (g * w, 0, 0), (1, 0, 0), [(-.0055, R + .0006), (0, R + .0009), (.0055, R + .0006)], 'gloss', n)
     if K.LO < 1.5:
         for s in (1, -1):
-            for i in range(54): a = i / 54 * 2 * math.pi; d = A([0, math.cos(a), math.sin(a)]); t = A([0, -math.sin(a), math.cos(a)]); c = d * (R + .0005) + [s * w * .78, 0, 0]; box('tyre', c, (w * .34, .010, .020), 'rubber', .002, R=A([[1, 0, 0], d, t]))
+            for i in range(54): a = i / 54 * 2 * math.pi; d = A([0, math.cos(a), math.sin(a)]); t = A([0, -math.sin(a), math.cos(a)]); c = d * (R - .0034) + [s * w * .72, 0, 0]; box('tyre', c, (w * .36, .0085, .021), 'rubber', .002, R=A([[1, 0, 0], d, t]))
             lathe('tyre', (0, 0, 0), (s, 0, 0), [(w * .985, r + (R - r) * .40), (w * 1.012, r + (R - r) * .43), (w * 1.012, r + (R - r) * .47), (w * .995, r + (R - r) * .50)], 'rubber', n); lathe('tyre', (0, 0, 0), (s, 0, 0), [(w * .97, r + (R - r) * .76), (w * .995, r + (R - r) * .775), (w * .965, r + (R - r) * .80)], 'rubber', n)
     lathe('wheel', (0, 0, 0), (1, 0, 0), [(-w * .78, r + .003), (-w * .74, r - .012), (-w * .2, r - .028), (w * .5, r - .030), (w * .72, r - .012), (w * .80, r + .006), (w * .74, r + .008)][::-1], 'rim', n); lathe('wheel', (0, 0, 0), (1, 0, 0), [(-w * .78, r + .002), (w * .76, r + .002)], 'rim', n)
     x1 = w * .62; hub = .062
