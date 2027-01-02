@@ -20,7 +20,7 @@ export class World {
   private one() {
     if (this.steps % EVERY === 0) this.search(); this.steps++; this.time += DT; for (const m of this.movers) m(this.time, DT)
     for (const b of this.bodies) if (!b.asleep && !b.gone) { this.beams(b); if (b.wheels.length) { this.onStep?.(b); for (const w of b.wheels) this.wheel(b, w) } }
-    const q = this.grab; if (q && !q.body.gone) { const b = q.body, i = q.node * 3, k = b.mass * 22, c = b.mass * 2.2; b.asleep = false; b.still = 0; const M = b.b.M, m = M[q.node]; const fx = (q.x - b.p[i]) * k - b.v[i] * c, fy = (q.y - b.p[i + 1]) * k - b.v[i + 1] * c, fz = (q.z - b.p[i + 2]) * k - b.v[i + 2] * c, l = Math.hypot(fx, fy, fz), s = Math.min(1, b.mass * 32 / l, 2600 * m * 30 / l); b.f[i] += fx * s; b.f[i + 1] += fy * s; b.f[i + 2] += fz * s }
+    const q = this.grab; if (q && !q.body.gone) { const b = q.body, i = q.node * 3, m = b.b.M[q.node], k = b.mass * 48, c = Math.min(b.mass * 5, .4 * m / DT); b.asleep = false; b.still = 0; const fx = (q.x - b.p[i]) * k - b.v[i] * c, fy = (q.y - b.p[i + 1]) * k - b.v[i + 1] * c, fz = (q.z - b.p[i + 2]) * k - b.v[i + 2] * c, l = Math.hypot(fx, fy, fz), s = Math.min(1, b.mass * 46 / l); b.f[i] += fx * s; b.f[i + 1] += fy * s; b.f[i + 2] += fz * s }
     for (const b of this.bodies) if (!b.asleep && !b.gone) this.move(b)
     for (const p of this.pairs) this.contact(p)
   }
@@ -134,7 +134,7 @@ export class World {
   }
   close = new Map<Body, number[]>()
   wake(b: Body) { b.asleep = false; b.still = 0 }
-  private glass(b: Body) { for (const k in b.glass) { if (b.glass[k] >= 2) continue; const q = b.b.def.glass[k], a = quad(b.p, q), r = b.glassL[k]; let m = 0; for (let i = 0; i < 6; i++) m = Math.max(m, Math.abs(a[i] - r[i]) / r[i]); const lam = k === 'glassF', st = m > (lam ? .16 : .045) ? 2 : m > .014 && lam ? 1 : 0; if (st > b.glass[k]) { b.glass[k] = st; const i = q[0] * 3, j = q[3] * 3; this.events.push({ t: EV.glass, body: b.id, x: (b.p[i] + b.p[j]) / 2, y: (b.p[i + 1] + b.p[j + 1]) / 2, z: (b.p[i + 2] + b.p[j + 2]) / 2, e: st, name: k }) } } }
+  private glass(b: Body) { for (const k in b.glass) { if (b.glass[k] >= 2) continue; const q = b.b.def.glass[k], a = quad(b.p, q), r = b.glassL[k]; let m = 0; for (let i = 0; i < 6; i++) m = Math.max(m, Math.abs(a[i] - r[i]) / r[i]); const lam = k === 'glassF', st = m > (lam ? .16 : .075) ? 2 : m > .014 && lam ? 1 : 0; if (st > b.glass[k]) { b.glass[k] = st; const i = q[0] * 3, j = q[3] * 3; this.events.push({ t: EV.glass, body: b.id, x: (b.p[i] + b.p[j]) / 2, y: (b.p[i + 1] + b.p[j + 1]) / 2, z: (b.p[i + 2] + b.p[j + 2]) / 2, e: st, name: k }) } } }
   /** nodes of one body close to triangles of another */
   private couple() {
     const bs = this.bodies, old = this.side, side = new Map<number, number>(); this.pairs.length = 0

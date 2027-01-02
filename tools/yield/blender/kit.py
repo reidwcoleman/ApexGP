@@ -9,6 +9,7 @@ from mathutils.bvhtree import BVHTree
 A = np.array
 MATS = ['paint', 'plastic', 'gloss', 'chrome', 'glass', 'rubber', 'under', 'inner', 'cloth', 'dash', 'alloy', 'rust', 'reflector', 'lens', 'red', 'amber', 'bulb', 'plate', 'carpet', 'disc', 'rim', 'steel', 'belt', 'white', 'rev']
 MAT = {m: i for i, m in enumerate(MATS)}
+LO = 1.      # how coarse: 1, or about 2 for the light models
 PARTS = {}      # name -> list of (P, N, T, mat)
 def reset(): PARTS.clear()
 def unit(v): v = np.asarray(v, float); return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
@@ -153,7 +154,7 @@ def surf(f, P, e=2e-3):
 def panel(part, f, poly, mat='paint', holes=(), h=.034, gap=.0025, lip=.018, back='inner', thick=.014, out=(0, 0, 0), off=0., flip=None, edge=True, rim=None):
     """one pressed panel: the skin, a small rounded edge, a flange turned inward, the back of the sheet.
     out: a rough outward direction or a centre to face away from (flip decides which way round the normals go)"""
-    poly = A(poly, float); poly = poly if area(poly) > 0 else poly[::-1]; b = .0028 if edge else 0
+    h = h * LO; edge = edge and LO < 1.5; poly = A(poly, float); poly = poly if area(poly) > 0 else poly[::-1]; b = .0028 if edge else 0
     pi = resample(inset(poly, gap + b), h); hi = [resample(inset(q, -(gap + b))[::-1], h) for q in holes]; P, T, loops = fill(pi, hi, h); X, N = surf(f, P); c = X.mean(0)
     if flip is None: o = c - A(out); flip = (N * (X - A(out))).sum() < 0
     if flip: N = -N; T = T[:, ::-1]
@@ -190,7 +191,7 @@ def box(part, c, s, mat, r=.01, R=None, taper=None):
     add(part, P @ R + c, N @ R, T, mat)
 def lathe(part, c, d, prof, mat, n=28, up=(0, 1, 0), sharp=35, arc=(0, 1)):
     """prof: [(along d, radius), ...] turned about the line through c along d"""
-    rx, ry, d = frame(d, up); prof = A(prof, float); segs = []; cur = [prof[0]]
+    n = max(7, int(n / LO)); rx, ry, d = frame(d, up); prof = A(prof, float); segs = []; cur = [prof[0]]
     for i in range(1, len(prof)):
         cur.append(prof[i])
         if i < len(prof) - 1:
@@ -207,7 +208,7 @@ def cyl(part, a, b, r, mat, n=16, r2=None, cap=True, bev=.004):
     lathe(part, a, b - a, ([(0, 0), (0, r - e), (e, r)] if cap else [(0, r)]) + ([(L - e, r2), (L, r2 - e), (L, 0)] if cap else [(L, r2)]), mat, n)
 def tube(part, pts, r, mat, n=10, smooth=True, k=8):
     """a pipe along points"""
-    p = bspline(pts, max(2, k * (len(pts) - 1))) if smooth and len(pts) > 2 else A(pts, float); t = unit(np.gradient(p, axis=0)); rx, ry, _ = frame(t[0]); th = np.linspace(0, 2 * math.pi, n + 1); P = []; N = []
+    n = max(4, int(n / LO)); k = max(2, int(k / LO)); p = bspline(pts, max(2, k * (len(pts) - 1))) if smooth and len(pts) > 2 else A(pts, float); t = unit(np.gradient(p, axis=0)); rx, ry, _ = frame(t[0]); th = np.linspace(0, 2 * math.pi, n + 1); P = []; N = []
     for i in range(len(p)):
         rx = unit(rx - t[i] * (rx @ t[i])); ry = np.cross(t[i], rx); d = np.cos(th)[:, None] * rx + np.sin(th)[:, None] * ry; P.append(p[i] + d * r); N.append(d)
     m = n + 1; i, j = np.meshgrid(np.arange(len(p) - 1), np.arange(n), indexing='ij'); a = (i * m + j).ravel(); add(part, P, N, np.vstack([np.stack([a, a + 1, a + m + 1], 1), np.stack([a, a + m + 1, a + m], 1)]), mat)
@@ -222,7 +223,7 @@ def sheet(part, f, us, vs, mat, flip=False, two=None):
     if two: add(part, X - N * .003, -N, T[:, ::-1], two)
 def pillow(part, c, s, mat, R=None, k=3.2, n=14, puff=None):
     """a padded block (superellipsoid): seats, headrests"""
-    s = A(s, float) / 2; R = np.eye(3) if R is None else A(R, float); th = np.linspace(-math.pi / 2, math.pi / 2, n); ph = np.linspace(-math.pi, math.pi, 2 * n); e = 2 / k; w = lambda t: np.sign(t) * np.abs(t) ** e
+    n = max(5, int(n / LO)); s = A(s, float) / 2; R = np.eye(3) if R is None else A(R, float); th = np.linspace(-math.pi / 2, math.pi / 2, n); ph = np.linspace(-math.pi, math.pi, 2 * n); e = 2 / k; w = lambda t: np.sign(t) * np.abs(t) ** e
     def f(u, v): p = np.stack([w(np.cos(u)) * w(np.cos(v)) * s[0], w(np.sin(u)) * s[1], w(np.cos(u)) * w(np.sin(v)) * s[2]], -1); return (p if puff is None else puff(p)) @ R + A(c)
     U, V = np.meshgrid(th, ph, indexing='ij'); X = f(U, V); m = 2 * n; i, j = np.meshgrid(np.arange(n - 1), np.arange(m - 1), indexing='ij'); a = (i * m + j).ravel(); T = np.vstack([np.stack([a, a + m, a + m + 1], 1), np.stack([a, a + m + 1, a + 1], 1)]); X = X.reshape(-1, 3)
     fn = np.cross(X[T[:, 1]] - X[T[:, 0]], X[T[:, 2]] - X[T[:, 0]]); N = np.zeros_like(X)
