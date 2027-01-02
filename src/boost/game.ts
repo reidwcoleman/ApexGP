@@ -107,6 +107,9 @@ const SLIDE_MARK = 0.3;
 const SPRAY_O = new THREE.Vector3();
 const SPRAY_B = new THREE.Vector3();
 
+/** what goes up beside a player's name for everyone to see (the smaller things only their own player is told) */
+const SHOWN = new Set(['Shot on goal', 'Goal', 'Assist', 'Save', 'Epic save', 'Hat trick', 'Playmaker', 'Savior', 'Extermination']);
+
 /** seconds: the look round the arena before the first kickoff, and the winners' show after the last whistle */
 const INTRO = 3.8, PARTY = 7.5;
 
@@ -167,7 +170,7 @@ export class Game {
   private clipT = 0;
   /** frames recorded after the ball went in (the blast) */
   private tailN = 0;
-  private clipGoal: { x: number; y: number; z: number; team: number; scorer: number } | null = null;
+  private clipGoal: { x: number; y: number; z: number; team: number; scorer: number; assist: number; kph: number; secs: number } | null = null;
   private clipReady = false;
   private cuts: Cut[] = [];
   private clipPos = 0;
@@ -310,7 +313,7 @@ export class Game {
     this.controls.keyBinds = p.binds;
     this.controls.padBinds = p.padBinds;
     this.controls.pad = { deadzone: p.deadzone, steerSens: p.steerSens, airSens: p.airSens, rumble: p.rumble };
-    this.ui.cam(this.cam.ballCam);
+    this.ui.cam(this.cam.ballCam, this.controls.lastPad);
     // the arena follows your setting except inside an online lobby, where the host picks
     if (!this.lobby && !this.inStudio) this.myLook();
   }
@@ -522,7 +525,7 @@ export class Game {
     this.visOff = [];
     roster.forEach((p, i) => {
       this.world.addCar(p);
-      const v = new CarView(p.team, p.color, this.mode === 'host' || this.mode === 'guest' ? p.name : undefined, p.paint);
+      const v = new CarView(p.team, p.color, this.mode === 'attract' ? undefined : p.name, p.paint);
       v.setEnv(this.reflect);
       this.views.push(v);
       this.field.add(v.group);
@@ -834,6 +837,7 @@ export class Game {
   }
 
   private enterMatch(): void {
+    this.ui.fresh();
     // (out of the showroom's sunset, into the match's own arena)
     if (this.inStudio) this.setStudio(false);
     this.paused = false;
@@ -990,7 +994,7 @@ export class Game {
     this.qcNext = this.time + 1.2;
     const team = this.world.players[this.me]?.team ?? -1;
     if (this.host || this.guest) this.ui.onChat(text);
-    else this.ui.feed(`${this.ui.profile.name}: ${text}`, team);
+    else this.ui.feed(text, team, this.ui.profile.name);
   }
   private qcNext = 0;
 
@@ -1011,7 +1015,7 @@ export class Game {
     if (a === 'ballcam') {
       this.cam.ballCam = !this.cam.ballCam;
       this.ui.profile.ballCam = this.cam.ballCam;
-      this.ui.cam(this.cam.ballCam);
+      this.ui.cam(this.cam.ballCam, this.controls.lastPad);
     } else if (a === 'pause') this.setPause(!this.paused);
     else if (a === 'board') {
       this.boardOpen = true;
@@ -1056,8 +1060,9 @@ export class Game {
     const pings = this.owners.map((o) => (o === 'local' || o === 'host' ? 0 : (this.host?.guests.get(o)?.ping ?? this.lobby?.players.find((p) => p.id === o)?.ping ?? 0)));
     this.ui.board(
       true,
-      w.players.map((p, i) => ({ name: p.name, team: p.team, st: w.stats[i], me: i === this.me, ping: pings[i] })),
+      w.players.map((p, i) => ({ name: p.name, team: p.team, st: w.stats[i], me: i === this.me, bot: p.bot, ping: pings[i] })),
       w.score,
+      `${w.heatOn ? 'Heatseeker' : w.opts.freeplay ? 'Free play' : this.mode === 'offline' ? 'Exhibition' : 'Private match'}`,
     );
   }
 
@@ -1856,6 +1861,8 @@ export class Game {
       if (e.t === 'goal' || e.t === 'end') this.host.broadcast({ t: 'stats', stats: w.stats });
     }
     const name = (i: number) => w.players[i]?.name ?? '?';
+    /** the name on a plate in the feed (you are YOU) */
+    const plate = (i: number) => ({ name: i === this.me ? 'You' : name(i), team: w.players[i]?.team ?? 0 });
     switch (e.t) {
       case 'hit': {
         const c = w.cars[e.car];
@@ -1958,7 +1965,7 @@ export class Game {
           this.wreck.burst(e.x, e.y, e.z, cv ?? { x: 0, y: 0, z: 0 }, new THREE.Color(main), new THREE.Color(v?.loadout.accent ?? 0xffffff));
         }
         if (playing) this.audio.explosion(att(e.x, e.y, e.z), pan(e.x, e.y), false);
-        if (playing && e.by >= 0) this.ui.feed(`${name(e.by)} demolished ${name(e.car)}`, w.players[e.by]?.team ?? -1);
+        if (playing && e.by >= 0) this.ui.stat('Demolition', plate(e.by), plate(e.car));
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(30, 0.5);
         if (playing && e.car === this.me) this.controls.rumble(1, 1, 450);
         else if (playing && e.by === this.me) this.controls.rumble(0.8, 0.6, 220);
@@ -1966,13 +1973,13 @@ export class Game {
       }
       case 'count':
         if (playing && this.mode !== 'freeplay') {
-          this.ui.count(e.n);
+          this.ui.message(String(e.n), 1100);
           this.audio.beep(false);
         }
         break;
       case 'go':
         if (playing && this.mode !== 'freeplay') {
-          this.ui.count('GO!');
+          this.ui.message('GO!', 900);
           this.audio.beep(true);
         }
         break;
@@ -1982,41 +1989,30 @@ export class Game {
         this.flashK = 1;
         this.stage.flash.position.set(e.x * S, Math.max(2, e.z * S), -e.y * S);
         this.excite = 1;
-        this.clipGoal = { x: e.x, y: e.y, z: e.z, team: e.team, scorer: e.scorer };
+        this.clipGoal = { x: e.x, y: e.y, z: e.z, team: e.team, scorer: e.scorer, assist: e.assist, kph: Math.round(e.speed * 0.036), secs: w.opts.minutes * 60 + (w.overtime ? w.clock : -w.clock) };
         this.skipVotes.clear();
         this.ui.skipVotes(0, 0, this.controls.lastPad);
         if (playing) {
           this.audio.goal();
           if (this.ui.profile.shake) this.cam.shake(40, 0.9);
           if (this.me >= 0) this.controls.rumble(w.players[this.me]?.team === e.team ? 0.9 : 0.4, 0.8, 600);
-          const kph = Math.round(e.speed * 0.036);
-          const who = e.scorer >= 0 ? name(e.scorer) : e.team === 0 ? 'Blue' : 'Orange';
-          const lt = w.touches[0]?.[0];
-          const own = e.scorer < 0 && lt !== undefined && w.players[lt]?.team !== e.team ? ' (own goal)' : '';
-          this.ui.banner(e.team === 0 ? 'Blue scores!' : 'Orange scores!', `${who}${own} · ${kph} km/h${e.assist >= 0 ? ` · assist ${name(e.assist)}` : ''}`, e.team, 2800, true);
-          this.ui.feed(`${who} scored${e.assist >= 0 ? ` (assist ${name(e.assist)})` : ''}`, e.team);
+          this.ui.message(`${e.scorer >= 0 ? name(e.scorer) : e.team === 0 ? 'Blue' : 'Orange'} scored!`, 3200);
           if (this.mode === 'guest') w.phase = 'goal';
         }
         break;
       }
       case 'save':
         if (playing) this.audio.cheer('save');
-        if (playing) this.ui.feed(`Save! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'award':
         if (playing && e.car === this.me) this.ui.award(e.what, e.pts);
-        // (a goal's own award is already on the boards as the goal)
-        if (playing && e.pts >= 75) {
-          if (e.what === 'Goal') this.ui.feed(`${e.what}! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
-          else this.ui.feed(`${e.what}! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
-        }
+        if (playing && SHOWN.has(e.what)) this.ui.stat(e.what, plate(e.car));
         break;
       case 'shot':
         if (playing) this.audio.cheer('shot');
-        if (playing) this.ui.feed(`Shot on goal · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'overtime':
-        if (playing) this.ui.banner('Overtime', 'Next goal wins', -1, 2600);
+        if (playing) this.ui.message('Overtime!', 2600);
         break;
       case 'end':
         if (playing) this.matchEnd();
@@ -2054,16 +2050,17 @@ export class Game {
     return {
       score: w.score,
       clock: this.ui.clockText(w.clock, w.overtime),
-      left: w.overtime ? 0 : Math.max(0, Math.min(1, w.clock / Math.max(1, w.opts.minutes * 60))),
       secs: w.overtime || w.clock > 60 ? 99 : Math.ceil(w.clock),
       mode: free ? 'free' : end && w.score[0] !== w.score[1] ? 'end' : w.overtime ? 'overtime' : 'play',
     };
   }
 
+  private wasReplay = false;
+
   private matchEnd(): void {
     const w = this.world;
     const winner = w.score[0] > w.score[1] ? 0 : 1;
-    const rows = w.players.map((p, i) => ({ name: p.name, team: p.team, st: w.stats[i], me: i === this.me }));
+    const rows = w.players.map((p, i) => ({ name: p.name, team: p.team, st: w.stats[i], me: i === this.me, bot: p.bot }));
     // the analysis of your match, added to your career
     let report: MatchReport | null = null;
     if (this.track && this.me >= 0 && w.players[this.me] && (this.mode === 'offline' || this.mode === 'host' || this.mode === 'guest')) {
@@ -2225,7 +2222,11 @@ export class Game {
     if (w.phase !== 'replay') this.clipReady = false;
     else if (!this.clipReady && this.mode !== 'attract') this.buildClip();
     const replaying = w.phase === 'replay' && this.clip.length > 10 && this.mode !== 'attract';
-    this.ui.replay(replaying);
+    if (replaying !== this.wasReplay) {
+      this.wasReplay = replaying;
+      const q = this.clipGoal, who = (i: number) => w.players[i]?.name ?? '';
+      this.ui.replay(replaying, q && { by: who(q.scorer) || (q.team ? 'Orange' : 'Blue'), team: q.team, assist: who(q.assist), secs: q.secs, kph: q.kph });
+    }
 
     // ball
     const bp = new V3();
@@ -2484,6 +2485,7 @@ export class Game {
 
     // hud + sound
     if (this.mode !== 'attract') {
+      this.ui.side(w.players[this.me]?.team ?? 0);
       this.ui.score(w.score, w.opts.freeplay ? 0 : w.clock, w.overtime, !!w.opts.freeplay);
       {
         const team = this.me >= 0 ? w.players[this.me]?.team : undefined;
@@ -2497,7 +2499,7 @@ export class Game {
         this.ui.keeper(!this.paused && this.time < this.keeperUntil && w.phase !== 'end', items, team ?? 0);
       }
       const c = w.cars[this.me];
-      if (c) this.ui.drawBoost(w.devBoost(this.me), w.players[this.me].team, w.devCars.has(this.me) ? 200 : 100);
+      if (c) this.ui.drawBoost(w.devBoost(this.me), w.devCars.has(this.me) ? 200 : 100);
       if (this.mode === 'guest' && this.guest) {
         const age = performance.now() - this.lastSnapAt;
         const ping = this.lobby?.players.find((p) => p.id === this.myId)?.ping ?? 0;

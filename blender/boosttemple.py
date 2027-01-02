@@ -628,7 +628,8 @@ def temple():
         g.box(x, 0.6, -5.2, 1.8, 1.8, 0.4, col=VERM2, bottom=True)
         g.box(x, 0.6, -0.45, 2.1, 2.1, 0.5, col=VERM2, bottom=True)
     mesh('board_pier', g)
-    for a in (132, -132):
+    mid = SB + XW - RW  # (square on to the middle of the goal)
+    for a in (mid, -mid):
         q = E2(a, K1 + 1.6)
         put('board', q.x, q.y, Z1 + 19.5, F2(a), 2.1)
         put('board_pier', q.x, q.y, Z1 + 19.5, F2(a), 2.1)

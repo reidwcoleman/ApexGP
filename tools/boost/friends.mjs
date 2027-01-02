@@ -84,7 +84,7 @@ async function match(n, map) {
   check('both screens agree', far(ga, gg) < 150 && far(ha, hg) < 150, `friend's car ${far(ga, gg).toFixed(0)}, host's car ${far(ha, hg).toFixed(0)} uu apart`);
   await H.f.evaluate(() => { const b = window.__boost.world.ball; b.pos.set?.(200, 4900, 300) ?? Object.assign(b.pos, { x: 200, y: 4900, z: 300 }); b.vel.set?.(0, 3000, 0) ?? Object.assign(b.vel, { x: 0, y: 3000, z: 0 }); });
   const goal = await G.f.waitForFunction(() => window.__boost.world.score[0] >= 1, null, { timeout: 12000 }).then(() => 1, () => 0);
-  const ban = await G.f.waitForFunction(() => document.querySelector('#h-banner').classList.contains('on'), null, { timeout: 4000 }).then(() => 1, () => 0);
+  const ban = await G.f.waitForFunction(() => document.querySelector('#h-msg').classList.contains('on'), null, { timeout: 4000 }).then(() => 1, () => 0);
   check('a goal counts on both, and shows', goal && ban, `host ${await H.f.evaluate(() => window.__boost.world.score.join('-'))}, friend ${await G.f.evaluate(() => window.__boost.world.score.join('-'))}`);
   if (process.env.SHOTS) for (const x of [H, G]) await x.p.screenshot({ path: `${process.env.SHOTS}/${hostM}-${guestM}-${way}-${n}-${x.name}.jpg`, type: 'jpeg', quality: 80 });
   // through the goal, the replay and the next kickoff
