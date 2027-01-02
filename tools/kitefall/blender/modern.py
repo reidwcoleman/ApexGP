@@ -84,10 +84,11 @@ for eave in(0,1):
 p=Part('m_ridge'); p.ext([(-.24,-.16),(-.2,.0),(0,.1),(.2,.0),(.24,-.16)],0,4,'mplain',.012,axis='x',far=True) if False else p.at(0,0,0,pi/2).ext([(-.26,-.19),(-.24,-.09),(0,.09),(.24,-.09),(.26,-.19)],0,4,'mplain',.01,far=True).end()
 def dormer():
     p=Part('m_dormer'); T=H/G; W=.8; D=1.9
-    p.ext([(-W,-.4),(W,-.4),(W,.95),(0,1.5),(-W,.95)],-.02,.08,'mwh',0,far=True)
-    for s in(-1,1): p.ext([(0,-.4),(D,.95),(0,.95)],s*W-.04,s*W+.04,'mwh',0,axis='x',far=True)
+    # (everything stops at the slope of the roof: below it is somebody's ceiling)
+    p.ext([(-W,-.05),(W,-.05),(W,.95),(0,1.5),(-W,.95)],-.02,.08,'mwh',0,far=True)
+    for s in(-1,1): p.ext([(0,-.05),(1.24,.95),(0,.95)],s*W-.04,s*W+.04,'mwh',0,axis='x',far=True)
     p.box(-.5,-.02,-.05,.5,.84,.04,'mglass',0,far=True); rect(p,-.5,-.02,.5,.84,.09,-.1,.04,'mwh',.012); p.box(-.025,-.02,-.08,.025,.84,.0,'mwh',0)
-    for s in(-1,1): p.at(0,1.58,0,0,0,-s*math.atan2(.55,W)); a,b=(0,1.14) if s>0 else (-1.14,0); p.box(a,-.05,-.24,b,.05,2.3,'mroof',0,far=True); p.box(a,-.1,-.3,b,.07,-.22,'mwh',.012,far=True); p.end()
+    for s in(-1,1): p.at(0,1.58,0,0,0,-s*math.atan2(.55,W)); a,b=(0,1.14) if s>0 else (-1.14,0); p.ext([(0,-.24),(1.14*s,-.24),(1.14*s,1.24),(0,2.03)],-.05,.05,'mroof',0,axis='y',far=True); p.box(a,-.1,-.3,b,.07,-.22,'mwh',.012,far=True); p.end()
 dormer()
 p=Part('m_chim'); p.box(-.4,-1.6,-.34,.4,1.1,.34,'wallbrick',.014,far=True); p.box(-.48,1.1,-.42,.48,1.24,.42,'mwh',.02,far=True); [p.at(x,1.24,0).lathe([(.11,0),(.1,.3),(.0,.3)],10,'mdk',far=True).end() for x in(-.18,.18)]
 # ---- shops and arches

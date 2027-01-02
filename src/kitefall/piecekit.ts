@@ -4,7 +4,7 @@ import { kit, type Palette } from './kit.ts';
 import { SLANT, floorRects, pathOf, steps, tilesOut, wallRects } from './structure.ts';
 
 /** The shape of every build piece, in its cell's own space (a wall runs along +x from the corner; a ramp climbs +z). */
-const OAK = 0x6b4a33, OAK2 = 0x8a6141, PALE = 0xe9dcc3, STONE = 0xd6cdbb, VERD = 0x56657a, COPPER = 0xb4c2d2, BOLT = 0x39424f;
+const OAK = 0x9c724c, OAK2 = 0xb58a5e, PALE = 0xe9dcc3, STONE = 0xd6cdbb, VERD = 0x56657a, COPPER = 0xb4c2d2, BOLT = 0x39424f;
 interface Style {
   l: LayerName;
   c: number;
@@ -216,6 +216,18 @@ function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number, indoo
       if (!lod) for (const r of wallRects(v)) if (r[1] === 0 && r[3] > 0.9) g.box(r[0], 0, -s.th - 0.02, r[2], 0.14, -s.th, { l: 'wood', c: OAK2, turn: true });
       return facade(g, skin, v, lod, alt);
     }
+  }
+  if (HOUSE.includes(skin)) {
+    // a parapet, or a wall between two rooms: white trim, and nothing else
+    if (v === 'gableL' || v === 'gableR') return g;
+    const W: Paint = { l: 'plain', c: 0xf1f3f6, b: lod ? 0 : 0.012 }, e = 0.125;
+    if (v === 'half') return g.box(-0.05, 0.98, -0.17, G + 0.05, 1.12, 0.17, W);
+    g.box(0, H - 0.13, -e, G, H, e, W);
+    if (!lod) for (const r of wallRects(v)) if (r[1] === 0 && r[3] > 0.9) g.box(r[0], 0, -e, r[2], 0.14, e, W);
+    if (v === 'window') g.box(1.16, 0.92, -0.16, 2.84, 1.03, 0.16, W).box(1.16, 2.22, -e - 0.01, 2.84, 2.33, e + 0.01, W).box(1.16, 1.03, -e - 0.01, 1.27, 2.22, e + 0.01, W).box(2.73, 1.03, -e - 0.01, 2.84, 2.22, e + 0.01, W);
+    if (v === 'door') g.box(1.19, 0, -0.14, 1.31, 2.44, 0.14, W).box(2.69, 0, -0.14, 2.81, 2.44, 0.14, W).box(1.19, 2.42, -0.14, 2.81, 2.55, 0.14, W);
+    if (v === 'arch') g.box(0.35, 0, -0.14, 0.47, 2.7, 0.14, W).box(3.53, 0, -0.14, 3.65, 2.7, 0.14, W).box(0.35, 2.68, -0.14, 3.65, 2.8, 0.14, W);
+    return g;
   }
   if (lod) {
     if (v === 'gableL' || v === 'gableR') return g;

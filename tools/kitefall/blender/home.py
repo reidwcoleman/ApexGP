@@ -1,7 +1,7 @@
 """What's inside Kitefall's houses: walls lined, floors laid, and everything people live among (part of kit.py's run).
 Furniture stands with its back to a wall: back at -z, facing +z, middle at x 0. The tint a house gives it lands on the slots ht (wood), hc (cloth) and hp (paint)."""
 from kitlib import *
-slot('ht','wood',0xffffff,1); slot('hc','cloth',0xffffff,1); slot('hp','plain',0xffffff,1); slot('hpan','wood',0xefe6d3); slot('hdark','wood',0x5a3d2a); slot('hmid','wood',0x94663f); slot('hpale','wood',0xc99a66)
+slot('ht','wood',0xffffff,1); slot('hc','cloth',0xffffff,1); slot('hp','plain',0xffffff,1); slot('hpan','wood',0xefe6d3); slot('hdark','wood',0x7d573a); slot('hmid','wood',0xa9784c); slot('hpale','wood',0xc99a66)
 slot('hbr','plain',0xd99a4a,0,.4); slot('hir','plate',0x3b444b,0,.5); slot('hcr','cloth',0xf4ead2); slot('hwh','plain',0xf7f3ea); slot('hst','stone',0xd6cdbb); slot('hbk','brick',0xb9694f); slot('hsoot','plain',0x241f1d); slot('hfire','plain',0xff8a2a,0,0,1.8); slot('hlamp','plain',0xffd08a,0,0,1.1); slot('hscr','plain',0x7fd0e8,0,0,.7); slot('hmir','plain',0xa9c6d0,0,.9)
 slot('hr','plain',0xd9573f); slot('hs','plain',0x2f8f8a); slot('hg','plain',0xe6b23e); slot('hn','plain',0x2f4f6c); slot('hv','plain',0x8c5a9a); slot('hgr','plain',0x6f9a3e); slot('hpk','plain',0xf0a8b4); slot('hblk','plain',0x22272b); slot('hlf','leaves',0x5f8f42,0,0,0,.03); slot('hlf2','leaves',0x86ad50,0,0,0,.03); slot('hbread','plain',0xc98a4a); slot('hwat','plain',0x4fb3c9,0,.2); slot('hbas','cloth',0xc9a46a); slot('hgreen','cloth',0x2f7a55); slot('hred','cloth',0xb8483a); slot('htile','plain',0xe9eeec); slot('hclay','plaster',0xc9704e)
 Part.__bool__=lambda s: False   # (so 'a or b' in a list draws both)

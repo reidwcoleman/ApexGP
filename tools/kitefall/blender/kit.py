@@ -7,7 +7,7 @@ G,H=4,3.2; SLP=math.hypot(G,H)
 # ---- what things are made of. The game recolours wall/roof with the building's own tint, and acc/acc2 to suit
 slot('wall','plaster',0xffffff,1); slot('wallwood','wood',0xffffff,1); slot('wallbrick','brick',0xffffff,1); slot('wallstone','stone',0xffffff,1); slot('wallplain','plain',0xffffff,1); slot('wallribs','ribs',0xffffff,1,.3)
 slot('roof','tiles',0xffffff,1); slot('roofplain','plain',0xffffff,1); slot('roofslate','slate',0xffffff,1); slot('roofthatch','thatch',0xffffff,1); slot('roofribs','ribs',0xffffff,1,.25)
-slot('frame','wood',0xf3ead8); slot('oak','wood',0x6b4a33); slot('oak2','wood',0x8a6141); slot('acc','wood',0x4f8a80); slot('acc2','wood',0x5f9d92)
+slot('frame','wood',0xf3ead8); slot('oak','wood',0x9c724c); slot('oak2','wood',0xb58a5e); slot('acc','wood',0x4f8a80); slot('acc2','wood',0x5f9d92)
 slot('stone','stone',0xd6cdbb); slot('stone2','stone',0xe6dfd0); slot('cap','plaster',0xe9e0cd); slot('brick','brick',0xb9694f); slot('brick2','brick',0xd08a68)
 slot('iron','plate',0x343c44,0,.45); slot('steel','plate',0x59666c,0,.5); slot('copper','plain',0xc9794a,0,.6); slot('verd','ribs',0x5fae98,0,.2); slot('gold','plain',0xe6b23e,0,.5); slot('goldmatte','plain',0xe8c069)
 slot('cream','cloth',0xf4ead2,0,0,0,.02); slot('stripe','cloth',0xd9573f,0,0,0,.02); slot('leaf','leaves',0x6f9a3e,0,0,0,.05); slot('leaf2','leaves',0x4f7d38,0,0,0,.05); slot('leaf3','leaves',0x93b04c,0,0,0,.05)

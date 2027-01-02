@@ -1188,6 +1188,8 @@ export class Island {
     const tints = [...st.tints].sort(() => r() - 0.5), roofs = st.roofTints;
     // [cell across, cell down, wide, deep, the way the door looks: 0 -z, 1 +z, 2 -x, 3 +x]
     const lots: [number, number, number, number, number, boolean?][] = [[1, V - 6, 4, 3, 1], [6, V - 6, 3, 3, 1, true], [n - 9, V - 6, 3, 3, 1, true], [n - 5, V - 6, 4, 3, 1], [1, V + 3, 3, 3, 0], [5, V + 3, 4, 3, 0], [n - 9, V + 3, 4, 3, 0], [n - 4, V + 3, 3, 3, 0], [U - 6, 0, 3, 3, 3], [U + 3, 0, 3, 3, 2], [U - 6, m - 3, 3, 3, 3], [U + 3, m - 3, 3, 3, 2]];
+    // (nothing of anybody's garden stands in the house behind)
+    const clear = (a: number, b: number, e = 0.3) => !lots.some(([x, z, w, d]) => a > x - e && a < x + w + e && b > z - e && b < z + d + e) && Math.abs(a - U) > 2 + e && Math.abs(b - V) > 2 + e;
     lots.forEach(([a, b, w, d, face, shop], q) => {
       const t = tints[q % tints.length];
       this.house({ i: at.i + a, k: at.k + b, j: at.j }, w, d, shop ? 2 : q % 3 === 1 ? 1 : 2, { ...st, walls: [st.walls[q % st.walls.length]], tints: [st.walls[q % st.walls.length] === 'brick' ? [0xc96f52, 0xd98a68][q & 1] : t], roofTints: [roofs[q % roofs.length]] }, { face, shop, flat: shop });
@@ -1198,12 +1200,12 @@ export class Island {
         const zf = front > 0 ? b + d : b, dx = q & 1 ? a + w - 0.5 : a + 0.5;
         put('drive', dx, zf + front * 0.5, 0, 0.66); put('mailbox', dx + (q & 1 ? -0.55 : 0.55), zf + front * 0.82, front > 0 ? 0 : Math.PI); if (q % 2) put('wbin', q & 1 ? a + w - 0.1 : a + 0.1, zf + front * 0.15);
         const back = front > 0 ? b - 2 : b + d + 2, near = front > 0 ? b : b + d;
-        for (let e = 0; e < 4; e++) for (const fx of [a - 0.35, a + w + 0.35]) if (fx > 0 && fx < n && Math.abs(fx - U) > 3) put('pfence', fx, near + (back - near) * ((e + 0.5) / 4), Q);
-        for (let e = 0; e < w * 2; e++) put('pfence', a + 0.25 + e * 0.5, back, 0);
-        put(['tramp', 'hoop', 'bbq', 'bench'][q % 4], a + w * 0.5, near + (back - near) * 0.5, front > 0 ? Math.PI : 0);
+        for (let e = 0; e < 4; e++) for (const fx of [a - 0.35, a + w + 0.35]) if (fx > 0 && fx < n && clear(fx, near + (back - near) * ((e + 0.5) / 4), 0.2)) put('pfence', fx, near + (back - near) * ((e + 0.5) / 4), Q);
+        for (let e = 0; e < w * 2; e++) if (clear(a + 0.25 + e * 0.5, back, 0.2)) put('pfence', a + 0.25 + e * 0.5, back, 0);
+        if (clear(a + w * 0.5, near + (back - near) * 0.5, 0.45)) put(['tramp', 'hoop', 'bbq', 'bench'][q % 4], a + w * 0.5, near + (back - near) * 0.5, front > 0 ? Math.PI : 0);
       }
       const tx = side ? a + 1.5 : q & 1 ? a - 0.2 : a + w + 0.1, tz = side ? (b ? b - 0.8 : b + d + 0.8) : b + (front > 0 ? d + 0.45 : -0.45);
-      this.prop('oak', X(Math.max(0.5, Math.min(n - 0.5, tx))), y - 0.15, Z(Math.max(0.5, Math.min(m - 0.5, tz))), r() * 6, 0.72 + r() * 0.2, pick(r, [0x6fbf3e, 0x86cc4a, 0x5fae3c]));
+      if (clear(Math.max(0.5, Math.min(n - 0.5, tx)), Math.max(0.5, Math.min(m - 0.5, tz)), 0.02)) this.prop('oak', X(Math.max(0.5, Math.min(n - 0.5, tx))), y - 0.15, Z(Math.max(0.5, Math.min(m - 0.5, tz))), r() * 6, 0.72 + r() * 0.2, pick(r, [0x6fbf3e, 0x86cc4a, 0x5fae3c]));
     });
     for (let a = 2; a < n; a += 5) if (Math.abs(a - U) > 2) put('streetlight', a, V - 1.12, 0), put('streetlight', a + 2, V + 1.12, Math.PI);
     for (const [a, b, yaw] of [[3.5, V - 0.45, -Q], [n - 6, V + 0.45, Q], [U - 0.45, 3.5, 0], [U + 0.45, m - 5, Math.PI]]) put('auto', a, b, yaw, 1, pick(r, [0xe2433a, 0x2f7fe0, 0xffc61e, 0xf7f8fa, 0x1fb5a8]), 0.05);

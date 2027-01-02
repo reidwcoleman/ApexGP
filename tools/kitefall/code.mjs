@@ -17,7 +17,7 @@ const open = async () => {
   return [p, f];
 };
 const [, h] = await open();
-await h.getByText('Start a crew', { exact: true }).click();
+await h.getByText('Create a squad', { exact: true }).click();
 await h.waitForFunction(() => kf.net?.crew.length === 1, null, { timeout: 30000 });
 const code = await h.evaluate(() => kf.net.code), [p, g] = await open(), box = g.locator('.panel input');
 await box.click();

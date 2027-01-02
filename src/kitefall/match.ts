@@ -247,7 +247,7 @@ export class Match {
       else if (p.t === 'bouncer') this.springs.push(p);
     }
     { const s = POIS.find((p) => p.kind === 'star'); if (s) this.star = { x: s.x, z: s.z, y: w.isl.heightAt(s.x, s.z) }; }
-    { const q = rng(seed ^ 0x51f1); for (let t = 0; t < 900 && this.shoals.length < 50; t++) { const a = q() * 6.28, d = 250 + q() * 362, x = Math.cos(a) * d, z = Math.sin(a) * d, h = w.isl.heightAt(x, z); if (h < -0.7 && h > -5 && this.shoals.every((s) => Math.hypot(s.x - x, s.z - z) > 34)) this.shoals.push({ x, z }); } for (const [x, z] of [[-52, 178], [-45, 190]]) this.shoals.push({ x, z }); }
+    { const q = rng(seed ^ 0x51f1); const dry = (x: number, z: number) => { for (let n = 0; n < 8; n++) if (w.isl.heightAt(x + Math.cos(n * 0.785) * 11, z + Math.sin(n * 0.785) * 11) > 0.6) return true; return false; }; for (let t = 0; t < 6000 && this.shoals.length < 50; t++) { const a = q() * 6.28, d = 200 + q() * 660, x = Math.cos(a) * d, z = Math.sin(a) * d, h = w.isl.heightAt(x, z); if (h < -0.7 && h > -5 && dry(x, z) && this.shoals.every((s) => Math.hypot(s.x - x, s.z - z) > 34)) this.shoals.push({ x, z }); } for (const [x, z] of [[-52, 178], [-45, 190]]) this.shoals.push({ x, z }); }
     w.isl.chests.forEach((c, i) => {
       // not every chest is there every time
       if (this.r() < 0.78) this.chests.push({ ...c, id: i + 1, open: false, big: false, fall: 0 });

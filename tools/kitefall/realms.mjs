@@ -21,7 +21,7 @@ const R = await p.evaluate(async () => {
   o.stuck = []; for (const q of kf.w.props) { if (q.hp < 1e8 || !q.r || q.r < 6) continue; }
   const cap = I.props.find((q) => q.t === 'shroomC'); put(cap.x + 1, cap.y + 20 * cap.s, cap.z); let bo = 0, was = -1; run(5, {}, () => { if (me.b.vy > 9 && was < 1) bo++; was = me.b.vy; }); o.bounces = bo;
   const L = I.lava[0]; put(L.x, L.y + 3, L.z); m.t += 5; const hp = me.hp; run(1.5, {}); o.burn = hp - me.hp; o.y = me.b.y - L.y;
-  me.hp = 100; const isle = I.props.find((q) => q.t === 'isleA'); const y = isle.y; o.air = []; for (const t of ['isleA', 'levi', 'pyra', 'elder']) { const q = I.props.find((e) => e.t === t), at = { isleA: [10, 0, 10], levi: [0, 9, 32], pyra: [5, 32, 5], elder: [12, 15, 0] }[t], i = Math.floor((q.x + at[0] + 896) / 4), k = Math.floor((q.z + at[2] + 896) / 4), j = Math.round((q.y + at[1]) / 3.2); o.air.push(t + ':' + [j - 1, j, j + 1].map((e) => +kf.w.built.supported('wall', i, e, k, 0)).join('')); }
+  me.hp = 100; const isle = I.props.find((q) => q.t === 'isleA'); const y = isle.y; o.air = []; for (const t of ['isleA', 'ctower', 'pyra', 'elder']) { const q = I.props.find((e) => e.t === t), at = { isleA: [10, 0, 10], ctower: [6, 30, 0], pyra: [5, 32, 5], elder: [12, 15, 0] }[t], i = Math.floor((q.x + at[0] + 896) / 4), k = Math.floor((q.z + at[2] + 896) / 4), j = Math.round((q.y + at[1]) / 3.2); o.air.push(t + ':' + [j - 1, j, j + 1].map((e) => +kf.w.built.supported('wall', i, e, k, 0)).join('')); }
   return o;
 });
 let bad = 0; const ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x));

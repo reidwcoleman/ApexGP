@@ -1427,9 +1427,21 @@ to images) in the page; the Fish Book collects them. Angler levels: every metre 
 
 ## Kitefall
 
-`kitefall.html`, `src/kitefall/`. An original battle royale: forty sailors leap from a sky-ferry on kites onto one
-island, scavenge, harvest timber, chalk and copper, build on a 4 m grid, and outlast a closing squall. Its name, island,
-cast, weapons, art, sounds and music are its own. Solo against bots, or a crew of up to eight friends by code.
+`kitefall.html`, `src/kitefall/`. An original battle royale: up to a hundred jump from an airship with gliders onto one
+island, loot, harvest wood, stone and metal, build on a 4 m grid, and outlast a closing storm. Its name, island,
+cast, weapons, art, sounds and music are its own. Solo against bots, or a squad of up to eight friends by code.
+
+- Theme: clean, bright and modern. There is no sea or sailing theme, and it isn't to come back (2027-01-02). The words people see say so; ids in the
+  code are older than that (`gannet` is Skyway Strip, `petrel` the submachine gun, `skiff` a car, `bell` the respawn beacon, `captain` a boss, `squall` the storm).
+- Clean kit: `tools/kitefall/blender/modern.py` models the house fronts (`m_*`), guns and supplies (`w_*`), chests and drops (`l_*`), the airship, control tower,
+  hangar, plane, containers and the lobby's stage. `kit.py` packs everything to `kit4.bin` and lists the old parts it leaves out. Give the file a new number when its
+  layout changes: players' browsers keep the old one. The painted surfaces come from `tools/kitefall/clean_tex.py` (`clean_c`, `clean_n`).
+- The cast: `tools/kitefall/cast.json` says who wears what, `node tools/kitefall/cast.mjs` sculpts all 24 into `public/kitefall/cast3/` (about four minutes;
+  `--draft` is quicker and softer, and not for shipping).
+- Streets: `hood()`, `strip()` and `cargo()` in `island.ts` lay a place out on a grid (`SPAN`, its size in cells; `GATES`, where roads may reach it). Roads are ruled
+  in the ground shader from how near the middle of one a point is (`splat.r`), and their dashes are one mesh (`makeDashes()`).
+- A real match: `node tools/kitefall/match.mjs [--from 240] [--secs 50] [--full]` has an autopilot play in the lighter mode, 6x slower, and times every frame. Run it
+  by itself. When the computer stalls, so does its fixed sum ("computer 1.1x"), so look at "own work" before blaming the game for a long frame.
 
 - World: `island.ts` makes the whole island from a seed as data (land, twenty realms, roads, buildings as grid pieces, props,
   loot); `world.ts` draws it, `solids.ts` collides and casts rays, `structure.ts` holds every piece up (what loses its
@@ -1457,7 +1469,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
     one invisible triangle has made three ready the material. So `Pool.meshes` is only used on other computers; use `pool.shapes(band)`.
   - `Pool.survey()` looks at each 48 m square once for every pool together; `relay()` lays a third of the pools out in each of the next three
     pictures. Something in a pool that moves must go through `pool.move()`, or it's looked for in the square it was filed under.
-  - No long frames: a couple of bodies posed a picture (`glide()` carries the rest along), everybody's body made on the ferry, one bot at a time
+  - No long frames: a couple of bodies posed a picture (`glide()` carries the rest along), everybody's body made on the airship, one bot at a time
     making up its mind. Never write to the page each frame what it already says (`hide()` in `hud.ts`): it restyles everything.
   - `node tools/kitefall/slow.mjs [url] [times slower] [folder] [places]` plays in five places at 6x slower, and corrects for whatever else the
     computer is doing; `node tools/kitefall/cost.mjs 5292,5291` compares two dev servers in processor time.
@@ -1479,7 +1491,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   - Every gun with more than one round in it fires for as long as the button's held, reloads, and goes on.
   - Under a house its own floor decides the ground (`applyPads()` in `island.ts`), then its doorstep, then the neighbours.
   - Pictures of the weapons and supplies come packed (`icons.webp`, `icons_lean.webp`): run `node tools/kitefall/icons.mjs` after changing how any
-    of them looks. What a match wants made (`listChores()`, everybody's bodies, shapes for the chip) is seen to on the quay and the ferry.
+    of them looks. What a match wants made (`listChores()`, everybody's bodies, shapes for the chip) is seen to in the lobby and on the airship.
   - Shaders are readied for the buffer they're drawn into (`Post.ready()`): asked for without it, every one is made twice.
 - The island comes ready-made: the build runs `tools/kitefall/bake.mjs` (`isle.ts` packs it) and the game reads that file; without it (dev server,
   or the file failing) the game works the island out itself. Nothing to run by hand.
@@ -1494,7 +1506,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   building without jumping and fails if any floor, room or chest can't be reached: run it after touching plans, pieces or furniture.
 - The island is 1,792 m across (`SIZE` in `shared.ts`), twice the area it was drawn at: `K = SIZE / 1280` moves everything laid out on the
   old drawing outward, so new fixed positions are either multiplied by `K` or written in today's metres (as the eleven newest places are).
-  `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its twenty realms (in today's metres; the first is the harbour, where the lobby stands), roads,
+  `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its twenty realms (in today's metres; the first is Maple Meadows, where the lobby stands), roads,
   odd countries and streams. Streams: `brooks()` lays each out (always downhill), `carve()` cuts the beds and is run again after anything
   that levels ground, `wet`/`waterAt()` say where water runs, and `makeStreams()` in `nature.ts` draws them. A road crosses on its own
   embankment with a `culvert` prop each side. `doorsteps()` and the door pads in `applyPads()` keep every outside door clear and level.

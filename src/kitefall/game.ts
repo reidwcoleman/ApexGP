@@ -88,6 +88,7 @@ export class Game {
   private hurtK = 0;
   /** (the shield took it: the edges of the picture flash blue, not red) */
   private hurtBlue = false;
+  private roofed = false;
   private stormK = 0;
   private kind: PieceKind = 'wall';
   private mat: Mat = 'wood';
@@ -2422,6 +2423,8 @@ export class Game {
     if (me.rail && Math.random() < dt * 40) this.fx.add({ x: me.b.x, y: me.b.y + 0.05, z: me.b.z, vx: -me.b.vx * 0.2 + (Math.random() - 0.5) * 3, vy: 1.5 + Math.random() * 2, vz: -me.b.vz * 0.2 + (Math.random() - 0.5) * 3, life: 0.35, s0: 0.06, s1: 0.01, kind: 1, r: 4, g: 2.4, b: 0.7 });
     this.hurtK = damp(this.hurtK, 0, 1.6, dt);
     if (this.gainT) this.gainT.t -= dt * 0.7;
+    if (this.beat % 10 === 0) this.roofed = !watched.air && !!this.w.solids.ray(watched.b.x, watched.b.y + 1.2, watched.b.z, 0, 1, 0, 8, undefined, false);
+    this.w.indoors(this.roofed, dt);
     this.w.update(dt, this.t, this.cam, new V(watched.b.x, watched.b.y, watched.b.z));
     const p = new V(), W = innerWidth, Hh = innerHeight;
     this.hud.frame(dt, (x, y, q) => {

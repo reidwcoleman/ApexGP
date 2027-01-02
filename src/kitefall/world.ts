@@ -57,6 +57,15 @@ export class World {
   readonly still = new Still();
   grass: Grass | null = null;
   readonly sun = new THREE.DirectionalLight(new THREE.Color(1, 0.86, 0.66), 4.1);
+  private fill = 1.35;
+  private room = 0;
+  /** under a roof, eyes get used to the shade: everything is a little lighter for as long as whoever's watched is indoors */
+  indoors(on: boolean, dt: number) {
+    const to = on ? 1 : 0;
+    if (Math.abs(to - this.room) < 0.004) return;
+    this.room += (to - this.room) * Math.min(1, dt * 3.5);
+    this.hemi.intensity = this.fill * (1 + this.room * 0.5);
+  }
   readonly hemi = new THREE.HemisphereLight(new THREE.Color(0.6, 0.76, 1), new THREE.Color(0.62, 0.5, 0.36), 1.35);
   paint!: THREE.MeshStandardMaterial;
   /** for what is far off, and for what is going up or coming down */
@@ -203,7 +212,8 @@ export class World {
     this.sun.intensity = d.power;
     this.hemi.color.setRGB(d.hemi[0], d.hemi[1], d.hemi[2]);
     this.hemi.groundColor.setRGB(d.land[0], d.land[1], d.land[2]);
-    this.hemi.intensity = d.fill;
+    this.fill = d.fill;
+    this.hemi.intensity = d.fill * (1 + this.room * 0.5);
     this.scene.environmentIntensity = d.env;
     U.uFog.value.x = d.fog;
     U.uFogCol.value.setRGB(d.fogCol[0], d.fogCol[1], d.fogCol[2]);
@@ -258,6 +268,36 @@ export class World {
    * A wall, a floor or a slope of roof as it is from a street or more away: its two faces, each in the colour everything on that side comes to (its beams, its
    * windows, what glows), and nothing else. Null for a shape that wouldn't be the same, or that's nothing much already
    */
+  /** the same shape with every corner drawn to the nearest of a coarse grid, and what that flattens thrown away: for things hundreds of metres off */
+  private static crude(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry | null {
+    const P = g.getAttribute('position'), N = g.getAttribute('normal'), C = g.getAttribute('aCol'), I = g.index!, at = new Map<string, number>(), to = new Int32Array(P.count), sum: number[][] = [], first: number[] = [];
+    for (let i = 0; i < P.count; i++) {
+      // (corners are joined only with others of their own colour that face the same way)
+      const face = [N.getX(i), N.getY(i), N.getZ(i)], m = face.reduce((b, v, k) => (Math.abs(v) > Math.abs(face[b]) ? k : b), 0), k = [P.getX(i), P.getY(i), P.getZ(i)].map((v) => Math.round(v / cell)).join() + '|' + m + (face[m] < 0) + [0, 1, 2].map((q) => Math.round(C.getComponent(i, q) * 6)).join();
+      let n = at.get(k);
+      if (n === undefined) at.set(k, (n = sum.length)), sum.push([0, 0, 0, 0]), first.push(i);
+      const s = sum[n]; (s[0] += P.getX(i)), (s[1] += P.getY(i)), (s[2] += P.getZ(i)), s[3]++;
+      to[i] = n;
+    }
+    const idx: number[] = [], had = new Set<string>();
+    for (let i = 0; i < I.count; i += 3) {
+      const [a, b, c] = [to[I.getX(i)], to[I.getX(i + 1)], to[I.getX(i + 2)]], k = [a, b, c].sort((x, y) => x - y).join();
+      if (a === b || b === c || a === c || had.has(k)) continue;
+      had.add(k), idx.push(a, b, c);
+    }
+    if (idx.length > I.count * 0.7 || !idx.length) return null;
+    const o = new THREE.BufferGeometry(), pos = new Float32Array(sum.length * 3);
+    sum.forEach((s, n) => { for (let k = 0; k < 3; k++) pos[n * 3 + k] = s[k] / s[3]; });
+    for (const [name, A] of Object.entries(g.attributes)) {
+      if (name === 'position') { o.setAttribute(name, new THREE.BufferAttribute(pos, 3)); continue; }
+      const from = A.array as Float32Array, z = A.itemSize, arr = new (from.constructor as Float32ArrayConstructor)(sum.length * z);
+      first.forEach((i, n) => { for (let k = 0; k < z; k++) arr[n * z + k] = from[i * z + k]; });
+      o.setAttribute(name, (A as unknown as { isFloat16BufferAttribute?: boolean }).isFloat16BufferAttribute ? new THREE.Float16BufferAttribute(arr as unknown as Uint16Array, z) : new THREE.BufferAttribute(arr, z, A.normalized));
+    }
+    o.setIndex(idx);
+    o.computeBoundingSphere(), o.computeBoundingBox();
+    return o;
+  }
   private static faint(g: THREE.BufferGeometry, kind: string, v: string): THREE.BufferGeometry | null {
     const P = g.getAttribute('position'), C = g.getAttribute('aCol'), A = g.getAttribute('aMat'), I = g.index!, half = THREE.DataUtils.fromHalfFloat, mat = A.array as Uint16Array;
     if (I.count / 3 < 24) return null;
@@ -441,8 +481,10 @@ export class World {
           const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.juts().build(true); });
           const near = def.r > 6 ? (this.q.lean ? 90 : 150) : Math.min(40, def.far * 0.5);
           // (what stands indoors is out of the sun, and out of sight from any way off)
+          // (a slower machine has a cruder copy of the great things, for when they stand across the island)
+          const crude = this.q.lean && def.r > 4 && def.far > FAINT + 60 && g[1].index!.count > 1500 ? World.crude(g[1], Math.min(1.5, Math.max(0.5, def.r / 14))) : null;
           if (HOME[kind]) q = new Pool(this.still, g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 12 }], [{ geo: g[1], mat: this.plain, far: def.far }]] : [[{ geo: g[0], mat: this.paint, far: 18 }]], 32);
-          else q = new Pool(this.still, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
+          else q = new Pool(this.still, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: crude ? FAINT : def.far, shadow: def.far > 60 }], ...(crude ? [[{ geo: crude, mat: this.plain, far: def.far }]] : [])], 32);
         }
         this.propP.set(kind, q);
         this.pools.push(q);
